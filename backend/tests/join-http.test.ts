@@ -55,6 +55,10 @@ test('join creates the account, signs in with HttpOnly cookies, and the session 
   assert.ok(auth.length > 0);
   for (const s of auth) assert.match(s, /HttpOnly/i);
   assert.match(auth[0], /SameSite=Lax/i);
+  const chartRes = await get(`/api/xtal/chart?ticker=${(await c.query('select min(id) id from public.tickers')).rows[0].id}&minutes=60`, jar(r.cookies));
+  assert.equal(chartRes.status, 200);
+  assert.ok(Array.isArray(chartRes.body.chart.points));
+  assert.equal((await get('/api/xtal/chart?ticker=1&minutes=15', jar(r.cookies))).status, 400);
   const profile = await get('/api/xtal/profile', jar(r.cookies));
   assert.equal(profile.status, 200);
   assert.equal(profile.body.profile.username, 'route_kid');
@@ -71,9 +75,18 @@ test('join creates the account, signs in with HttpOnly cookies, and the session 
 });
 
 test('signed-out and forged sessions are rejected by the server', { skip }, async () => {
-  assert.equal((await get('/api/xtal/profile')).status, 401);
-  assert.equal((await get('/api/xtal/snapshot')).status, 401);
+  const reads = ['/api/xtal/profile', '/api/xtal/snapshot', '/api/xtal/market', '/api/xtal/leaderboard',
+                 '/api/xtal/trades', '/api/xtal/ticks?ticker=1', '/api/xtal/chart?ticker=1&minutes=60'];
+  for (const path of reads) assert.equal((await get(path)).status, 401, `${path} signed out`);
   assert.equal((await get('/api/xtal/profile', 'sb-127-auth-token=base64-eyJmYWtlIjoidHJ1ZSJ9')).status, 401);
+  // A well-formed session whose JWT is not signed by Supabase: read routes skip the Auth server,
+  // so PostgREST's signature check must still turn it into 401 (never data, never 5xx).
+  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const jwt = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: randomUUID(), role: 'authenticated', aud: 'authenticated',
+    exp: Math.floor(Date.now() / 1000) + 3600 })}.${b64('not-a-real-signature')}`;
+  const forged = 'sb-127-auth-token=base64-' + b64({ access_token: jwt, refresh_token: 'forged', token_type: 'bearer',
+    expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: randomUUID() } });
+  for (const path of reads) assert.equal((await get(path, forged)).status, 401, `${path} forged JWT`);
 });
 
 test('unknown, malformed and used codes all get the identical generic response', { skip }, async () => {

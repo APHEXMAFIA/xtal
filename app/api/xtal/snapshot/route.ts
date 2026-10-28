@@ -1,10 +1,10 @@
 // GET /api/xtal/snapshot — current season, own wallet/holdings, tickers, live standings, season list.
 import { fromDbError, ok, standings, unauthenticated } from '@/lib/server/http';
-import { currentUserId, userClient } from '@/lib/server/supabase';
+import { hasSession, userClient } from '@/lib/server/supabase';
 
 export async function GET() {
   const client = await userClient();
-  if (!(await currentUserId(client))) return unauthenticated();
+  if (!(await hasSession(client))) return unauthenticated();
   const [snapshot, leaderboard, seasons] = await Promise.all([
     client.rpc('get_snapshot'),
     client.rpc('get_leaderboard', { p_season_id: null }),

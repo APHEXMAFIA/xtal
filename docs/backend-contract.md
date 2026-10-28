@@ -26,6 +26,9 @@ Never convert these strings to JavaScript `Number`. Requests send amounts as str
 - Access tokens refresh transparently on any authenticated route. Any route may return
   `401 SESSION_EXPIRED`; the UI should send the player to `/sign-in`.
 - POST routes reject cross-origin requests (`403 FORBIDDEN`; `join` and `sign-in` use their generic failures).
+- Read routes (2026-10-28) don't call the Auth server. They need a session cookie, and PostgREST verifies the
+  token: forged or expired tokens get `401`. After sign-out, a copied access token can still read its own
+  player's data until it expires (at most the JWT lifetime). `/trade` still checks with the Auth server.
 
 ## Routes
 
@@ -114,7 +117,46 @@ Never convert these strings to JavaScript `Number`. Requests send amounts as str
   player is active, 10 s visible but idle, none while hidden (poll on return), 0–1 s random jitter.
 - Price changes between trades come from rotation. Ticks never say why a price moved.
 
-### GET /ticks?ticker=ID&after=VERSION — chart backfill, open season, oldest first, up to 2000:
+### GET /chart?ticker=ID&minutes=10|30|60|1440|10080 — one bounded chart window (2026-10-28)
+```jsonc
+{ "chart": { "ticker_id": "1", "minutes": 60, "bucket_seconds": 15, "from": "…", "to": "…",
+             "market_version": "1234",
+             "points": [ { "t": "…", "version": "1200", "price_e8": "234500" } ] } }   // oldest first
+```
+- **Points are real prices.** Each is the last price change inside its bucket, at the time it happened.
+  Nothing is averaged or made up. The first point may sit exactly at `from`, carrying the price in effect
+  when the window opened, so a quiet window draws a flat line at the right level.
+- **Size:** at most 241 points per window. Buckets are 5 s (10 min), 10 s (30 min), 15 s (60 min),
+  6 min (1 day) and 42 min (7 days). That's about 3 KB for 60 min and about 20 KB for 7 days, versus ~600 KB per
+  ticker for the full `/ticks` history.
+- **Ordering:** `version` strictly increases across points. The last point equals the live pool price as of
+  `market_version`.
+- **Errors:** a bad `minutes` gets `400 INVALID_RANGE`; a ticker that isn't in the open season gets
+  `409 TICKER_UNAVAILABLE`.
+
+### Keeping prices and charts fresh (recommended client flow, 2026-10-28)
+1. **Load:** call `/snapshot`, then `/chart` for each visible ticker at the displayed range.
+2. **Poll** `/market?since=<highest version you hold>`:
+   - every 5 s while active, 15 s when idle for 60 s, never while hidden;
+   - on return to the tab, poll once immediately.
+3. **When `changed`:**
+   - take prices from `pools`;
+   - append `ticks` to charts, keeping only versions above the chart's last version, which dedupes them;
+   - recompute each price as `price_e8 = floor(cash × 10^8 / coins)`;
+   - don't call `/snapshot` or `/ticks` for this.
+   - If `ticks_truncated`, refetch `/chart` for the visible tickers.
+4. **Call `/snapshot` only:**
+   - right after your own confirmed trade;
+   - when the season id or status changes;
+   - on returning to the tab;
+   - otherwise at most once per 60 s while visible, for cash, holdings and rank.
+
+   Between snapshots, holdings may be shown at `liquidationValue()` from `lib/economy.ts` (exact SQL parity),
+   labeled as an estimate.
+5. **Ordering:** ignore any response whose version is lower than the one you already show, so a stale response
+   can't overwrite newer state.
+
+### GET /ticks?ticker=ID&after=VERSION — full backfill (prefer `/chart`), open season, oldest first, up to 2000:
 `{ ticks: [ { version, cash, coins, at } ] }`. Closed seasons keep hourly candles
 (`get_candles(season, ticker)`: `hour, open_e8, high_e8, low_e8, close_e8`; no route yet).
 
@@ -147,6 +189,7 @@ Reconcile: before submitting, remember `player.last_receipt_id`; after an unknow
 | `RATE_LIMITED` | another trade by this player within 2 s (`TRADE_MIN_INTERVAL_MS`) |
 | `SLIPPAGE` | the fill would be worse than `minOut` (price moved since the quote) |
 | `INVALID_VERSION` | 400: `since`/`after` is not a non-negative integer |
+| `INVALID_RANGE` | 400: `/chart` `minutes` is not one of 10, 30, 60, 1440, 10080 |
 | `SESSION_EXPIRED` | 401 |
 | `UNAVAILABLE` | 503 on reads; safe to retry reads |
 | `OUTCOME_UNKNOWN` | 503 on `/trade` only; reconcile, never auto-retry |

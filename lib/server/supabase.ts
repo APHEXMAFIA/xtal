@@ -27,6 +27,16 @@ export function secretClient(): SupabaseClient {
   });
 }
 
+// Read routes: true when the request carries a session (refreshed here if its access token expired).
+// No call to the Auth server: PostgREST verifies the JWT on the RPC, and every player function checks
+// auth.uid(), so a forged or expired token still gets 401 (see fromDbError). Tradeoff: after sign-out,
+// a copied access token can still read its own player's data until it expires. Money-moving routes use
+// currentUserId, which asks the Auth server.
+export async function hasSession(client: SupabaseClient): Promise<boolean> {
+  const { data, error } = await client.auth.getSession();
+  return !error && !!data.session;
+}
+
 // Returns the authenticated user id, or null. Validates the session with the Auth server.
 export async function currentUserId(client: SupabaseClient): Promise<string | null> {
   const { data, error } = await client.auth.getUser();

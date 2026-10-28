@@ -7,7 +7,7 @@ export const CONTRACT_VERSION = 1;
 const BUSINESS_CODES = new Set([
   'INVALID_AMOUNT', 'INVALID_SIDE', 'BELOW_MINIMUM', 'ABOVE_MAXIMUM', 'ZERO_OUTPUT',
   'INSUFFICIENT_CASH', 'INSUFFICIENT_HOLDINGS', 'TICKER_UNAVAILABLE', 'SEASON_CLOSED',
-  'TRADING_HALTED', 'NOT_A_PLAYER', 'RATE_LIMITED', 'SLIPPAGE',
+  'TRADING_HALTED', 'NOT_A_PLAYER', 'RATE_LIMITED', 'SLIPPAGE', 'INVALID_RANGE',
 ]);
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -24,9 +24,12 @@ export const unauthenticated = () => fail(401, 'SESSION_EXPIRED');
 export const unavailable = () => fail(503, 'UNAVAILABLE');
 
 // Maps a database/PostgREST error to a public response without leaking internals.
-export function fromDbError(error: { message?: string } | null | undefined): Response {
+// PostgREST rejects a missing, malformed or expired JWT with these codes.
+const JWT_REJECTED = new Set(['PGRST301', 'PGRST302', 'PGRST303']);
+
+export function fromDbError(error: { message?: string; code?: string } | null | undefined): Response {
   const code = error?.message ?? '';
-  if (code === 'NOT_AUTHENTICATED') return unauthenticated();
+  if (code === 'NOT_AUTHENTICATED' || JWT_REJECTED.has(error?.code ?? '')) return unauthenticated();
   if (BUSINESS_CODES.has(code)) return fail(code === 'NOT_A_PLAYER' ? 403 : 409, code);
   return unavailable();
 }
