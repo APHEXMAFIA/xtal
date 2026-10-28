@@ -1,0 +1,163 @@
+# XTAL backend wire contract — v1 (proposed by backend, awaiting Codex acceptance)
+
+All routes are same-origin under `/api/xtal/`. Every JSON response carries `"v": 1`.
+Errors are `{ "v": 1, "error": { "code": "<CODE>" } }` and never include internal detail.
+
+## Units and representation
+
+| Quantity | Unit | Wire form |
+| --- | --- | --- |
+| Cash | hundredths of XT (scale 2; 50.00 XT = `"5000"`) — since the live-market migration | decimal string |
+| Coins | millionths of a coin (scale 6; 1 coin = `"1000000"`) | decimal string |
+| Price | derived from `pool_cash / pool_coins` | `price_e8` = floor(cash × 10^8 / coins) as string = **XT per coin × 10^4** (show at scale 4). Display only. |
+| Market version | bigint, increases on every pool change in commit order | decimal string |
+| Percent return | basis points (1 bps = 0.01%) | signed decimal string, e.g. `"-125"` = −1.25% |
+| Ids (ticker, season, receipt) | bigint | decimal string |
+| Times | ISO-8601 with offset | string |
+
+Never convert these strings to JavaScript `Number`. Requests send amounts as strings too:
+`amount` must match `^[1-9][0-9]{0,18}$` (a JSON number is rejected with `INVALID_AMOUNT`).
+
+**Amount meaning:** `buy` amount = cash spent (fee included). `sell` amount = coins sold.
+
+## Session
+
+- Cookie session (HttpOnly, SameSite=Lax, Secure in production) set by `join` and `sign-in`.
+- Access tokens refresh transparently on any authenticated route. Any route may return
+  `401 SESSION_EXPIRED`; the UI should send the player to `/sign-in`.
+- POST routes reject cross-origin requests (`403 FORBIDDEN`; `join` and `sign-in` use their generic failures).
+
+## Routes
+
+### POST /join `{ username, password, code }`
+- `username`: trimmed and lowercased by the server, then `^[a-z0-9_]{3,20}$`. `password`: 8–72 bytes.
+  `code`: 8 chars from `A-H J-N P-Z 2-9` (case-insensitive). See `docs/JOIN_HANDOFF.md`.
+- 200 `{ joined: true, signedIn: boolean, username }`. If `signedIn` is false, send the player to sign in.
+- **Every** failure (bad/used code, taken or filtered username, malformed input, rate limit,
+  cross-site request, database or Auth failure):
+  400 `INVALID_OR_USED_CODE`. The UI may pre-validate username/password format client-side
+  for friendlier messages, but must not claim to know why the server refused.
+
+### POST /sign-in `{ username, password }` → 200 `{ signedIn: true, username }` | 400 `INVALID_CREDENTIALS`
+### POST /sign-out → 200 `{ signedOut: true }`
+
+### GET /snapshot
+```jsonc
+{
+  "v": 1,
+  "snapshot": {
+    "server_time": "…",
+    "season": { "id": "1", "starts_at": "…", "ends_at": "…",
+                "status": "open" | "closed" | "halted" | "pending" | "none" } | null,
+    "rules": { "fee_bps": "100", "min_trade_cash": "100", "max_trade_pct_bps": "500" },
+    "player": { "username", "display_name", "in_season": true,
+                "cash", "start_cash", "net_worth", "pct_return_bps", "rank",
+                "last_receipt_id": "42" | null },
+    "tickers": [ { "id", "symbol", "name", "pool_cash", "pool_coins", "price_e8", "max_trade_cash",
+                   "seed_cash", "seed_coins", "change_bps" } ],
+    "holdings": [ { "ticker_id", "coins", "liquidation_value" } ]
+  },
+  "leaderboard": [ { "rank": "1", "username": "…", "pct_return_bps": "0", "is_you": false } ],
+  "seasons": [ { "id", "starts_at", "ends_at", "status": "open" | "closed" } ]
+}
+```
+
+**Ticker season change (authoritative, computed in Postgres):**
+- `seed_cash` (hundredths of XT) and `seed_coins` (millionths) are the pool's state when the season opened.
+- `change_bps` = floor((price now / price at season start - 1) x 10^4), as a string in basis points, so
+  `"-125"` = -1.25% and `"0"` = unchanged. Computed exactly from integers:
+  floor((pool_cash x seed_coins - pool_coins x seed_cash) x 10^4 / (pool_coins x seed_cash)).
+- Show it as is. Don't recompute it in the browser. It changes with trades and with price drift.
+- `/market` polls return only `pool_cash`/`pool_coins`. To refresh a card's change between snapshots, use
+  `lib/economy.ts` `changeBps(cash, coins, seedCash, seedCoins)`, an exact copy tested against the SQL, or
+  wait for the next snapshot.
+- `season.status` `closed` also covers "past `ends_at`, rollover not yet run" (trading is already refused).
+- `net_worth` = cash + Σ full-position liquidation value after fees (see decisions).
+- Leaderboard exposes only rank, username, percent return and `is_you` — never other players' cash, holdings or net worth.
+- Empty market: `tickers: []`. Not in this season: `player.in_season = false`, numeric fields null.
+
+### GET /leaderboard?season=ID — `{ seasonId, leaderboard: [...] }` (closed seasons read the final snapshot)
+### GET /profile — own profile only (added 2026-10-26; migration `20261027051932_profile.sql`, applied to XTAL)
+```json
+{ "profile": {
+  "username": "moon_trader",
+  "current": { "season": { "id": "2", "starts_at": "…", "ends_at": "…", "status": "open" } | null,
+               "ranked": true, "rank": "1", "pct_return_bps": "20", "players": "4" },
+  "history": [ { "season_id": "1", "starts_at": "…", "ends_at": "…", "rank": "1", "pct_return_bps": "141", "players": "3" } ] } }
+```
+- Player from the session (`auth.uid()`); no parameters. 401 `SESSION_EXPIRED`; 403 `NOT_A_PLAYER` when the
+  account has no profile row (never created on read).
+- `current` uses the same `season_standings` calculation as `/leaderboard`; `ranked=false` (rank and return
+  null) when the player has no wallet in the open season or there is no open season (`season: null`).
+- `history` = the player's own `leaderboard_history` rows for closed seasons, newest first; `players` is the
+  field size. No cash, net worth, holdings, other players or the internal auth email.
+
+### GET /trades?season=ID — own receipts, newest first:
+`{ trades: [ { receipt_id, ticker_id, side, gross_cash, fee, net_cash, coins, executed_at } ] }`
+
+### POST /quote `{ tickerId, side, amount }`
+```jsonc
+{ "v": 1, "quote": { "ok": true, "code": "OK", "season_id", "ticker_id", "side", "amount",
+  "gross_cash", "fee", "net_cash", "coins", "min_cash", "max_cash", "pool_cash", "pool_coins", "quoted_at" } }
+```
+- Indicative only; computed by the same function as execution. `ok: false` with a business `code`
+  (below) is a normal 200 response so the ticket can show inline validation.
+- buy: `gross_cash` = amount spent, `fee` burned, `net_cash` enters the pool, `coins` received.
+- sell: `coins` = amount sold, `gross_cash` leaves the pool, `fee` burned, `net_cash` received.
+
+### GET /market?since=VERSION — cheap poll (live market, 2026-10-27)
+- Unchanged since `since`: `{ market: { version, changed: false, season: { id, status } | null } }`.
+- Changed (or no `since`): adds `pools: [{ ticker_id, cash, coins }]` for the open season and
+  `ticks: [{ version, ticker_id, cash, coins, at }]` after `since` (oldest first). More than 500 new
+  ticks: `ticks: []`, `ticks_truncated: true` — refetch charts with `/ticks`.
+- `/snapshot` now carries `snapshot.version` to start polling from. Suggested cadence: 5 s while the
+  player is active, 10 s visible but idle, none while hidden (poll on return), 0–1 s random jitter.
+- Price changes between trades come from rotation. Ticks never say why a price moved.
+
+### GET /ticks?ticker=ID&after=VERSION — chart backfill, open season, oldest first, up to 2000:
+`{ ticks: [ { version, cash, coins, at } ] }`. Closed seasons keep hourly candles
+(`get_candles(season, ticker)`: `hour, open_e8, high_e8, low_e8, close_e8`; no route yet).
+
+### POST /trade `{ tickerId, side, amount, minOut? }` → 200 `{ execution: { … } }`
+`minOut` (optional string): least coins (buy) or net cash (sell) accepted — send the quoted value.
+A worse fill is refused with `409 SLIPPAGE`. One trade per player every 2 s (`409 RATE_LIMITED`).
+Fields: `receipt_id, season_id, ticker_id, side, gross_cash, fee, net_cash, coins, wallet_cash,
+holding_coins, pool_cash, pool_coins, executed_at` — the authoritative post-trade state.
+
+Rejections (definite: nothing executed): 409 with one of the business codes; 401; 403 `NOT_A_PLAYER`.
+
+**503 `OUTCOME_UNKNOWN`** — the request may or may not have executed. Do not retry automatically.
+Reconcile: before submitting, remember `player.last_receipt_id`; after an unknown outcome, refetch
+`/snapshot` (or `/trades`) and compare. A newer receipt means a trade executed (show it).
+
+## Business codes
+
+| Code | Meaning (UI copy is Codex's) |
+| --- | --- |
+| `INVALID_AMOUNT` | not a positive integer string in range |
+| `INVALID_SIDE` | side is not buy/sell |
+| `BELOW_MINIMUM` | below `min_trade_cash` (cash basis, see decisions) |
+| `ABOVE_MAXIMUM` | above the ticker's `max_trade_cash` (5% of pool cash) |
+| `ZERO_OUTPUT` | would receive 0 coins / 0 cash |
+| `INSUFFICIENT_CASH` / `INSUFFICIENT_HOLDINGS` | not enough cash / coins |
+| `TICKER_UNAVAILABLE` | not approved, not in the open season, or unknown |
+| `SEASON_CLOSED` | no open season, or past `ends_at` |
+| `TRADING_HALTED` | admin or invariant-check halt |
+| `NOT_A_PLAYER` | signed in but no wallet this season |
+| `RATE_LIMITED` | another trade by this player within 2 s (`TRADE_MIN_INTERVAL_MS`) |
+| `SLIPPAGE` | the fill would be worse than `minOut` (price moved since the quote) |
+| `INVALID_VERSION` | 400: `since`/`after` is not a non-negative integer |
+| `SESSION_EXPIRED` | 401 |
+| `UNAVAILABLE` | 503 on reads; safe to retry reads |
+| `OUTCOME_UNKNOWN` | 503 on `/trade` only; reconcile, never auto-retry |
+
+## Differences from the frontend's proposed `lib/contracts.ts`
+
+- Amounts are plain integer strings with fixed, documented units rather than `{atoms, scale, unit}`;
+  price is `price_e8`. Codex may wrap them in its own `Amount` type in the adapter.
+- `Standing.netWorth` for other players is **not** provided (privacy). Only the caller's own net worth.
+- Ticker `description`, `mark`, `change` do not exist in the schema (would be new product features).
+- Quote has no `expiresAt`: quotes are indicative; execution re-evaluates under locks and returns actual amounts.
+- `SEASON_CHANGED` is not emitted. Ticker ids belong to one season, so after a rollover a stale
+  ticker id is refused with `TICKER_UNAVAILABLE` (or `SEASON_CLOSED` before the rollover runs);
+  the UI should refetch `/snapshot` on either. A trade can never land in an unintended season.

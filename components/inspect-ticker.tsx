@@ -1,0 +1,83 @@
+"use client";
+import { useState } from "react";
+import Link from "next/link";
+import { Brand } from "./brand";
+import { AccountControl } from "./account-control";
+import { Price, Change, Trend } from "./ticker-card";
+import { ChartRangeControls } from "./chart-range";
+import type { MarketTicker } from "@/lib/market";
+import type { ChartRange } from "@/lib/chart";
+export function InspectTicker({
+  ticker,
+  preview,
+  initialRange,
+  accountUsername,
+}: {
+  ticker: MarketTicker | null;
+  preview: boolean;
+  initialRange: ChartRange;
+  accountUsername?: string;
+}) {
+  const [range, setRange] = useState(initialRange);
+  return (
+    <div className="inspect-page">
+      <header className="inspect-topbar">
+        <Brand preview={preview} />
+        <div className="topbar-end">
+          <AccountControl preview={preview} username={accountUsername} />
+          {preview && <span className="demo-indicator">Demo</span>}
+        </div>
+      </header>
+      <main className="inspect-content">
+        <Link className="inspect-back" href={preview ? "/?preview=1" : "/"}>
+          ← Back to Market
+        </Link>
+        {ticker ? (
+          <>
+            <div className="inspect-heading">
+              <div>
+                <h1>{ticker.symbol}</h1>
+                <p>{ticker.name}</p>
+              </div>
+              <div>
+                <p className="secondary">Price per coin</p>
+                <div className="chart-price">
+                  <Price ticker={ticker} />
+                </div>
+                <Change ticker={ticker} />
+                <p className="period">Change since season start</p>
+              </div>
+            </div>
+            <section
+              className="inspect-chart"
+              aria-label={`${ticker.symbol} expanded chart`}
+            >
+              <div className="inspect-chart-toolbar">
+                <h2>Price history</h2>
+                <ChartRangeControls range={range} onChange={setRange} />
+              </div>
+              <Trend ticker={ticker} large range={range} />
+              <div className="chart-axis">
+                <span>
+                  {range === 60 ? "1 hour" : `${range} minutes`} ·{" "}
+                  {preview ? "sample window" : "history window"}
+                </span>
+                <span>{preview ? "Sample end" : "Latest snapshot"}</span>
+              </div>
+              <p className="disclosure">
+                {preview
+                  ? "Demo chart. Range controls show illustrative portions of sample data, not timestamped market prices."
+                  : "Historical prices from this season. No real money."}
+              </p>
+            </section>
+          </>
+        ) : (
+          <section className="empty-state">
+            <h1>Ticker unavailable</h1>
+            <p>This ticker is not available in the current season.</p>
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}

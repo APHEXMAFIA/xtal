@@ -1,0 +1,228 @@
+"use client";
+import { useEffect, useState } from "react";
+import { useLiveMarket } from "./live-session";
+import { liveApi, handleSession } from "@/lib/wire-api";
+import { cash, coins } from "@/lib/live-display";
+import { formatAmount } from "@/lib/format";
+import { formatReturn, formatRank } from "@/lib/profile";
+import type { WireStanding, WireTrade } from "@/lib/wire";
+export function LivePortfolio() {
+  const { data } = useLiveMarket()!;
+  const { player, holdings, tickers } = data.snapshot;
+  return (
+    <>
+      {player.in_season ? (
+        <section className="portfolio-summary" aria-label="Portfolio summary">
+          {[
+            [
+              "Portfolio value",
+              player.net_worth === null
+                ? "Unavailable"
+                : `${formatAmount(cash(player.net_worth))} XT`,
+            ],
+            [
+              "Available cash",
+              player.cash === null
+                ? "Unavailable"
+                : `${formatAmount(cash(player.cash))} XT`,
+            ],
+            ["Season return", formatReturn(player.pct_return_bps)],
+            ["Your ranking", formatRank(player.rank)],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <h2>{label}</h2>
+              <span className="summary-value">{value}</span>
+            </div>
+          ))}
+        </section>
+      ) : (
+        <section className="empty-state">
+          <h2>Not in this season</h2>
+          <p>No season wallet is available.</p>
+        </section>
+      )}
+      {holdings.length ? (
+        <div className="table-scroll">
+          <table className="live-table">
+            <caption>Your holdings</caption>
+            <thead>
+              <tr>
+                <th>Ticker</th>
+                <th>Coins</th>
+                <th>Sell value after fees</th>
+              </tr>
+            </thead>
+            <tbody>
+              {holdings.map((h) => {
+                const symbol =
+                  tickers.find((t) => t.id === h.ticker_id)?.symbol ||
+                  `Ticker ${h.ticker_id}`;
+                return (
+                  <tr key={h.ticker_id}>
+                    <th scope="row">{symbol}</th>
+                    <td>{formatAmount(coins(h.coins, symbol))}</td>
+                    <td>{formatAmount(cash(h.liquidation_value))} XT</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        player.in_season && (
+          <section className="empty-state">
+            <h2>No holdings yet</h2>
+            <p>Open a ticker in Market to buy coins.</p>
+          </section>
+        )
+      )}
+      <p className="context-note">
+        Portfolio value is cash plus the full-position sell values after fees,
+        supplied by XTAL.
+      </p>
+    </>
+  );
+}
+export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
+  const { data } = useLiveMarket()!;
+  const current = data.snapshot.season?.id || "";
+  const [selected, setSelected] = useState(current),
+    [rows, setRows] = useState<(WireStanding | WireTrade)[] | null>(null),
+    [error, setError] = useState(""),
+    [retry, setRetry] = useState(0);
+  const chosen = data.seasons.some((s) => s.id === selected)
+    ? selected
+    : current;
+  useEffect(() => {
+    const controller = new AbortController();
+    setRows(null);
+    setError("");
+    const read =
+      kind === "trades"
+        ? liveApi.trades(chosen || undefined, controller.signal)
+        : chosen
+          ? liveApi.leaderboard(chosen, controller.signal)
+          : Promise.resolve([]);
+    read.then(
+      (result) => {
+        if (!controller.signal.aborted) setRows(result);
+      },
+      (e) => {
+        if (!controller.signal.aborted && !handleSession(e))
+          setError("Results unavailable. Try again.");
+      },
+    );
+    return () => controller.abort();
+  }, [chosen, kind, retry, data.snapshot.version]);
+  return (
+    <>
+      <div className="history-control">
+        <label htmlFor={`${kind}-season`}>Season</label>
+        <select
+          id={`${kind}-season`}
+          value={chosen}
+          disabled={!data.seasons.length}
+          onChange={(e) => setSelected(e.target.value)}
+        >
+          {!data.seasons.length && <option value="">No seasons yet</option>}
+          {data.seasons.map((s) => (
+            <option key={s.id} value={s.id}>
+              Season {s.id}
+              {s.id === current ? " (current)" : ""}
+            </option>
+          ))}
+        </select>
+      </div>
+      {error ? (
+        <section className="empty-state">
+          <h2>Results unavailable</h2>
+          <p role="alert">{error}</p>
+          <button className="button" onClick={() => setRetry((v) => v + 1)}>
+            Retry
+          </button>
+        </section>
+      ) : rows === null ? (
+        <p role="status">
+          Loading {kind === "trades" ? "trades" : "rankings"}…
+        </p>
+      ) : !rows.length ? (
+        <section className="empty-state">
+          <h2>{kind === "trades" ? "No trades yet" : "No rankings yet"}</h2>
+        </section>
+      ) : (
+        <div className="table-scroll">
+          <table className="live-table">
+            <caption>
+              {kind === "trades"
+                ? "Your trades, newest first"
+                : "Season rankings"}
+            </caption>
+            {kind === "leaderboard" ? (
+              <>
+                <thead>
+                  <tr>
+                    <th>Rank</th>
+                    <th>Player</th>
+                    <th>Return</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(rows as WireStanding[]).map((r) => (
+                    <tr key={r.username}>
+                      <td>{formatRank(r.rank)}</td>
+                      <th scope="row">
+                        {r.username}
+                        {r.is_you ? " (you)" : ""}
+                      </th>
+                      <td>{formatReturn(r.pct_return_bps)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </>
+            ) : (
+              <>
+                <thead>
+                  <tr>
+                    <th>Receipt</th>
+                    <th>Ticker</th>
+                    <th>Side</th>
+                    <th>Coins</th>
+                    <th>Cash</th>
+                    <th>Fee</th>
+                    <th>Time</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(rows as WireTrade[]).map((t) => (
+                    <tr key={t.receipt_id}>
+                      <th scope="row">#{t.receipt_id}</th>
+                      <td>
+                        {data.snapshot.tickers.find((x) => x.id === t.ticker_id)
+                          ?.symbol || `Ticker ${t.ticker_id}`}
+                      </td>
+                      <td>{t.side === "buy" ? "Buy" : "Sell"}</td>
+                      <td>{formatAmount(coins(t.coins, ""))}</td>
+                      <td>
+                        {t.side === "buy" ? "−" : "+"}
+                        {formatAmount(
+                          cash(t.side === "buy" ? t.gross_cash : t.net_cash),
+                        )}{" "}
+                        XT
+                      </td>
+                      <td>{formatAmount(cash(t.fee))} XT</td>
+                      <td>
+                        <time dateTime={t.executed_at}>
+                          {new Date(t.executed_at).toLocaleString()}
+                        </time>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </>
+            )}
+          </table>
+        </div>
+      )}
+    </>
+  );
+}

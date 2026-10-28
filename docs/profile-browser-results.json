@@ -1,0 +1,102 @@
+[
+  {
+    "name": "header opens /profile",
+    "passed": true
+  },
+  {
+    "name": "sample current rank",
+    "passed": true
+  },
+  {
+    "name": "sample percent return",
+    "passed": true
+  },
+  {
+    "name": "retained sample season results",
+    "passed": true
+  },
+  {
+    "name": "no pretend sign-out",
+    "passed": true
+  },
+  {
+    "name": "back returns Market",
+    "passed": true
+  },
+  {
+    "name": "forward restores Profile",
+    "passed": true
+  },
+  {
+    "name": "refresh restores current sample",
+    "passed": true
+  },
+  {
+    "name": "accessible loading state",
+    "passed": true
+  },
+  {
+    "name": "failed read retries successfully in fixture",
+    "passed": true
+  },
+  {
+    "name": "profile state: missing",
+    "passed": true
+  },
+  {
+    "name": "profile state: no-season",
+    "passed": true
+  },
+  {
+    "name": "profile state: unranked",
+    "passed": true
+  },
+  {
+    "name": "profile state: empty",
+    "passed": true
+  },
+  {
+    "name": "profile state: signed-out",
+    "passed": true
+  },
+  {
+    "name": "signed-out hides private results",
+    "passed": true
+  },
+  {
+    "name": "profile state: expired",
+    "passed": true
+  },
+  {
+    "name": "expired hides private results",
+    "passed": true
+  },
+  {
+    "name": "expired session uses existing sign-in page",
+    "passed": true
+  },
+  {
+    "name": "long username/values 1440: no overflow",
+    "passed": true
+  },
+  {
+    "name": "long username/values 768: no overflow",
+    "passed": true
+  },
+  {
+    "name": "long username/values 390: no overflow",
+    "passed": true
+  },
+  {
+    "name": "no internal identity shown",
+    "passed": true
+  },
+  {
+    "name": "normal mode shows no fixture results",
+    "passed": true
+  },
+  {
+    "name": "unavailable retry remains honest",
+    "passed": true
+  }
+]

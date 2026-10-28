@@ -1,0 +1,13 @@
+{
+  "responses": 64,
+  "unexpectedHttpErrors": [],
+  "fontLoaded": true,
+  "canceledNavigationPrefetch": {
+    "count": 1,
+    "error": "net::ERR_ABORTED",
+    "type": "Fetch",
+    "path": "/?_rsc=…",
+    "canceled": true
+  },
+  "truncated": false
+}

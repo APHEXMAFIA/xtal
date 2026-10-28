@@ -1,0 +1,242 @@
+[
+  {
+    "name": "sidebar order",
+    "passed": true
+  },
+  {
+    "name": "1440: no horizontal overflow",
+    "passed": true
+  },
+  {
+    "name": "1440: local Nunito, white surfaces, 18px cards",
+    "passed": true
+  },
+  {
+    "name": "1024: no horizontal overflow",
+    "passed": true
+  },
+  {
+    "name": "1024: local Nunito, white surfaces, 18px cards",
+    "passed": true
+  },
+  {
+    "name": "768: no horizontal overflow",
+    "passed": true
+  },
+  {
+    "name": "768: local Nunito, white surfaces, 18px cards",
+    "passed": true
+  },
+  {
+    "name": "390: no horizontal overflow",
+    "passed": true
+  },
+  {
+    "name": "390: local Nunito, white surfaces, 18px cards",
+    "passed": true
+  },
+  {
+    "name": "search intersects Popular selection",
+    "passed": true
+  },
+  {
+    "name": "All tickers restores search outside Popular",
+    "passed": true
+  },
+  {
+    "name": "clear resets search and filter",
+    "passed": true
+  },
+  {
+    "name": "collapsed action remains named",
+    "passed": true
+  },
+  {
+    "name": "expanded action remains named",
+    "passed": true
+  },
+  {
+    "name": "dialog remains open",
+    "passed": true
+  },
+  {
+    "name": "cash is not reinterpreted as coins",
+    "passed": true
+  },
+  {
+    "name": "buy value restored",
+    "passed": true
+  },
+  {
+    "name": "sell value restored",
+    "passed": true
+  },
+  {
+    "name": "invalid amount (empty)",
+    "passed": true
+  },
+  {
+    "name": "invalid amount 0",
+    "passed": true
+  },
+  {
+    "name": "invalid amount -1",
+    "passed": true
+  },
+  {
+    "name": "invalid amount 1.5",
+    "passed": true
+  },
+  {
+    "name": "invalid amount 9223372036854775808",
+    "passed": true
+  },
+  {
+    "name": "large integer preserved and no order submitted",
+    "passed": true
+  },
+  {
+    "name": "Tab wraps forward",
+    "passed": true
+  },
+  {
+    "name": "Tab wraps backward",
+    "passed": true
+  },
+  {
+    "name": "Escape closes",
+    "passed": true
+  },
+  {
+    "name": "opening card regains focus",
+    "passed": true
+  },
+  {
+    "name": "close button closes",
+    "passed": true
+  },
+  {
+    "name": "mobile menu traps focus",
+    "passed": true
+  },
+  {
+    "name": "mobile Escape returns focus",
+    "passed": true
+  },
+  {
+    "name": "mobile navigation: Portfolio",
+    "passed": true
+  },
+  {
+    "name": "Portfolio: no overflow",
+    "passed": true
+  },
+  {
+    "name": "mobile navigation: Leaderboard",
+    "passed": true
+  },
+  {
+    "name": "Leaderboard: no overflow",
+    "passed": true
+  },
+  {
+    "name": "mobile navigation: Trades",
+    "passed": true
+  },
+  {
+    "name": "Trades: no overflow",
+    "passed": true
+  },
+  {
+    "name": "mobile navigation: Friends",
+    "passed": true
+  },
+  {
+    "name": "Friends: no overflow",
+    "passed": true
+  },
+  {
+    "name": "mobile navigation: Market",
+    "passed": true
+  },
+  {
+    "name": "Market: no overflow",
+    "passed": true
+  },
+  {
+    "name": "short mobile viewport: dialog fits",
+    "passed": true
+  },
+  {
+    "name": "card subtitles removed",
+    "passed": true
+  },
+  {
+    "name": "card footer actions removed",
+    "passed": true
+  },
+  {
+    "name": "Market range changes sample chart",
+    "passed": true
+  },
+  {
+    "name": "Market range selected",
+    "passed": true
+  },
+  {
+    "name": "preview range selected",
+    "passed": true
+  },
+  {
+    "name": "mixed paste rejected without reinterpretation",
+    "passed": true
+  },
+  {
+    "name": "invalid input explained",
+    "passed": true
+  },
+  {
+    "name": "digit input accepted",
+    "passed": true
+  },
+  {
+    "name": "inspect receives range",
+    "passed": true
+  },
+  {
+    "name": "expanded chart larger than preview",
+    "passed": true
+  },
+  {
+    "name": "inspect range 10 minutes",
+    "passed": true
+  },
+  {
+    "name": "inspect range 30 minutes",
+    "passed": true
+  },
+  {
+    "name": "inspect range 1 hour",
+    "passed": true
+  },
+  {
+    "name": "inspect 1440: no overflow",
+    "passed": true
+  },
+  {
+    "name": "inspect 1024: no overflow",
+    "passed": true
+  },
+  {
+    "name": "inspect 768: no overflow",
+    "passed": true
+  },
+  {
+    "name": "inspect 390: no overflow",
+    "passed": true
+  },
+  {
+    "name": "back returns to Market",
+    "passed": true
+  }
+]

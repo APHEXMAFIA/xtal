@@ -1,0 +1,156 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import {
+  AuthSubmission,
+  authFormatError,
+  signInDestination,
+  JOIN_FAILURE,
+  SIGN_IN_FAILURE,
+} from "@/lib/auth-client";
+import Link from "next/link";
+import { Brand } from "./brand";
+export function AuthForm({
+  join = false,
+  next,
+}: {
+  join?: boolean;
+  next?: string;
+}) {
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
+  const [code, setCode] = useState("");
+  const [ready, setReady] = useState(!join);
+  const submission = useRef<AuthSubmission | null>(null);
+  const locked = useRef(false);
+  useEffect(() => {
+    if (!join) return;
+    function readFragment() {
+      const fragment = new URLSearchParams(window.location.hash.slice(1)).get(
+        "c",
+      );
+      if (fragment !== null) {
+        setCode(fragment);
+        setError("");
+      }
+      if (window.location.hash || window.location.search)
+        window.history.replaceState(null, "", "/join");
+      setReady(true);
+    }
+    readFragment();
+    window.addEventListener("hashchange", readFragment);
+    return () => window.removeEventListener("hashchange", readFragment);
+  }, [join]);
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (locked.current || !ready) return;
+    const form = new FormData(event.currentTarget);
+    const input = {
+      username: String(form.get("username") ?? ""),
+      password: String(form.get("password") ?? ""),
+      ...(join ? { code } : {}),
+    };
+    const issue = authFormatError(join, input);
+    if (issue) {
+      setError(issue);
+      return;
+    }
+    locked.current = true;
+    setPending(true);
+    setError("");
+    submission.current ??= new AuthSubmission();
+    try {
+      const result = await submission.current.submit(join, input);
+      if (result)
+        window.location.replace(
+          !join ? signInDestination(next) : result.destination,
+        );
+    } catch {
+      setError(join ? JOIN_FAILURE : SIGN_IN_FAILURE);
+      setPending(false);
+      locked.current = false;
+    }
+  }
+  return (
+    <div className="auth-shell">
+      <header>
+        <Brand />
+      </header>
+      <main className="auth-main">
+        <section className="auth-card">
+          <h1>{join ? "Join XTAL" : "Sign in"}</h1>
+          <p>
+            {join
+              ? "Use your invite code. Your username is your public identity."
+              : "Use your username and password."}
+          </p>
+          <form onSubmit={submit} noValidate aria-busy={pending}>
+            {join && (
+              <label>
+                Invite code
+                <input
+                  aria-describedby="auth-message"
+                  name="code"
+                  autoComplete="off"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  spellCheck={false}
+                  autoCapitalize="characters"
+                  disabled={!ready || pending}
+                  required
+                  maxLength={256}
+                />
+              </label>
+            )}
+            <label>
+              Username
+              <input
+                aria-describedby="auth-message"
+                name="username"
+                autoComplete="username"
+                required
+                maxLength={20}
+                spellCheck={false}
+                disabled={pending}
+                autoCapitalize="none"
+              />
+            </label>
+            <label>
+              Password
+              <input
+                disabled={pending}
+                type="password"
+                aria-describedby="auth-message"
+                name="password"
+                autoComplete={join ? "new-password" : "current-password"}
+                required
+                maxLength={256}
+              />
+            </label>
+            <p className="form-message" id="auth-message" role="alert">
+              {error}
+            </p>
+            <button className="button" disabled={pending || !ready}>
+              {pending
+                ? join
+                  ? "Creating account…"
+                  : "Signing in…"
+                : join
+                  ? "Create account"
+                  : "Sign in"}
+            </button>
+          </form>
+          <p className="auth-switch">
+            {join ? "Already a player?" : "Have an invite?"}{" "}
+            <Link href={join ? "/sign-in" : "/join"}>
+              {join ? "Sign in" : "Join XTAL"}
+            </Link>
+          </p>
+          <div className="auth-note">
+            For password resets, ask the season admin. There is no self-service
+            reset. No real money.
+          </div>
+        </section>
+      </main>
+    </div>
+  );
+}

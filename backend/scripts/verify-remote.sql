@@ -1,0 +1,72 @@
+-- Read-only post-migration verification for the XTAL project. Changes nothing.
+-- Every row should show ok = true.
+with
+expected_tables(schema_name, table_name) as (values
+  ('public','config'),('public','profiles'),('public','invite_codes'),('public','seasons'),
+  ('public','tickers'),('public','pools'),('public','wallets'),('public','holdings'),
+  ('public','ledger'),('public','leaderboard_history'),
+  ('xtal_private','name_filter_terms'),('xtal_private','admin_alerts'),('xtal_private','join_attempts'),
+  ('xtal_private','pool_rotation'),('xtal_private','market_state'),('xtal_private','price_ticks'),
+  ('xtal_private','price_candles'),('xtal_private','leaderboard_cache'),('xtal_private','job_heartbeat')),
+api_roles(r) as (values ('anon'),('authenticated'),('service_role')),
+player_fns(sig) as (values
+  ('public.quote_trade(bigint,text,bigint)'),
+  ('public.get_snapshot()'),('public.get_leaderboard(bigint)'),
+  ('public.get_my_trades(bigint,integer)'),('public.get_seasons()'),('public.get_profile()'),
+  ('public.execute_trade(bigint,text,bigint,bigint)'),('public.get_market(bigint)'),
+  ('public.get_ticks(bigint,bigint,integer)'),('public.get_candles(bigint,bigint)')),
+server_fns(sig) as (values
+  ('public.server_join_attempt(text)'),('public.server_weekly_reset()'),('public.server_invariant_check()'))
+select 'all tables exist with RLS enabled' as check_name,
+       bool_and(c.relrowsecurity) and count(c.oid) = 19 as ok
+  from expected_tables e
+  left join pg_namespace n on n.nspname = e.schema_name
+  left join pg_class c on c.relnamespace = n.oid and c.relname = e.table_name
+union all
+select 'no API role can write any XTAL table',
+       not exists (select 1 from expected_tables e, api_roles a
+                    where has_table_privilege(a.r, format('%I.%I', e.schema_name, e.table_name), 'INSERT,UPDATE,DELETE,TRUNCATE'))
+union all
+select 'xtal_private schema not usable by API roles',
+       not exists (select 1 from api_roles a where has_schema_privilege(a.r, 'xtal_private', 'USAGE'))
+union all
+select 'player functions: authenticated yes, anon no',
+       bool_and(has_function_privilege('authenticated', sig, 'EXECUTE') and not has_function_privilege('anon', sig, 'EXECUTE'))
+  from player_fns
+union all
+select 'server functions: service_role only',
+       bool_and(has_function_privilege('service_role', sig, 'EXECUTE')
+                and not has_function_privilege('authenticated', sig, 'EXECUTE')
+                and not has_function_privilege('anon', sig, 'EXECUTE'))
+  from server_fns
+union all
+select 'SECURITY DEFINER functions pin search_path',
+       not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                    where n.nspname in ('public','xtal_private') and p.prosecdef
+                      and p.proname <> 'rls_auto_enable'
+                      and not coalesce(p.proconfig, '{}') @> array['search_path=""'])
+union all
+select 'join trigger installed on auth.users',
+       exists (select 1 from pg_trigger where tgrelid = 'auth.users'::regclass
+                and tgname = 'xtal_on_auth_user_created' and tgenabled = 'O')
+union all
+select 'invite code stripped from auth metadata (trigger installed, none stored)',
+       exists (select 1 from pg_trigger where tgrelid = 'auth.users'::regclass
+                and tgname = 'xtal_strip_invite_code' and tgenabled = 'O')
+       and not exists (select 1 from auth.users where raw_user_meta_data ? 'invite_code')
+union all
+select 'ledger immutability triggers enabled',
+       (select count(*) from pg_trigger where tgrelid = 'public.ledger'::regclass
+         and tgname in ('ledger_no_update_delete','ledger_no_truncate') and tgenabled = 'O') = 2
+union all
+select 'config has the 12 market keys, trading not halted, tick within cap',
+       (select count(*) from public.config) = 12
+       and (select value from public.config where key = 'TRADING_HALTED') = 0
+       and (select value from public.config where key = 'ROTATION_TICK_BPS') between 0 and 40
+union all
+select 'no seasons, tickers, codes or players yet',
+       not exists (select 1 from public.seasons) and not exists (select 1 from public.tickers)
+       and not exists (select 1 from public.invite_codes) and not exists (select 1 from public.profiles)
+union all
+select 'invariants clean',
+       xtal_private.check_invariants() = '[]'::jsonb;

@@ -1,0 +1,332 @@
+import type {
+  SnapshotResponse,
+  WireMarket,
+  WireTick,
+  WireProfile,
+  WireStanding,
+  WireTrade,
+  WireQuote,
+  WireExecution,
+  Intent,
+} from "./wire";
+export class WireError extends Error {
+  constructor(public code: string) {
+    super(messages[code] || "XTAL is unavailable. Please try again.");
+  }
+}
+export const messages: Record<string, string> = {
+  SESSION_EXPIRED: "Your session has expired. Sign in again.",
+  SLIPPAGE: "The price moved. Get a new quote.",
+  INSUFFICIENT_CASH: "Not enough cash.",
+  INSUFFICIENT_HOLDINGS: "Not enough coins.",
+  BELOW_MINIMUM: "Amount is below the trade minimum.",
+  ABOVE_MAXIMUM: "Amount exceeds this ticker’s trade limit.",
+  ZERO_OUTPUT: "Amount is too small to receive anything.",
+  SEASON_CLOSED: "The season is closed.",
+  TICKER_UNAVAILABLE: "Ticker unavailable. Refresh the market.",
+  TRADING_HALTED: "Trading is halted.",
+  NOT_A_PLAYER: "You are not in this season.",
+  RATE_LIMITED: "Wait a moment before trading again.",
+  OUTCOME_UNKNOWN:
+    "The order outcome is unconfirmed. Check receipts before placing another order.",
+};
+export const integer = (v: unknown): v is string =>
+  typeof v === "string" && /^\d+$/.test(v);
+const signed = (v: unknown): v is string =>
+  typeof v === "string" && /^-?\d+$/.test(v);
+const username = (v: unknown): v is string =>
+  typeof v === "string" && /^[a-z0-9_]{3,20}$/.test(v);
+export function record(v: unknown): Record<string, any> {
+  if (!v || typeof v !== "object" || Array.isArray(v))
+    throw new WireError("UNAVAILABLE");
+  return v as Record<string, any>;
+}
+function check(ok: unknown): asserts ok {
+  if (!ok) throw new WireError("UNAVAILABLE");
+}
+const time = (v: unknown) =>
+  typeof v === "string" && Number.isFinite(Date.parse(v));
+const nullable = (v: unknown, p: (v: unknown) => boolean) => v === null || p(v);
+export function validateStanding(v: unknown): WireStanding {
+  const r = record(v);
+  check(
+    integer(r.rank) &&
+      BigInt(r.rank) > 0n &&
+      username(r.username) &&
+      signed(r.pct_return_bps) &&
+      typeof r.is_you === "boolean",
+  );
+  return r as WireStanding;
+}
+export function validateTick(v: unknown): WireTick {
+  const r = record(v);
+  check(
+    integer(r.version) &&
+      integer(r.cash) &&
+      integer(r.coins) &&
+      BigInt(r.coins) > 0n &&
+      time(r.at),
+  );
+  return r as WireTick;
+}
+function season(v: unknown) {
+  const s = record(v);
+  check(
+    integer(s.id) &&
+      time(s.starts_at) &&
+      time(s.ends_at) &&
+      ["open", "closed", "halted", "pending", "none"].includes(s.status),
+  );
+  return s;
+}
+export function validateSnapshot(v: unknown): SnapshotResponse {
+  const r = record(v),
+    s = record(r.snapshot),
+    p = record(s.player),
+    rules = record(s.rules);
+  check(
+    integer(s.version) &&
+      time(s.server_time) &&
+      username(p.username) &&
+      typeof p.in_season === "boolean",
+  );
+  for (const key of [
+    "cash",
+    "start_cash",
+    "net_worth",
+    "rank",
+    "last_receipt_id",
+  ])
+    check(nullable(p[key], integer));
+  check(nullable(p.pct_return_bps, signed));
+  if (p.in_season)
+    for (const key of ["cash", "net_worth", "pct_return_bps"])
+      check(p[key] !== null);
+  for (const key of ["fee_bps", "min_trade_cash", "max_trade_pct_bps"])
+    check(integer(rules[key]));
+  if (s.season !== null) season(s.season);
+  check(
+    Array.isArray(s.tickers) &&
+      Array.isArray(s.holdings) &&
+      Array.isArray(r.leaderboard) &&
+      Array.isArray(r.seasons),
+  );
+  const ids = new Set();
+  for (const t of s.tickers) {
+    check(
+      integer(t.id) &&
+        !ids.has(t.id) &&
+        typeof t.symbol === "string" &&
+        /^[A-Z0-9_]{1,20}$/.test(t.symbol) &&
+        typeof t.name === "string" &&
+        !/[@\u0000-\u001f]/.test(t.name),
+    );
+    ids.add(t.id);
+    check(signed(t.change_bps));
+    for (const key of [
+      "pool_cash",
+      "pool_coins",
+      "price_e8",
+      "max_trade_cash",
+      "seed_cash",
+      "seed_coins",
+    ])
+      check(integer(t[key]));
+  }
+  for (const h of s.holdings)
+    check(
+      integer(h.ticker_id) && integer(h.coins) && integer(h.liquidation_value),
+    );
+  r.leaderboard.forEach(validateStanding);
+  r.seasons.forEach(season);
+  return r as SnapshotResponse;
+}
+export function validateMarket(v: unknown): WireMarket {
+  const r = record(v);
+  check(integer(r.version) && typeof r.changed === "boolean");
+  if (r.season !== null) {
+    const s = record(r.season);
+    check(
+      integer(s.id) &&
+        ["open", "closed", "halted", "pending", "none"].includes(s.status),
+    );
+  }
+  return r as WireMarket;
+}
+export function validateProfileWire(v: unknown): WireProfile {
+  const p = record(v),
+    c = record(p.current);
+  check(
+    username(p.username) &&
+      typeof c.ranked === "boolean" &&
+      nullable(c.rank, integer) &&
+      nullable(c.pct_return_bps, signed) &&
+      integer(c.players) &&
+      Array.isArray(p.history),
+  );
+  if (c.season !== null) season(c.season);
+  if (c.ranked) check(c.rank !== null && c.pct_return_bps !== null);
+  for (const h of p.history)
+    check(
+      integer(h.season_id) &&
+        integer(h.rank) &&
+        signed(h.pct_return_bps) &&
+        integer(h.players) &&
+        time(h.starts_at) &&
+        time(h.ends_at),
+    );
+  return p as WireProfile;
+}
+export function validateTrade(v: unknown): WireTrade {
+  const t = record(v);
+  for (const k of [
+    "receipt_id",
+    "ticker_id",
+    "gross_cash",
+    "fee",
+    "net_cash",
+    "coins",
+  ])
+    check(integer(t[k]));
+  check(["buy", "sell"].includes(t.side) && time(t.executed_at));
+  return t as WireTrade;
+}
+export function validateQuote(v: unknown): WireQuote {
+  const q = record(v);
+  check(typeof q.ok === "boolean" && typeof q.code === "string");
+  if (q.ok) {
+    for (const k of [
+      "season_id",
+      "ticker_id",
+      "amount",
+      "gross_cash",
+      "fee",
+      "net_cash",
+      "coins",
+      "pool_cash",
+      "pool_coins",
+    ])
+      check(integer(q[k]));
+    check(["buy", "sell"].includes(q.side) && time(q.quoted_at));
+  }
+  return q as WireQuote;
+}
+export function validateExecution(v: unknown): WireExecution {
+  const e = validateTrade(v) as WireExecution;
+  for (const k of [
+    "season_id",
+    "wallet_cash",
+    "holding_coins",
+    "pool_cash",
+    "pool_coins",
+  ] as const)
+    check(integer(e[k]));
+  return e;
+}
+export async function wireRequest(
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+  trade = false,
+  transport: typeof fetch = (input, init) => fetch(input, init),
+): Promise<Record<string, any>> {
+  let response: Response;
+  try {
+    response = await transport(`/api/xtal/${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers:
+        body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
+        : AbortSignal.timeout(15000),
+    });
+  } catch {
+    throw new WireError(trade ? "OUTCOME_UNKNOWN" : "UNAVAILABLE");
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 401) throw new WireError("SESSION_EXPIRED");
+    if (trade && response.status >= 500) throw new WireError("OUTCOME_UNKNOWN");
+    throw new WireError(
+      typeof data?.error?.code === "string" ? data.error.code : "UNAVAILABLE",
+    );
+  }
+  if (!data || data.v !== 1)
+    throw new WireError(trade ? "OUTCOME_UNKNOWN" : "UNAVAILABLE");
+  return record(data);
+}
+export const liveApi = {
+  snapshot: async (signal?: AbortSignal) =>
+    validateSnapshot(await wireRequest("snapshot", undefined, signal)),
+  profile: async (signal?: AbortSignal) =>
+    validateProfileWire(
+      (await wireRequest("profile", undefined, signal)).profile,
+    ),
+  market: async (since: string, signal?: AbortSignal) =>
+    validateMarket(
+      (
+        await wireRequest(
+          `market?since=${encodeURIComponent(since)}`,
+          undefined,
+          signal,
+        )
+      ).market,
+    ),
+  ticks: async (id: string, after = "0", signal?: AbortSignal) => {
+    const r = await wireRequest(
+      `ticks?ticker=${encodeURIComponent(id)}&after=${encodeURIComponent(after)}`,
+      undefined,
+      signal,
+    );
+    check(Array.isArray(r.ticks));
+    return r.ticks.map(validateTick);
+  },
+  leaderboard: async (id: string, signal?: AbortSignal) => {
+    const r = await wireRequest(
+      `leaderboard?season=${encodeURIComponent(id)}`,
+      undefined,
+      signal,
+    );
+    check(Array.isArray(r.leaderboard));
+    return r.leaderboard.map(validateStanding);
+  },
+  trades: async (id?: string, signal?: AbortSignal) => {
+    const r = await wireRequest(
+      id ? `trades?season=${encodeURIComponent(id)}` : "trades",
+      undefined,
+      signal,
+    );
+    check(Array.isArray(r.trades));
+    return r.trades.map(validateTrade);
+  },
+  quote: async (intent: Intent, signal?: AbortSignal) =>
+    validateQuote((await wireRequest("quote", intent, signal)).quote),
+  trade: async (intent: Intent) => {
+    const r = await wireRequest("trade", intent, undefined, true);
+    try {
+      const execution = validateExecution(r.execution);
+      if (
+        execution.ticker_id !== intent.tickerId ||
+        execution.side !== intent.side
+      )
+        throw new WireError("OUTCOME_UNKNOWN");
+      return execution;
+    } catch {
+      throw new WireError("OUTCOME_UNKNOWN");
+    }
+  },
+  signOut: async () => {
+    const r = await wireRequest("sign-out", {});
+    check(r.signedOut === true);
+  },
+};
+export function handleSession(error: unknown, next?: "/profile") {
+  if (error instanceof WireError && error.code === "SESSION_EXPIRED") {
+    window.location.replace(next ? "/sign-in?next=/profile" : "/sign-in");
+    return true;
+  }
+  return false;
+}

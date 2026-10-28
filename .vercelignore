@@ -1,0 +1,12 @@
+# Never upload local secrets, admin output or local tooling state to Vercel.
+.env*
+!.env.example
+.vercel
+.next
+node_modules
+backend/admin-output
+backend/node_modules
+supabase/.temp
+supabase/.branches
+XTAL_ALL.md
+*.tsbuildinfo

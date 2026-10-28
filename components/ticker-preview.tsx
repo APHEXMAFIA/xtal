@@ -1,0 +1,254 @@
+"use client";
+import { useLiveMarket } from "./live-session";
+import { LiveTradeTicket } from "./live-trade-ticket";
+import { useEffect, useRef, useState } from "react";
+import { amountIssue, type MarketTicker } from "@/lib/market";
+import { Change, Price, TickerIdentity, Trend } from "./ticker-card";
+import { Icon } from "./icons";
+import Link from "next/link";
+import { ChartRangeControls } from "./chart-range";
+import { useInterfacePreferences } from "./preferences-provider";
+import type { ChartRange } from "@/lib/chart";
+
+export function TickerPreview({
+  ticker,
+  trigger,
+  preview,
+  onClose,
+}: {
+  ticker: MarketTicker;
+  trigger: HTMLButtonElement;
+  preview: boolean;
+  onClose: () => void;
+}) {
+  const live = useLiveMarket();
+  const { preferences } = useInterfacePreferences();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [range, setRange] = useState<ChartRange>(60);
+  const [inputError, setInputError] = useState("");
+  const [side, setSide] = useState<"buy" | "sell">("buy");
+  const [amounts, setAmounts] = useState(() => ({
+    buy: preferences.defaultBuyAmount,
+    sell: "",
+  }));
+  const [checked, setChecked] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const amount = amounts[side];
+  const issue = amountIssue(amount);
+  useEffect(() => {
+    const element = dialog.current!;
+    const priorOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    element.showModal();
+    return () => {
+      document.body.style.overflow = priorOverflow;
+      if (element.open) element.close();
+      trigger.focus();
+    };
+  }, [trigger]);
+  function switchSide(next: "buy" | "sell") {
+    setSide(next);
+    setInputError("");
+    setChecked(false);
+    setFeedback("");
+  }
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setChecked(true);
+    setFeedback("");
+    if (issue || inputError) return;
+    setFeedback(
+      "No order submitted. Live quotes are unavailable, so your balance, trade limits, fee, and estimated result cannot be checked.",
+    );
+  }
+  function containFocus(event: React.KeyboardEvent<HTMLDialogElement>) {
+    if (event.key !== "Tab") return;
+    const controls = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>(
+        "button:not(:disabled),input:not(:disabled),a[href]",
+      ),
+    );
+    const first = controls[0],
+      last = controls[controls.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+  }
+  return (
+    <dialog
+      onKeyDown={containFocus}
+      ref={dialog}
+      className="ticker-dialog"
+      aria-labelledby="ticker-title"
+      aria-describedby="preview-context"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!live?.busy) onClose();
+      }}
+      onClick={(event) => {
+        if (event.target === dialog.current) {
+          const bounds = dialog.current.getBoundingClientRect();
+          if (
+            event.clientX < bounds.left ||
+            event.clientX > bounds.right ||
+            event.clientY < bounds.top ||
+            event.clientY > bounds.bottom
+          )
+            onClose();
+        }
+      }}
+    >
+      <header className="modal-header">
+        <TickerIdentity ticker={ticker} heading />
+        <button
+          autoFocus
+          className="icon-button"
+          disabled={live?.busy}
+          aria-label="Close ticker preview"
+          onClick={onClose}
+        >
+          <Icon name="close" />
+        </button>
+      </header>
+      <div className="modal-body">
+        <section className="chart-area" aria-label="Ticker details">
+          <p className="secondary">Price per coin</p>
+          <div className="chart-price">
+            <Price ticker={ticker} />
+          </div>
+          <Change ticker={ticker} />
+          <p className="period">Change since season start</p>
+          <div className="chart-tools">
+            <ChartRangeControls range={range} onChange={setRange} />
+            <Link
+              className="inspect-link"
+              href={`/inspect/${encodeURIComponent(ticker.id)}?${preview ? "preview=1&" : ""}range=${range}`}
+            >
+              Inspect chart ↗
+            </Link>
+          </div>
+          <Trend ticker={ticker} large range={range} />
+          <div className="chart-axis">
+            <span>
+              {range === 60 ? "1 hour" : `${range} minutes`} ·{" "}
+              {preview ? "sample window" : "history window"}
+            </span>
+            <span>{preview ? "Sample end" : "Latest snapshot"}</span>
+          </div>
+          <p className="disclosure" id="preview-context">
+            {preview
+              ? "Demo prices and charts are illustrative. They are not live market data."
+              : "Historical prices from the current season. No real money."}
+          </p>
+        </section>
+        {live ? (
+          <LiveTradeTicket ticker={ticker} />
+        ) : (
+          <section className="trade-area" aria-labelledby="trade-title">
+            <h3 id="trade-title">Trade</h3>
+            <div className="side-switch" aria-label="Trade side">
+              <button
+                className={side === "buy" ? "buy selected" : "buy"}
+                aria-pressed={side === "buy"}
+                onClick={() => switchSide("buy")}
+              >
+                Buy
+              </button>
+              <button
+                className={side === "sell" ? "sell selected" : "sell"}
+                aria-pressed={side === "sell"}
+                onClick={() => switchSide("sell")}
+              >
+                Sell
+              </button>
+            </div>
+            <form onSubmit={submit} noValidate>
+              <label className="field-label" htmlFor="trade-amount">
+                {side === "buy" ? "Cash to spend" : "Coins to sell"}
+              </label>
+              <div
+                className={`amount-field ${inputError || (checked && issue) ? "invalid" : ""}`}
+              >
+                <input
+                  id="trade-amount"
+                  value={amount}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (!/^\d*$/.test(value)) {
+                      setInputError(
+                        "Use digits 0–9 only. Letters, signs, and decimal points are not accepted.",
+                      );
+                      return;
+                    }
+                    setInputError("");
+                    setAmounts((previous) => ({
+                      ...previous,
+                      [side]: value,
+                    }));
+                    setChecked(false);
+                    setFeedback("");
+                  }}
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete="off"
+                  placeholder="0"
+                  maxLength={64}
+                  aria-invalid={!!inputError || (checked && !!issue)}
+                  aria-describedby="amount-help amount-error"
+                />
+                <span>{side === "buy" ? "CR" : ticker.symbol}</span>
+              </div>
+              <p id="amount-help" className="field-help">
+                {side === "buy" ? "Available cash" : "Coins held"}: unavailable.
+                Whole units only.
+              </p>
+              <p id="amount-error" className="field-error" role="alert">
+                {inputError || (checked ? issue : null)}
+              </p>
+              <dl className="quote">
+                <div>
+                  <dt>Fee amount</dt>
+                  <dd>—</dd>
+                </div>
+                <div>
+                  <dt>
+                    Estimated{" "}
+                    {side === "buy" ? "coins received" : "cash received"}
+                  </dt>
+                  <dd>—</dd>
+                </div>
+                <div>
+                  <dt>Executed result</dt>
+                  <dd>No order placed</dd>
+                </div>
+              </dl>
+              <button
+                className={`button trade-button ${side}`}
+                disabled={ticker.status !== "open"}
+              >
+                {ticker.status === "open"
+                  ? "Check amount"
+                  : ticker.status === "halted"
+                    ? "Trading halted"
+                    : "Ticker unavailable"}
+              </button>
+              <p className="trade-feedback" role="status">
+                {feedback}
+              </p>
+              <p className="disclosure">
+                {preview
+                  ? "Demo only. Quotes and execution are unavailable. No balance will change."
+                  : "Live quotes and trading are unavailable while the game is not connected."}{" "}
+                No real money.
+              </p>
+            </form>
+          </section>
+        )}
+      </div>
+    </dialog>
+  );
+}

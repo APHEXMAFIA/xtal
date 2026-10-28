@@ -1,0 +1,273 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { useLiveMarket } from "./live-session";
+import { useInterfacePreferences } from "./preferences-provider";
+import { cash, coins, toAtoms, quotedIntent } from "@/lib/live-display";
+import { formatAmount } from "@/lib/format";
+import { liveApi, WireError, handleSession, messages } from "@/lib/wire-api";
+import type { MarketTicker } from "@/lib/market";
+import type { WireQuote, WireExecution } from "@/lib/wire";
+export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
+  const session = useLiveMarket()!;
+  const { preferences } = useInterfacePreferences();
+  const [side, setSide] = useState<"buy" | "sell">("buy"),
+    [amounts, setAmounts] = useState(() => ({
+      buy: preferences.defaultBuyAmount,
+      sell: "",
+    })),
+    [quote, setQuote] = useState<WireQuote | null>(null),
+    [execution, setExecution] = useState<WireExecution | null>(null),
+    [pending, setPending] = useState(false),
+    [error, setError] = useState(""),
+    [reconciliation, setReconciliation] = useState("");
+  const locked = useRef(false),
+    generation = useRef(0),
+    request = useRef<AbortController | null>(null),
+    mounted = useRef(true);
+  const amount = amounts[side],
+    atoms = toAtoms(amount, side === "buy" ? 2 : 6),
+    { data } = session;
+  const unavailable =
+    session.busy ||
+    !!session.error ||
+    data.snapshot.season?.status !== "open" ||
+    !data.snapshot.player.in_season ||
+    !data.snapshot.tickers.some((t) => t.id === ticker.id);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      generation.current++;
+      request.current?.abort();
+    };
+  }, []);
+  // A different market version invalidates an indicative quote. Server still enforces minOut.
+  useEffect(() => {
+    setQuote(null);
+    generation.current++;
+    request.current?.abort();
+  }, [data.snapshot.version]);
+  function edit(nextSide: typeof side, value?: string) {
+    generation.current++;
+    request.current?.abort();
+    setSide(nextSide);
+    if (value !== undefined)
+      setAmounts((old) => ({ ...old, [nextSide]: value }));
+    setQuote(null);
+    setExecution(null);
+    setError("");
+  }
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (locked.current || unavailable || session.uncertain) return;
+    if (!atoms) {
+      setError(
+        `Enter a positive amount with up to ${side === "buy" ? 2 : 6} decimal places.`,
+      );
+      return;
+    }
+    locked.current = true;
+    setPending(true);
+    setError("");
+    const token = ++generation.current;
+    const intent = { tickerId: ticker.id, side, amount: atoms };
+    try {
+      if (!quote) {
+        const controller = new AbortController();
+        request.current = controller;
+        const result = await liveApi.quote(intent, controller.signal);
+        if (!mounted.current || token !== generation.current) return;
+        if (!result.ok) {
+          setError(messages[result.code] || "This amount cannot be traded.");
+          if (["TICKER_UNAVAILABLE", "SEASON_CLOSED"].includes(result.code))
+            void session.refresh().catch(() => {});
+          return;
+        }
+        if (
+          result.ticker_id !== ticker.id ||
+          result.side !== side ||
+          result.amount !== atoms ||
+          result.season_id !== data.snapshot.season?.id
+        )
+          throw new WireError("UNAVAILABLE");
+        setQuote(result);
+      } else {
+        session.setBusy(true);
+        const baseline = data.snapshot.player.last_receipt_id;
+        setQuote(null);
+        try {
+          const result = await liveApi.trade(
+            quotedIntent(intent, quote, data.snapshot.season!.id),
+          );
+          if (mounted.current) setExecution(result);
+          await session.refresh().catch(() => {});
+        } catch (e) {
+          if (e instanceof WireError && e.code === "OUTCOME_UNKNOWN") {
+            session.setUncertain({ baseline, intent });
+            setError(messages.OUTCOME_UNKNOWN);
+          } else throw e;
+        } finally {
+          session.setBusy(false);
+        }
+      }
+    } catch (e) {
+      if (handleSession(e)) return;
+      if (mounted.current && token === generation.current) {
+        setError(e instanceof Error ? e.message : "Request failed.");
+        if (
+          e instanceof WireError &&
+          ["TICKER_UNAVAILABLE", "SEASON_CLOSED", "SLIPPAGE"].includes(e.code)
+        ) {
+          setQuote(null);
+          void session.refresh().catch(() => {});
+        }
+      }
+    } finally {
+      locked.current = false;
+      if (mounted.current) setPending(false);
+    }
+  }
+  async function reconcile() {
+    if (locked.current) return;
+    locked.current = true;
+    setPending(true);
+    try {
+      const unknown = session.uncertain;
+      if (!unknown) return;
+      const rows = await liveApi.trades();
+      const newer = rows.filter(
+        (t) =>
+          unknown.baseline === null ||
+          BigInt(t.receipt_id) > BigInt(unknown.baseline),
+      );
+      setReconciliation(
+        newer.length
+          ? `New receipts found: ${newer.map((t) => "#" + t.receipt_id).join(", ")}. Review Trades before another order.`
+          : "No newer receipts are visible yet. This does not prove the order failed. Wait and check again.",
+      );
+      await session.refresh().catch(() => {});
+    } catch (e) {
+      handleSession(e);
+      setReconciliation(
+        "Receipts could not be checked. Do not retry the order.",
+      );
+    } finally {
+      locked.current = false;
+      setPending(false);
+    }
+  }
+  return (
+    <section className="trade-area" aria-labelledby="trade-title">
+      <h3 id="trade-title">Trade</h3>
+      <div className="side-switch" aria-label="Trade side">
+        {(["buy", "sell"] as const).map((s) => (
+          <button
+            key={s}
+            className={`${s} ${side === s ? "selected" : ""}`}
+            aria-pressed={side === s}
+            disabled={pending || session.busy}
+            onClick={() => edit(s)}
+          >
+            {s === "buy" ? "Buy" : "Sell"}
+          </button>
+        ))}
+      </div>
+      <form noValidate onSubmit={submit} aria-busy={pending}>
+        <label className="field-label" htmlFor="trade-amount">
+          {side === "buy" ? "Cash to spend" : "Coins to sell"}
+        </label>
+        <div className="amount-field">
+          <input
+            id="trade-amount"
+            value={amount}
+            disabled={pending || session.busy}
+            onChange={(e) => {
+              if (/^\d*(?:\.\d*)?$/.test(e.target.value))
+                edit(side, e.target.value);
+              else setError("Use digits and a decimal point only.");
+            }}
+            inputMode="decimal"
+            autoComplete="off"
+            maxLength={64}
+            placeholder="0"
+            aria-describedby="live-amount-help live-trade-error"
+          />
+          <span>{side === "buy" ? "XT" : ticker.symbol}</span>
+        </div>
+        <p className="field-help" id="live-amount-help">
+          {side === "buy"
+            ? `Available cash: ${data.snapshot.player.cash === null ? "unavailable" : formatAmount(cash(data.snapshot.player.cash)) + " XT"}`
+            : `Coins held: ${formatAmount(coins(data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)?.coins || "0", ticker.symbol))}`}
+        </p>
+        <p className="field-error" id="live-trade-error" role="alert">
+          {error}
+        </p>
+        <dl className="quote">
+          <div>
+            <dt>Fee amount</dt>
+            <dd>{quote?.fee ? `${formatAmount(cash(quote.fee))} XT` : "—"}</dd>
+          </div>
+          <div>
+            <dt>
+              Estimated {side === "buy" ? "coins received" : "cash received"}
+            </dt>
+            <dd>
+              {quote
+                ? side === "buy"
+                  ? formatAmount(coins(quote.coins!, ticker.symbol))
+                  : `${formatAmount(cash(quote.net_cash!))} XT`
+                : "—"}
+            </dd>
+          </div>
+          <div>
+            <dt>Executed result</dt>
+            <dd>
+              {execution
+                ? `Receipt #${execution.receipt_id}: ${side === "buy" ? formatAmount(coins(execution.coins, ticker.symbol)) + " coins" : formatAmount(cash(execution.net_cash)) + " XT"}`
+                : "No confirmed order"}
+            </dd>
+          </div>
+        </dl>
+        <button
+          className={`button trade-button ${side}`}
+          disabled={pending || unavailable || !!session.uncertain}
+        >
+          {pending ? "Please wait…" : quote ? `Confirm ${side}` : "Get quote"}
+        </button>
+        <p className="disclosure">
+          Quotes are indicative. Confirming submits an order with the quoted
+          minimum received. No real money.
+        </p>
+      </form>
+      {session.uncertain && (
+        <section className="uncertain-order">
+          <p role="alert">{messages.OUTCOME_UNKNOWN}</p>
+          <button
+            className="button secondary-button"
+            disabled={pending}
+            onClick={() => void reconcile()}
+          >
+            Check receipts
+          </button>
+          <p role="status">{reconciliation}</p>
+          {reconciliation.startsWith("New receipts") && (
+            <button
+              className="text-button"
+              disabled={pending}
+              onClick={() => {
+                session.setUncertain(null);
+                setError("");
+                setReconciliation("");
+              }}
+            >
+              I reviewed Trades; enable new orders
+            </button>
+          )}
+        </section>
+      )}
+      {session.error && (
+        <p role="status">Trading is paused until market data refreshes.</p>
+      )}
+    </section>
+  );
+}

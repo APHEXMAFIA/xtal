@@ -1,0 +1,167 @@
+import { useLiveMarket } from "./live-session";
+import { tickPoints } from "@/lib/live-display";
+import { sampleChartWindow, type ChartRange } from "@/lib/chart";
+import { useId } from "react";
+import { Money } from "./brand";
+import { formatAmount } from "@/lib/format";
+import { direction, type MarketTicker } from "@/lib/market";
+export function Price({ ticker }: { ticker: MarketTicker }) {
+  return ticker.price ? (
+    <Money value={formatAmount(ticker.price)} unit={ticker.price.unit} />
+  ) : (
+    <span className="missing-value">Price unavailable</span>
+  );
+}
+export function Change({ ticker }: { ticker: MarketTicker }) {
+  const move = direction(ticker.seasonChange);
+  return (
+    <span className={`change ${move}`}>
+      {ticker.seasonChange === null ? (
+        "Change unavailable"
+      ) : (
+        <>
+          <span aria-hidden="true">
+            {move === "positive" ? "↗ " : move === "negative" ? "↘ " : ""}
+          </span>
+          {ticker.seasonChange}%
+        </>
+      )}
+    </span>
+  );
+}
+export function TickerIdentity({
+  ticker,
+  heading = false,
+  subtitle = true,
+}: {
+  ticker: MarketTicker;
+  heading?: boolean;
+  subtitle?: boolean;
+}) {
+  const Wrapper = heading ? "div" : "span";
+  return (
+    <Wrapper className="ticker-identity">
+      <span className="ticker-icon" aria-hidden="true">
+        {ticker.symbol.slice(0, 2)}
+      </span>
+      <Wrapper className="ticker-name">
+        {heading ? (
+          <h2 id="ticker-title">{ticker.symbol}</h2>
+        ) : (
+          <strong>{ticker.symbol}</strong>
+        )}
+        {subtitle && <span>{ticker.name}</span>}
+      </Wrapper>
+    </Wrapper>
+  );
+}
+export function Trend({
+  ticker,
+  large = false,
+  range = 60,
+}: {
+  ticker: MarketTicker;
+  large?: boolean;
+  range?: ChartRange;
+}) {
+  const id = useId().replace(/:/g, "");
+  const live = useLiveMarket();
+  const samples = sampleChartWindow(ticker.sampleTrend, range);
+  const history = live?.histories[ticker.id];
+  const livePoints =
+    live && history
+      ? tickPoints(history, range, Date.parse(live.data.snapshot.server_time))
+      : null;
+  if (live ? !livePoints || live.historyErrors[ticker.id] : !samples)
+    return (
+      <span className={large ? "chart-empty large" : "chart-empty"}>
+        {live && !live.historyErrors[ticker.id]
+          ? "Not enough price history in this window"
+          : "Price history unavailable"}
+      </span>
+    );
+  // These are fixture chart coordinates, not prices or financial arithmetic.
+  const points =
+    livePoints ||
+    samples!
+      .map((y, i) => `${(i * 320) / (samples!.length - 1)},${y + 7}`)
+      .join(" ");
+  return (
+    <svg
+      className={`trend ${direction(ticker.seasonChange)} ${large ? "large" : ""}`}
+      viewBox="0 0 320 80"
+      preserveAspectRatio="none"
+      role="img"
+      aria-label={
+        live
+          ? `${ticker.symbol} ${range}-minute price history`
+          : `Illustrative ${ticker.symbol} ${range}-minute trend; sample data, not live prices`
+      }
+    >
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop stopColor="currentColor" stopOpacity=".09" />
+          <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points={`0,80 ${points} 320,80`} fill={`url(#${id})`} />
+      <polyline
+        points={points}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        vectorEffect="non-scaling-stroke"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+export function TickerCard({
+  ticker,
+  range = 60,
+  onOpen,
+}: {
+  ticker: MarketTicker;
+  range?: ChartRange;
+  onOpen: (ticker: MarketTicker, trigger: HTMLButtonElement) => void;
+}) {
+  return (
+    <button
+      className="ticker-card"
+      onClick={(event) => onOpen(ticker, event.currentTarget)}
+      aria-label={`Preview ${ticker.symbol}, ${ticker.name}`}
+    >
+      <span className="card-top">
+        <TickerIdentity ticker={ticker} subtitle={false} />
+        <span className="card-pricing">
+          <span className="price-label">Price per coin</span>
+          <span className="price">
+            <Price ticker={ticker} />
+          </span>
+          <span className="card-return">
+            <Change ticker={ticker} />
+            <span className={`trend-label ${direction(ticker.seasonChange)}`}>
+              {direction(ticker.seasonChange) === "positive"
+                ? "Rising"
+                : direction(ticker.seasonChange) === "negative"
+                  ? "Falling"
+                  : ticker.seasonChange === null
+                    ? "No trend"
+                    : "Unchanged"}
+            </span>
+            <span className="card-period">This season</span>
+          </span>
+        </span>
+      </span>
+      <span className="card-chart">
+        <Trend ticker={ticker} range={range} />
+      </span>
+      {ticker.status !== "open" && (
+        <span className="ticker-status">
+          {ticker.status === "halted" ? "Trading halted" : "Ticker unavailable"}
+        </span>
+      )}
+    </button>
+  );
+}

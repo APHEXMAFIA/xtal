@@ -1,0 +1,96 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Live } from "../components/live-session";
+import { LivePortfolio } from "../components/live-views";
+import { LiveTradeTicket } from "../components/live-trade-ticket";
+import { liveTicker } from "../lib/live-display";
+import type { SnapshotResponse } from "../lib/wire";
+const data: SnapshotResponse = {
+  snapshot: {
+    server_time: "2026-10-27T20:00:00Z",
+    version: "1",
+    season: {
+      id: "1",
+      starts_at: "2026-10-27T20:00:00Z",
+      ends_at: "2026-11-02T02:00:00Z",
+      status: "open",
+    },
+    rules: { fee_bps: "100", min_trade_cash: "100", max_trade_pct_bps: "500" },
+    player: {
+      username: "orbit_test",
+      display_name: "unused",
+      in_season: true,
+      cash: "9007199254740993",
+      start_cash: "5000",
+      net_worth: "9007199254740993",
+      pct_return_bps: "123",
+      rank: "2",
+      last_receipt_id: null,
+    },
+    tickers: [
+      {
+        id: "1",
+        symbol: "MOON",
+        name: "Moon",
+        pool_cash: "27500",
+        pool_coins: "100000000",
+        price_e8: "234500",
+        max_trade_cash: "1375",
+        seed_cash: "27500",
+        seed_coins: "100000000",
+        change_bps: "-125",
+      },
+    ],
+    holdings: [{ ticker_id: "1", coins: "1000001", liquidation_value: "2345" }],
+  },
+  leaderboard: [],
+  seasons: [],
+};
+const context = {
+  data,
+  error: "",
+  histories: {},
+  historyErrors: {},
+  refresh: async () => data,
+  busy: false,
+  setBusy: () => {},
+  uncertain: null,
+  setUncertain: () => {},
+};
+function render(child: React.ReactNode, changes = {}) {
+  return renderToStaticMarkup(
+    React.createElement(
+      Live.Provider,
+      { value: { ...context, ...changes } },
+      child,
+    ),
+  );
+}
+test("live portfolio renders authoritative exact values and private holdings only in Portfolio", () => {
+  const html = render(React.createElement(LivePortfolio));
+  assert.ok(html.includes("90,071,992,547,409.93 XT"));
+  assert.ok(html.includes("1.000001"));
+  assert.ok(html.includes("23.45"));
+  assert.ok(html.includes("+1.23%"));
+  assert.ok(!html.includes("unused"));
+});
+test("live trade ticket needs an explicit quote and blocks execution while stale or uncertain", () => {
+  const child = React.createElement(LiveTradeTicket, {
+    ticker: liveTicker(data.snapshot.tickers[0], "open"),
+  });
+  const html = render(child);
+  assert.ok(html.includes("Get quote"));
+  assert.ok(!html.includes("Confirm buy"));
+  assert.ok(html.includes("No confirmed order"));
+  assert.ok(render(child, { error: "stale" }).includes('disabled=""'));
+  assert.ok(
+    render(child, {
+      uncertain: {
+        baseline: null,
+        intent: { tickerId: "1", side: "buy", amount: "100" },
+      },
+    }).includes("Check receipts"),
+  );
+});

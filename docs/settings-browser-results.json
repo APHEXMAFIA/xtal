@@ -1,0 +1,494 @@
+{
+  "settings": [
+    {
+      "name": "account menu Escape restores focus",
+      "passed": true
+    },
+    {
+      "name": "account menu opens Settings",
+      "passed": true
+    },
+    {
+      "name": "invalid amount 0 rejected unchanged",
+      "passed": true
+    },
+    {
+      "name": "invalid amount -2 rejected unchanged",
+      "passed": true
+    },
+    {
+      "name": "invalid amount 1.5 rejected unchanged",
+      "passed": true
+    },
+    {
+      "name": "invalid amount 1e3 rejected unchanged",
+      "passed": true
+    },
+    {
+      "name": "invalid amount letters rejected unchanged",
+      "passed": true
+    },
+    {
+      "name": "invalid amount 9223372036854775808 rejected unchanged",
+      "passed": true
+    },
+    {
+      "name": "unsaved draft does not populate Buy",
+      "passed": true
+    },
+    {
+      "name": "motion applies live",
+      "passed": true
+    },
+    {
+      "name": "saved amount survives refresh",
+      "passed": true
+    },
+    {
+      "name": "saved sidebar survives refresh",
+      "passed": true
+    },
+    {
+      "name": "reset confirmation is modal",
+      "passed": true
+    },
+    {
+      "name": "cancel reset preserves saved amount",
+      "passed": true
+    },
+    {
+      "name": "desktop uses saved collapsed sidebar",
+      "passed": true
+    },
+    {
+      "name": "saved default populates new Buy",
+      "passed": true
+    },
+    {
+      "name": "cash default never populates Sell",
+      "passed": true
+    },
+    {
+      "name": "Buy retained independently",
+      "passed": true
+    },
+    {
+      "name": "saved collapsed desktop still has usable mobile labels",
+      "passed": true
+    },
+    {
+      "name": "390: settings has no horizontal overflow",
+      "passed": true
+    },
+    {
+      "name": "390: controls fit",
+      "passed": true
+    },
+    {
+      "name": "768: settings has no horizontal overflow",
+      "passed": true
+    },
+    {
+      "name": "768: controls fit",
+      "passed": true
+    },
+    {
+      "name": "1440: settings has no horizontal overflow",
+      "passed": true
+    },
+    {
+      "name": "1440: controls fit",
+      "passed": true
+    },
+    {
+      "name": "Nunito and white background",
+      "passed": true
+    },
+    {
+      "name": "storage failure has no false success",
+      "passed": true
+    },
+    {
+      "name": "failed reset leaves entered value unchanged",
+      "passed": true
+    },
+    {
+      "name": "failed save and reset preserve existing persisted value",
+      "passed": true
+    },
+    {
+      "name": "reset restores amount",
+      "passed": true
+    },
+    {
+      "name": "reset restores motion",
+      "passed": true
+    },
+    {
+      "name": "reset restores sidebar",
+      "passed": true
+    },
+    {
+      "name": "reset persists across refresh",
+      "passed": true
+    },
+    {
+      "name": "normal mode does not impersonate authenticated storage",
+      "passed": true
+    }
+  ],
+  "systemMotion": {
+    "animation": "none",
+    "preference": "system",
+    "system": true,
+    "transition": "0s"
+  },
+  "regressions": {
+    "market": [
+      {
+        "name": "sidebar order",
+        "passed": true
+      },
+      {
+        "name": "1440: no horizontal overflow",
+        "passed": true
+      },
+      {
+        "name": "1440: local Nunito, white surfaces, 18px cards",
+        "passed": true
+      },
+      {
+        "name": "1024: no horizontal overflow",
+        "passed": true
+      },
+      {
+        "name": "1024: local Nunito, white surfaces, 18px cards",
+        "passed": true
+      },
+      {
+        "name": "768: no horizontal overflow",
+        "passed": true
+      },
+      {
+        "name": "768: local Nunito, white surfaces, 18px cards",
+        "passed": true
+      },
+      {
+        "name": "390: no horizontal overflow",
+        "passed": true
+      },
+      {
+        "name": "390: local Nunito, white surfaces, 18px cards",
+        "passed": true
+      },
+      {
+        "name": "search intersects Popular selection",
+        "passed": true
+      },
+      {
+        "name": "All tickers restores search outside Popular",
+        "passed": true
+      },
+      {
+        "name": "clear resets search and filter",
+        "passed": true
+      },
+      {
+        "name": "collapsed action remains named",
+        "passed": true
+      },
+      {
+        "name": "expanded action remains named",
+        "passed": true
+      },
+      {
+        "name": "dialog remains open",
+        "passed": true
+      },
+      {
+        "name": "cash is not reinterpreted as coins",
+        "passed": true
+      },
+      {
+        "name": "buy value restored",
+        "passed": true
+      },
+      {
+        "name": "sell value restored",
+        "passed": true
+      },
+      {
+        "name": "invalid amount (empty)",
+        "passed": true
+      },
+      {
+        "name": "invalid amount 0",
+        "passed": true
+      },
+      {
+        "name": "invalid amount -1",
+        "passed": true
+      },
+      {
+        "name": "invalid amount 1.5",
+        "passed": true
+      },
+      {
+        "name": "invalid amount 9223372036854775808",
+        "passed": true
+      },
+      {
+        "name": "large integer preserved and no order submitted",
+        "passed": true
+      },
+      {
+        "name": "Tab wraps forward",
+        "passed": true
+      },
+      {
+        "name": "Tab wraps backward",
+        "passed": true
+      },
+      {
+        "name": "Escape closes",
+        "passed": true
+      },
+      {
+        "name": "opening card regains focus",
+        "passed": true
+      },
+      {
+        "name": "close button closes",
+        "passed": true
+      },
+      {
+        "name": "mobile menu traps focus",
+        "passed": true
+      },
+      {
+        "name": "mobile Escape returns focus",
+        "passed": true
+      },
+      {
+        "name": "mobile navigation: Portfolio",
+        "passed": true
+      },
+      {
+        "name": "Portfolio: no overflow",
+        "passed": true
+      },
+      {
+        "name": "mobile navigation: Leaderboard",
+        "passed": true
+      },
+      {
+        "name": "Leaderboard: no overflow",
+        "passed": true
+      },
+      {
+        "name": "mobile navigation: Trades",
+        "passed": true
+      },
+      {
+        "name": "Trades: no overflow",
+        "passed": true
+      },
+      {
+        "name": "mobile navigation: Friends",
+        "passed": true
+      },
+      {
+        "name": "Friends: no overflow",
+        "passed": true
+      },
+      {
+        "name": "mobile navigation: Market",
+        "passed": true
+      },
+      {
+        "name": "Market: no overflow",
+        "passed": true
+      },
+      {
+        "name": "short mobile viewport: dialog fits",
+        "passed": true
+      }
+    ],
+    "inspect": [
+      {
+        "name": "card subtitles removed",
+        "passed": true
+      },
+      {
+        "name": "card footer actions removed",
+        "passed": true
+      },
+      {
+        "name": "Market range changes sample chart",
+        "passed": true
+      },
+      {
+        "name": "Market range selected",
+        "passed": true
+      },
+      {
+        "name": "preview range selected",
+        "passed": true
+      },
+      {
+        "name": "mixed paste rejected without reinterpretation",
+        "passed": true
+      },
+      {
+        "name": "invalid input explained",
+        "passed": true
+      },
+      {
+        "name": "digit input accepted",
+        "passed": true
+      },
+      {
+        "name": "inspect receives range",
+        "passed": true
+      },
+      {
+        "name": "expanded chart larger than preview",
+        "passed": true
+      },
+      {
+        "name": "inspect range 10 minutes",
+        "passed": true
+      },
+      {
+        "name": "inspect range 30 minutes",
+        "passed": true
+      },
+      {
+        "name": "inspect range 1 hour",
+        "passed": true
+      },
+      {
+        "name": "inspect 1440: no overflow",
+        "passed": true
+      },
+      {
+        "name": "inspect 1024: no overflow",
+        "passed": true
+      },
+      {
+        "name": "inspect 768: no overflow",
+        "passed": true
+      },
+      {
+        "name": "inspect 390: no overflow",
+        "passed": true
+      },
+      {
+        "name": "back returns to Market",
+        "passed": true
+      }
+    ],
+    "profile": [
+      {
+        "name": "header opens /profile",
+        "passed": true
+      },
+      {
+        "name": "sample current rank",
+        "passed": true
+      },
+      {
+        "name": "sample percent return",
+        "passed": true
+      },
+      {
+        "name": "retained sample season results",
+        "passed": true
+      },
+      {
+        "name": "no pretend sign-out",
+        "passed": true
+      },
+      {
+        "name": "back returns Market",
+        "passed": true
+      },
+      {
+        "name": "forward restores Profile",
+        "passed": true
+      },
+      {
+        "name": "refresh restores current sample",
+        "passed": true
+      },
+      {
+        "name": "accessible loading state",
+        "passed": true
+      },
+      {
+        "name": "failed read retries successfully in fixture",
+        "passed": true
+      },
+      {
+        "name": "profile state: missing",
+        "passed": true
+      },
+      {
+        "name": "profile state: no-season",
+        "passed": true
+      },
+      {
+        "name": "profile state: unranked",
+        "passed": true
+      },
+      {
+        "name": "profile state: empty",
+        "passed": true
+      },
+      {
+        "name": "profile state: signed-out",
+        "passed": true
+      },
+      {
+        "name": "signed-out hides private results",
+        "passed": true
+      },
+      {
+        "name": "profile state: expired",
+        "passed": true
+      },
+      {
+        "name": "expired hides private results",
+        "passed": true
+      },
+      {
+        "name": "expired session uses existing sign-in page",
+        "passed": true
+      },
+      {
+        "name": "long username/values 1440: no overflow",
+        "passed": true
+      },
+      {
+        "name": "long username/values 768: no overflow",
+        "passed": true
+      },
+      {
+        "name": "long username/values 390: no overflow",
+        "passed": true
+      },
+      {
+        "name": "no internal identity shown",
+        "passed": true
+      },
+      {
+        "name": "normal mode shows no fixture results",
+        "passed": true
+      },
+      {
+        "name": "unavailable retry remains honest",
+        "passed": true
+      }
+    ]
+  }
+}

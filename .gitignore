@@ -1,0 +1,10 @@
+node_modules/
+.next/
+.env*
+!.env.example
+test-results/
+playwright-report/
+*.tsbuildinfo
+backend/admin-output/
+supabase/.temp/
+supabase/.branches/
