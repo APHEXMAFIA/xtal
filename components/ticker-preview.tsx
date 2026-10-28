@@ -126,7 +126,7 @@ export function TickerPreview({
             <ChartRangeControls range={range} onChange={setRange} />
             <Link
               className="inspect-link"
-              href={`/inspect/${encodeURIComponent(ticker.id)}?${preview ? "preview=1&" : ""}range=${range}`}
+              href={`/inspect/${encodeURIComponent(ticker.id)}?${preview ? `preview=1&${live?.reviewOnly ? "review=1&" : ""}` : ""}range=${range}`}
             >
               Inspect chart ↗
             </Link>
@@ -231,7 +231,9 @@ export function TickerPreview({
                 disabled={ticker.status !== "open"}
               >
                 {ticker.status === "open"
-                  ? "Check amount"
+                  ? side === "buy"
+                    ? "Buy"
+                    : "Sell"
                   : ticker.status === "halted"
                     ? "Trading halted"
                     : "Ticker unavailable"}

@@ -1,4 +1,5 @@
 "use client";
+import { useLiveMarket } from "./live-session";
 import { useState } from "react";
 import Link from "next/link";
 import { Brand } from "./brand";
@@ -18,6 +19,7 @@ export function InspectTicker({
   initialRange: ChartRange;
   accountUsername?: string;
 }) {
+  const reviewOnly = useLiveMarket()?.reviewOnly;
   const [range, setRange] = useState(initialRange);
   return (
     <div className="inspect-page">
@@ -29,7 +31,16 @@ export function InspectTicker({
         </div>
       </header>
       <main className="inspect-content">
-        <Link className="inspect-back" href={preview ? "/?preview=1" : "/"}>
+        <Link
+          className="inspect-back"
+          href={
+            preview
+              ? reviewOnly
+                ? "/?preview=1&review=1"
+                : "/?preview=1"
+              : "/"
+          }
+        >
           ← Back to Market
         </Link>
         {ticker ? (

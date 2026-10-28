@@ -1,0 +1,157 @@
+"use client";
+import { useId, useState } from "react";
+import { formatRoundedAmount } from "@/lib/format";
+import { nearestObservation, type ChartObservation } from "@/lib/chart-display";
+export function InteractiveChart({
+  points,
+  label,
+  unit = "XT",
+  direction = "neutral",
+}: {
+  points: ChartObservation[];
+  label: string;
+  unit?: string;
+  direction?: string;
+}) {
+  const id = useId().replace(/:/g, ""),
+    [active, setActive] = useState<number | null>(null);
+  const index = active === null ? null : Math.min(active, points.length - 1),
+    selected = index === null ? null : points[index];
+  const time = (at: string) =>
+    new Date(at).toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+  const text = selected
+    ? `${formatRoundedAmount({ atoms: selected.atoms, scale: selected.scale, unit })} ${unit} · ${time(selected.at)}`
+    : "Hover, touch, or use arrow keys to explore";
+  const line = points.map((p) => `${p.x},${p.y}`).join(" ");
+  return (
+    <div className={`interactive-chart ${direction}`}>
+      <div className="chart-readout" aria-hidden="true">
+        {selected ? (
+          <>
+            <strong>
+              {formatRoundedAmount({
+                atoms: selected.atoms,
+                scale: selected.scale,
+                unit,
+              })}{" "}
+              <small>{unit}</small>
+            </strong>
+            <time dateTime={selected.at}>{time(selected.at)}</time>
+          </>
+        ) : (
+          <span>{text}</span>
+        )}
+      </div>
+      <div
+        className="chart-explorer"
+        role="slider"
+        tabIndex={0}
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={Math.max(0, points.length - 1)}
+        aria-valuenow={index ?? 0}
+        aria-valuetext={
+          selected ? text : "Use arrow keys to explore value and time"
+        }
+        onFocus={() => setActive(0)}
+        onBlur={() => setActive(null)}
+        onPointerLeave={(e) => {
+          if (e.pointerType !== "touch") setActive(null);
+        }}
+        onPointerMove={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setActive(
+            nearestObservation(points, (320 * (e.clientX - r.left)) / r.width),
+          );
+        }}
+        onPointerDown={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setActive(
+            nearestObservation(points, (320 * (e.clientX - r.left)) / r.width),
+          );
+        }}
+        onKeyDown={(e) => {
+          if (
+            ![
+              "ArrowLeft",
+              "ArrowRight",
+              "ArrowUp",
+              "ArrowDown",
+              "Home",
+              "End",
+            ].includes(e.key)
+          )
+            return;
+          e.preventDefault();
+          setActive((old) =>
+            e.key === "Home"
+              ? 0
+              : e.key === "End"
+                ? points.length - 1
+                : Math.max(
+                    0,
+                    Math.min(
+                      points.length - 1,
+                      (old ?? 0) +
+                        (["ArrowRight", "ArrowUp"].includes(e.key) ? 1 : -1),
+                    ),
+                  ),
+          );
+        }}
+      >
+        <svg
+          className="trend large"
+          viewBox="0 0 320 80"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+              <stop stopColor="currentColor" stopOpacity=".12" />
+              <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <polygon
+            points={`${points[0]?.x ?? 0},80 ${line} ${points.at(-1)?.x ?? 320},80`}
+            fill={`url(#${id})`}
+          />
+          <polyline
+            points={line}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            vectorEffect="non-scaling-stroke"
+          />
+          {selected && (
+            <>
+              <line
+                x1={selected.x}
+                x2={selected.x}
+                y1="0"
+                y2="80"
+                stroke="currentColor"
+                strokeDasharray="3 3"
+                strokeWidth="1"
+                vectorEffect="non-scaling-stroke"
+              />
+              <circle
+                cx={selected.x}
+                cy={selected.y}
+                r="3"
+                fill="white"
+                stroke="currentColor"
+                vectorEffect="non-scaling-stroke"
+              />
+            </>
+          )}
+        </svg>
+      </div>
+    </div>
+  );
+}

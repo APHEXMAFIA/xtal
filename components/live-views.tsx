@@ -1,5 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
+import { PortfolioChart } from "./portfolio-chart";
+import { Trend } from "./ticker-card";
+import { liveTicker } from "@/lib/live-display";
 import { useLiveMarket } from "./live-session";
 import { liveApi, handleSession } from "@/lib/wire-api";
 import { cash, coins } from "@/lib/live-display";
@@ -41,6 +44,7 @@ export function LivePortfolio() {
           <p>No season wallet is available.</p>
         </section>
       )}
+      {player.in_season && <PortfolioChart />}
       {holdings.length ? (
         <div className="table-scroll">
           <table className="live-table">
@@ -76,6 +80,26 @@ export function LivePortfolio() {
           </section>
         )
       )}
+      {holdings.length > 0 && (
+        <section
+          className="holdings-charts"
+          aria-label="Holdings price history"
+        >
+          {holdings.map((holding) => {
+            const raw = tickers.find((t) => t.id === holding.ticker_id);
+            return raw ? (
+              <section className="holding-chart" key={raw.id}>
+                <h2>{raw.symbol}</h2>
+                <Trend
+                  ticker={liveTicker(raw, data.snapshot.season?.status)}
+                  large
+                  range={60}
+                />
+              </section>
+            ) : null;
+          })}
+        </section>
+      )}
       <p className="context-note">
         Portfolio value is cash plus the full-position sell values after fees,
         supplied by XTAL.
@@ -84,7 +108,7 @@ export function LivePortfolio() {
   );
 }
 export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
-  const { data } = useLiveMarket()!;
+  const { data, reviewOnly } = useLiveMarket()!;
   const current = data.snapshot.season?.id || "";
   const [selected, setSelected] = useState(current),
     [rows, setRows] = useState<(WireStanding | WireTrade)[] | null>(null),
@@ -94,6 +118,11 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
     ? selected
     : current;
   useEffect(() => {
+    if (reviewOnly) {
+      setRows([]);
+      setError("");
+      return;
+    }
     const controller = new AbortController();
     setRows(null);
     setError("");
@@ -113,7 +142,7 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
       },
     );
     return () => controller.abort();
-  }, [chosen, kind, retry, data.snapshot.version]);
+  }, [chosen, kind, retry, data.snapshot.version, reviewOnly]);
   return (
     <>
       <div className="history-control">

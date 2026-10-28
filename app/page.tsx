@@ -5,12 +5,16 @@ import { TradingApp } from "@/components/trading-app";
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ preview?: string }>;
+  searchParams: Promise<{ preview?: string; review?: string }>;
 }) {
   const query = await searchParams;
   const preview =
     process.env.NODE_ENV === "development" && query.preview === "1";
   if (!preview) return <LiveMarket />;
+  if (query.review === "1") {
+    const { MarketReview } = await import("@/components/market-review");
+    return <MarketReview />;
+  }
   const fixtures = preview ? await import("@/lib/fixtures") : null;
   return (
     <PreferencesProvider scope={preview ? DEMO_PREFERENCE_SCOPE : null}>

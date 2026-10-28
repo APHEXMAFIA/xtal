@@ -29,6 +29,7 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
     { data } = session;
   const unavailable =
     session.busy ||
+    session.reviewOnly ||
     !!session.error ||
     data.snapshot.season?.status !== "open" ||
     !data.snapshot.player.in_season ||
@@ -232,11 +233,17 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
           className={`button trade-button ${side}`}
           disabled={pending || unavailable || !!session.uncertain}
         >
-          {pending ? "Please wait…" : quote ? `Confirm ${side}` : "Get quote"}
+          {pending
+            ? "Please wait…"
+            : quote
+              ? `Confirm ${side}`
+              : side === "buy"
+                ? "Buy"
+                : "Sell"}
         </button>
         <p className="disclosure">
-          Quotes are indicative. Confirming submits an order with the quoted
-          minimum received. No real money.
+          Buy or Sell first loads a quote for review. Confirming submits an
+          order with the quoted minimum received. No real money.
         </p>
       </form>
       {session.uncertain && (

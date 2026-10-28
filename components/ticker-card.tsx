@@ -1,13 +1,15 @@
 import { useLiveMarket } from "./live-session";
+import { InteractiveChart } from "./interactive-chart";
+import { priceObservations } from "@/lib/chart-display";
 import { tickPoints } from "@/lib/live-display";
 import { sampleChartWindow, type ChartRange } from "@/lib/chart";
 import { useId } from "react";
 import { Money } from "./brand";
-import { formatAmount } from "@/lib/format";
+import { formatRoundedAmount } from "@/lib/format";
 import { direction, type MarketTicker } from "@/lib/market";
 export function Price({ ticker }: { ticker: MarketTicker }) {
   return ticker.price ? (
-    <Money value={formatAmount(ticker.price)} unit={ticker.price.unit} />
+    <Money value={formatRoundedAmount(ticker.price)} unit={ticker.price.unit} />
   ) : (
     <span className="missing-value">Price unavailable</span>
   );
@@ -19,12 +21,7 @@ export function Change({ ticker }: { ticker: MarketTicker }) {
       {ticker.seasonChange === null ? (
         "Change unavailable"
       ) : (
-        <>
-          <span aria-hidden="true">
-            {move === "positive" ? "↗ " : move === "negative" ? "↘ " : ""}
-          </span>
-          {ticker.seasonChange}%
-        </>
+        <>{ticker.seasonChange}%</>
       )}
     </span>
   );
@@ -80,6 +77,20 @@ export function Trend({
           : "Price history unavailable"}
       </span>
     );
+  if (large && live && history) {
+    return (
+      <InteractiveChart
+        key={`${ticker.id}:${range}`}
+        points={priceObservations(
+          history,
+          range,
+          Date.parse(live.data.snapshot.server_time),
+        )}
+        label={`Explore ${ticker.symbol} price history`}
+        direction={direction(ticker.seasonChange)}
+      />
+    );
+  }
   // These are fixture chart coordinates, not prices or financial arithmetic.
   const points =
     livePoints ||

@@ -2,14 +2,14 @@
  * tab is a cua Browser Tab; viewport is its browser's viewport capability.
  * Uses the running development app only. No backend mocks or external calls.
  */
-export async function runBrowserChecks(tab, viewport) {
+export async function runBrowserChecks(tab, viewport, baseURL = "http://127.0.0.1:3000") {
   const results = [];
   const verify = (name, passed) => {
     results.push({ name, passed: Boolean(passed) });
     if (!passed) throw new Error(name);
   };
   const button = (name) =>
-    tab.playwright.getByRole("button", { name, exact: true });
+    tab.playwright.getByRole("button", { name, exact: true }).first();
   const input = (name) =>
     tab.playwright.getByRole("textbox", { name, exact: true });
   const focus = () =>
@@ -18,7 +18,7 @@ export async function runBrowserChecks(tab, viewport) {
       text: document.activeElement?.textContent,
       modal: !!document.activeElement?.closest("dialog"),
     }));
-  await tab.goto("http://127.0.0.1:3000/?preview=1");
+  await tab.goto(`${baseURL}/?preview=1`);
   await tab.playwright
     .getByRole("button", { name: "Preview BRICK, Brick by Brick", exact: true })
     .waitFor({ state: "visible" });
@@ -77,17 +77,7 @@ export async function runBrowserChecks(tab, viewport) {
     "clear resets search and filter",
     (await tab.playwright.locator(".ticker-card").count()) === 6,
   );
-  await button("Collapse sidebar").click();
-  verify(
-    "collapsed action remains named",
-    await button("Expand sidebar").isVisible(),
-  );
-  await button("Expand sidebar").click();
-  await button("Collapse sidebar").waitFor({ state: "visible" });
-  verify(
-    "expanded action remains named",
-    await button("Collapse sidebar").isVisible(),
-  );
+  verify("collapse control removed", (await button("Collapse sidebar").count()) === 0 && (await button("Expand sidebar").count()) === 0);
   await button("Preview BRICK, Brick by Brick").click();
   await tab.playwright.getByRole("dialog").waitFor({ state: "visible" });
   verify(
@@ -113,14 +103,14 @@ export async function runBrowserChecks(tab, viewport) {
   );
   for (const value of ["", "0", "-1", "1.5", "9223372036854775808"]) {
     await input("Coins to sell").fill(value);
-    await button("Check amount").click();
+    await tab.playwright.locator(".trade-button").click();
     verify(
       `invalid amount ${value || "(empty)"}`,
       (await input("Coins to sell").getAttribute("aria-invalid")) === "true",
     );
   }
   await input("Coins to sell").fill("9007199254740993");
-  await button("Check amount").click();
+  await tab.playwright.locator(".trade-button").click();
   verify(
     "large integer preserved and no order submitted",
     (await input("Coins to sell").getAttribute("value")) ===
@@ -129,11 +119,11 @@ export async function runBrowserChecks(tab, viewport) {
         .getByText("No order submitted.", { exact: false })
         .isVisible()),
   );
-  await button("Check amount").press("Tab");
+  await tab.playwright.locator(".trade-button").press("Tab");
   verify("Tab wraps forward", (await focus()).label === "Close ticker preview");
   await button("Close ticker preview").press("Shift+Tab");
-  verify("Tab wraps backward", (await focus()).text === "Check amount");
-  await button("Check amount").press("Escape");
+  verify("Tab wraps backward", (await focus()).text === "Sell");
+  await tab.playwright.locator(".trade-button").press("Escape");
   verify(
     "Escape closes",
     (await tab.playwright.getByRole("dialog").count()) === 0,
@@ -150,7 +140,7 @@ export async function runBrowserChecks(tab, viewport) {
     (await tab.playwright.getByRole("dialog").count()) === 0,
   );
   await viewport.set({ width: 390, height: 844 });
-  await button("Open navigation").click();
+  await button("Open navigation").press("Enter");
   await button("Friends").press("Tab");
   verify(
     "mobile menu traps focus",
@@ -172,7 +162,7 @@ export async function runBrowserChecks(tab, viewport) {
     "Friends",
     "Market",
   ]) {
-    await button("Open navigation").click();
+    await button("Open navigation").press("Enter");
     await button(page).click();
     verify(
       `mobile navigation: ${page}`,
@@ -210,15 +200,15 @@ export async function runBrowserChecks(tab, viewport) {
   return results;
 }
 
-export async function runInspectionChecks(tab, viewport) {
+export async function runInspectionChecks(tab, viewport, baseURL = "http://127.0.0.1:3000") {
   const results = [];
   const verify = (name, passed) => {
     results.push({ name, passed: Boolean(passed) });
     if (!passed) throw new Error(name);
   };
   const button = (name) =>
-    tab.playwright.getByRole("button", { name, exact: true });
-  await tab.goto("http://127.0.0.1:3000/?preview=1");
+    tab.playwright.getByRole("button", { name, exact: true }).first();
+  await tab.goto(`${baseURL}/?preview=1`);
   await button("Preview BRICK, Brick by Brick").waitFor({ state: "visible" });
   await viewport.set({ width: 1440, height: 1000 });
   verify(
@@ -596,9 +586,7 @@ export async function runSettingsChecks(tab, viewport) {
   await tab.playwright
     .getByLabel("Reduced motion", { exact: true })
     .selectOption("reduce");
-  await tab.playwright
-    .getByLabel("Desktop sidebar", { exact: true })
-    .selectOption("collapsed");
+
   await button("Save changes").click();
   await tab.playwright
     .getByText("Saved in this browser.", { exact: true })
@@ -616,8 +604,8 @@ export async function runSettingsChecks(tab, viewport) {
     (await value("#default-buy")) === "125",
   );
   verify(
-    "saved sidebar survives refresh",
-    (await value("#sidebar-preference")) === "collapsed",
+    "removed sidebar setting stays absent",
+    (await tab.playwright.locator("#sidebar-preference").count()) === 0,
   );
   await button("Reset preferences").click();
   verify(
@@ -632,11 +620,7 @@ export async function runSettingsChecks(tab, viewport) {
   await tab.playwright
     .getByRole("link", { name: "← Back to Market", exact: true })
     .click();
-  await button("Expand sidebar").waitFor({ state: "visible" });
-  verify(
-    "desktop uses saved collapsed sidebar",
-    await button("Expand sidebar").isVisible(),
-  );
+  verify("desktop sidebar stays expanded", (await button("Expand sidebar").count()) === 0);
   await button("Preview BRICK, Brick by Brick").click();
   verify(
     "saved default populates new Buy",
@@ -654,7 +638,7 @@ export async function runSettingsChecks(tab, viewport) {
   );
   await button("Close ticker preview").click();
   await viewport.set({ width: 390, height: 844 });
-  await button("Open navigation").click();
+  await button("Open navigation").press("Enter");
   verify(
     "saved collapsed desktop still has usable mobile labels",
     await tab.playwright
@@ -730,8 +714,8 @@ export async function runSettingsChecks(tab, viewport) {
     (await value("#motion-preference")) === "system",
   );
   verify(
-    "reset restores sidebar",
-    (await value("#sidebar-preference")) === "expanded",
+    "sidebar setting remains absent after reset",
+    (await tab.playwright.locator("#sidebar-preference").count()) === 0,
   );
   await tab.reload();
   await amount().waitFor({ state: "visible" });

@@ -205,29 +205,6 @@ export function SettingsPage({
                         <option value="reduce">Reduce motion</option>
                       </select>
                     </section>
-                    <section className="settings-section">
-                      <label htmlFor="sidebar-preference">
-                        Desktop sidebar
-                      </label>
-                      <p id="sidebar-help">
-                        Remember your navigation layout. The mobile menu remains
-                        available in either state.
-                      </p>
-                      <select
-                        id="sidebar-preference"
-                        value={draft.sidebar}
-                        onChange={(event) =>
-                          edit({
-                            sidebar: event.target
-                              .value as InterfacePreferences["sidebar"],
-                          })
-                        }
-                        aria-describedby="sidebar-help"
-                      >
-                        <option value="expanded">Expanded</option>
-                        <option value="collapsed">Collapsed</option>
-                      </select>
-                    </section>
                   </fieldset>
                   <div className="settings-save">
                     <button className="button" disabled={pending || !dirty}>
@@ -255,9 +232,8 @@ export function SettingsPage({
                 <section className="settings-reset">
                   <h2>Reset preferences</h2>
                   <p>
-                    Restore the default amount, motion, and sidebar preferences.
-                    This does not reset cash, holdings, trades, or season
-                    results.
+                    Restore the default amount and motion preferences. This does
+                    not reset cash, holdings, trades, or season results.
                   </p>
                   <button
                     className="button secondary-button"

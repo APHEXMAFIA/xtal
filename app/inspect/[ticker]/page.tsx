@@ -9,7 +9,7 @@ export default async function InspectPage({
   searchParams,
 }: {
   params: Promise<{ ticker: string }>;
-  searchParams: Promise<{ preview?: string; range?: string }>;
+  searchParams: Promise<{ preview?: string; range?: string; review?: string }>;
 }) {
   const [path, query] = await Promise.all([params, searchParams]);
   const preview =
@@ -21,6 +21,15 @@ export default async function InspectPage({
         initialRange={parseChartRange(query.range)}
       />
     );
+  if (query.review === "1") {
+    const { MarketReview } = await import("@/components/market-review");
+    return (
+      <MarketReview
+        inspectId={path.ticker}
+        range={parseChartRange(query.range)}
+      />
+    );
+  }
   const ticker = preview
     ? (await import("@/lib/fixtures")).demoTickers.find(
         (t) => t.id === path.ticker,

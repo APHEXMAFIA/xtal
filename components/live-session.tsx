@@ -7,6 +7,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { usePortfolioHistory } from "./use-portfolio-history";
+import type { PortfolioObservation } from "@/lib/portfolio-observations";
 import { liveApi, handleSession, WireError } from "@/lib/wire-api";
 import type { SnapshotResponse, WireTick, Intent } from "@/lib/wire";
 import { PreferencesProvider } from "./preferences-provider";
@@ -18,8 +20,12 @@ export type UncertainOrder = { baseline: string | null; intent: Intent };
 type MarketSession = {
   data: SnapshotResponse;
   error: string;
+  reviewOnly?: boolean;
   histories: Record<string, WireTick[]>;
   historyErrors: Record<string, string>;
+  portfolioHistory?: PortfolioObservation[];
+  portfolioWarning?: string;
+  clearPortfolioHistory?: () => void;
   refresh: () => Promise<SnapshotResponse>;
   busy: boolean;
   setBusy: (value: boolean) => void;
@@ -39,6 +45,11 @@ export function LiveMarket({
     [error, setError] = useState("");
   const [histories, setHistories] = useState<Record<string, WireTick[]>>({}),
     [historyErrors, setHistoryErrors] = useState<Record<string, string>>({});
+  const {
+    series: portfolioSeries,
+    warning: portfolioWarning,
+    clear: clearPortfolioHistory,
+  } = usePortfolioHistory(data?.snapshot ?? null);
   const [busy, setBusy] = useState(false),
     [uncertain, setUncertain] = useState<UncertainOrder | null>(null);
   const active = useRef(true),
@@ -227,6 +238,16 @@ export function LiveMarket({
         error,
         histories,
         historyErrors,
+        portfolioWarning,
+        clearPortfolioHistory,
+        portfolioHistory:
+          portfolioSeries.scope ===
+          JSON.stringify([
+            data.snapshot.player.username,
+            data.snapshot.season?.id ?? null,
+          ])
+            ? portfolioSeries.points
+            : [],
         refresh,
         busy,
         setBusy,

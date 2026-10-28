@@ -1,4 +1,6 @@
 "use client";
+import { cash } from "@/lib/live-display";
+import { formatAmount } from "@/lib/format";
 import { useLiveMarket } from "./live-session";
 import { LivePortfolio, LiveHistory } from "./live-views";
 import { useInterfacePreferences } from "./preferences-provider";
@@ -37,17 +39,8 @@ export function TradingApp({
   accountUsername?: string;
 }) {
   const live = useLiveMarket();
-  const {
-    preferences,
-    ready: preferencesReady,
-    save: savePreferences,
-    warning: preferenceWarning,
-  } = useInterfacePreferences();
-  useEffect(() => {
-    if (preferencesReady) setCollapsed(preferences.sidebar === "collapsed");
-  }, [preferencesReady, preferences.sidebar]);
+  const { warning: preferenceWarning } = useInterfacePreferences();
   const [page, setPage] = useState<Page>("Market");
-  const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [chartRange, setChartRange] = useState<ChartRange>(60);
@@ -118,9 +111,7 @@ export function TradingApp({
     };
   }, [mobileOpen]);
   return (
-    <div
-      className={`app-shell ${collapsed ? "sidebar-collapsed" : ""} ${mobileOpen ? "mobile-open" : ""}`}
-    >
+    <div className={`app-shell ${mobileOpen ? "mobile-open" : ""}`}>
       <a className="skip-link" href="#main">
         Skip to content
       </a>
@@ -168,26 +159,27 @@ export function TradingApp({
             </button>
           ))}
         </nav>
-        <button
-          className="collapse-button"
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          aria-expanded={!collapsed}
-          aria-controls="sidebar"
-          onClick={() => {
-            const next = !collapsed;
-            setCollapsed(next);
-            savePreferences({
-              ...preferences,
-              sidebar: next ? "collapsed" : "expanded",
-            });
-          }}
-        >
-          <Icon name={collapsed ? "expand" : "collapse"} />
-          <span className="nav-label">Collapse sidebar</span>
-          <span className="nav-tooltip" role="tooltip">
-            {collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          </span>
-        </button>
+        <div className="sidebar-footer">
+          <div className="sidebar-balance" aria-label="Your money">
+            <span className="balance-label">Available cash</span>
+            <strong>
+              {live && !live.error && live.data.snapshot.player.cash !== null
+                ? `${formatAmount(cash(live.data.snapshot.player.cash))} XT`
+                : "—"}
+            </strong>
+            <span className="balance-worth">
+              Portfolio value{" "}
+              <b>
+                {live &&
+                !live.error &&
+                live.data.snapshot.player.net_worth !== null
+                  ? `${formatAmount(cash(live.data.snapshot.player.net_worth))} XT`
+                  : "—"}
+              </b>
+            </span>
+          </div>
+          <AccountControl preview={preview} username={accountUsername} />
+        </div>
       </aside>
       <div className="shell">
         <header className="topbar">
@@ -211,7 +203,6 @@ export function TradingApp({
             </span>
           </div>
           <div className="topbar-end">
-            <AccountControl preview={preview} username={accountUsername} />
             {preview ? (
               <span
                 className="demo-indicator"
@@ -249,10 +240,24 @@ export function TradingApp({
               {preferenceWarning}
             </p>
           )}
-          <header className="page-header">
-            <h1 ref={heading} tabIndex={-1}>
-              {page}
-            </h1>
+          <header
+            className={`page-header ${page === "Market" ? "market-page-header" : ""}`}
+          >
+            <div className="page-title-group">
+              <h1 ref={heading} tabIndex={-1}>
+                {page}
+              </h1>
+              {page === "Market" && live?.reviewOnly && (
+                <button
+                  className="most-traded-button"
+                  type="button"
+                  disabled
+                  title="Recent trading activity is not available yet."
+                >
+                  Most traded
+                </button>
+              )}
+            </div>
             {page === "Market" && (preview || live) && (
               <span className="market-count">{tickers.length} tickers</span>
             )}
@@ -260,21 +265,6 @@ export function TradingApp({
           {page === "Market" && (
             <>
               <div className="market-toolbar">
-                <div
-                  className="filters"
-                  role="group"
-                  aria-label="Ticker filters"
-                >
-                  {([["all", "All tickers"]] as const).map(([value, label]) => (
-                    <button
-                      key={value}
-                      aria-pressed={filter === value}
-                      onClick={() => setFilter(value)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
                 <label className="search">
                   <Icon name="search" />
                   <input
@@ -286,29 +276,13 @@ export function TradingApp({
                     type="search"
                   />
                 </label>
+                <ChartRangeControls
+                  range={chartRange}
+                  onChange={setChartRange}
+                />
               </div>
               {preview || live ? (
                 <>
-                  {live && (
-                    <p className="context-note">
-                      Prices also drift a little between trades, like a real
-                      market. Nobody controls the direction.{" "}
-                      <Link href="/rules">Rules</Link>
-                    </p>
-                  )}
-                  <div className="market-chart-toolbar">
-                    <p className="market-context">
-                      {!preview
-                        ? "Live prices · chart history from this season"
-                        : filter === "popular"
-                          ? "Popular · sample selection, not live trading activity"
-                          : "Sample prices and charts · change since season start"}
-                    </p>
-                    <ChartRangeControls
-                      range={chartRange}
-                      onChange={setChartRange}
-                    />
-                  </div>
                   <div className="ticker-grid">
                     {visibleTickers.map((ticker) => (
                       <TickerCard
