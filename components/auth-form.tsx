@@ -9,6 +9,7 @@ import {
 } from "@/lib/auth-client";
 import Link from "next/link";
 import { Brand } from "./brand";
+import { SignInVideo } from "./sign-in-video";
 export function AuthForm({
   join = false,
   next,
@@ -75,7 +76,7 @@ export function AuthForm({
       <header>
         <Brand />
       </header>
-      <main className="auth-main">
+      <main className={join ? "auth-main" : "auth-main auth-main-split"}>
         <section className="auth-card">
           <h1>{join ? "Join XTAL" : "Sign in"}</h1>
           <p>
@@ -150,6 +151,7 @@ export function AuthForm({
             reset. No real money.
           </div>
         </section>
+        {!join && <SignInVideo />}
       </main>
     </div>
   );
