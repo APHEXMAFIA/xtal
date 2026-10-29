@@ -6,19 +6,20 @@ expected_tables(schema_name, table_name) as (values
   ('public','tickers'),('public','pools'),('public','wallets'),('public','holdings'),
   ('public','ledger'),('public','leaderboard_history'),
   ('xtal_private','name_filter_terms'),('xtal_private','admin_alerts'),('xtal_private','join_attempts'),
-  ('xtal_private','engine_config'),('xtal_private','engine_secret'),('xtal_private','engine_errors'),('xtal_private','market_state'),('xtal_private','price_ticks'),
+  ('xtal_private','engine_config'),('xtal_private','engine_secret'),('xtal_private','engine_errors'),('xtal_private','browser_signins'),('xtal_private','market_state'),('xtal_private','price_ticks'),
   ('xtal_private','price_candles'),('xtal_private','leaderboard_cache'),('xtal_private','job_heartbeat')),
 api_roles(r) as (values ('anon'),('authenticated'),('service_role')),
 player_fns(sig) as (values
   ('public.quote_trade(bigint,text,bigint)'),
   ('public.get_snapshot()'),('public.get_leaderboard(bigint)'),
   ('public.get_my_trades(bigint,integer)'),('public.get_seasons()'),('public.get_profile()'),
-  ('public.execute_trade(bigint,text,bigint,bigint)'),('public.get_market(bigint)'),
+  ('public.execute_trade(bigint,text,bigint,bigint)'),('public.get_market(bigint)'),('public.get_chart(bigint,integer)'),
   ('public.get_ticks(bigint,bigint,integer)'),('public.get_candles(bigint,bigint)')),
 server_fns(sig) as (values
-  ('public.server_join_attempt(text)'),('public.server_weekly_reset()'),('public.server_invariant_check()'))
+  ('public.server_join_attempt(text)'),('public.server_weekly_reset()'),('public.server_invariant_check()'),
+  ('public.server_record_browser(text,uuid)'))
 select 'all tables exist with RLS enabled' as check_name,
-       bool_and(c.relrowsecurity) and count(c.oid) = 21 as ok
+       bool_and(c.relrowsecurity) and count(c.oid) = 22 as ok
   from expected_tables e
   left join pg_namespace n on n.nspname = e.schema_name
   left join pg_class c on c.relnamespace = n.oid and c.relname = e.table_name
@@ -29,6 +30,16 @@ select 'no API role can write any XTAL table',
 union all
 select 'xtal_private schema not usable by API roles',
        not exists (select 1 from api_roles a where has_schema_privilege(a.r, 'xtal_private', 'USAGE'))
+union all
+select 'direct reads exactly as in docs/SECURITY_ACCESS.md (own rows + seasons/tickers; nothing else)',
+       (select bool_and(has_table_privilege('authenticated', format('public.%I', t), 'SELECT') = (t = any (array['wallets','holdings','ledger','leaderboard_history','seasons','tickers'])))
+          from unnest(array['config','profiles','invite_codes','seasons','tickers','pools','wallets','holdings','ledger','leaderboard_history']) t)
+       and not exists (select 1 from pg_policies where schemaname = 'public' and policyname in ('config_read', 'pools_read', 'profiles_read_own'))
+union all
+select 'future objects private: no API-role default privileges from postgres in public',
+       not exists (select 1 from pg_default_acl d join pg_namespace n on n.oid = d.defaclnamespace
+                    where pg_get_userbyid(d.defaclrole) = 'postgres' and n.nspname = 'public'
+                      and (d.defaclacl::text ~ '(anon|authenticated|service_role)='))
 union all
 select 'player functions: authenticated yes, anon no',
        bool_and(has_function_privilege('authenticated', sig, 'EXECUTE') and not has_function_privilege('anon', sig, 'EXECUTE'))

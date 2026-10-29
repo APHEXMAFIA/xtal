@@ -44,18 +44,20 @@ test('ledger is immutable even for the table owner', async () => {
   await assert.rejects(c.query(`truncate public.ledger cascade`), /append-only/);
 });
 
-test('players read only their own wallet, holdings, ledger and profile', async () => {
-  const rows = await asUser(c, alice, async () => ({
+test('players read only their own wallet, holdings and ledger; profiles only through get_profile', async () => {
+  const rows: Record<string, any> = await asUser(c, alice, async () => ({
     wallets: (await c.query('select user_id from public.wallets')).rows,
     holdings: (await c.query('select user_id from public.holdings')).rows,
     ledger: (await c.query('select distinct user_id from public.ledger')).rows,
-    profiles: (await c.query('select username from public.profiles')).rows,
-    invites: await c.query('select * from public.invite_codes').then(() => 'readable', (e) => e.message),
   }));
+  // Each denied read in its own transaction (a denial aborts the transaction it happens in).
+  const denied = (sql: string) => asUser(c, alice, () => c.query(sql)).then(() => 'readable', (e) => e.message);
+  Object.assign(rows, { profiles: await denied('select username from public.profiles'),
+                        invites: await denied('select * from public.invite_codes') });
   assert.deepEqual(rows.wallets, [{ user_id: alice }]);
   assert.deepEqual(rows.holdings, []);
   assert.deepEqual(rows.ledger, [{ user_id: alice }]);
-  assert.deepEqual(rows.profiles, [{ username: 'alice_a' }]);
+  assert.match(rows.profiles, /permission denied/); // own profile comes from get_profile (no admin fields)
   assert.match(rows.invites, /permission denied/);
 });
 
