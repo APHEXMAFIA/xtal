@@ -135,7 +135,7 @@ Never convert these strings to JavaScript `Number`. Requests send amounts as str
 - **Points are real prices.** Each is the last price change inside its bucket, at the time it happened.
   Nothing is averaged or made up. The first point may sit exactly at `from`, carrying the price in effect
   when the window opened, so a quiet window draws a flat line at the right level.
-- **Size:** at most 241 points per window. Buckets are 5 s (10 min), 10 s (30 min), 15 s (60 min),
+- **Size:** at most 242 points per window (up to 241 time buckets that the window overlaps, plus the starting point). Buckets are 5 s (10 min), 10 s (30 min), 15 s (60 min),
   6 min (1 day) and 42 min (7 days). That's about 3 KB for 60 min and about 20 KB for 7 days, versus ~600 KB per
   ticker for the full `/ticks` history.
 - **Ordering:** `version` strictly increases across points. The last point equals the live pool price as of

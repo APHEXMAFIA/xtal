@@ -24,6 +24,19 @@ export function TickerPreview({
   const live = useLiveMarket();
   const { preferences } = useInterfacePreferences();
   const dialog = useRef<HTMLDialogElement>(null);
+  const [closing, setClosing] = useState(false);
+  const closingRef = useRef(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  function requestClose() {
+    if (live?.busy || closingRef.current) return;
+    closingRef.current = true;
+    if (preferences.motion === "reduce" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      onClose();
+      return;
+    }
+    setClosing(true);
+    closeTimer.current = setTimeout(onClose, 180);
+  }
   const [range, setRange] = useState<ChartRange>(60);
   const [inputError, setInputError] = useState("");
   const [side, setSide] = useState<"buy" | "sell">("buy");
@@ -41,9 +54,10 @@ export function TickerPreview({
     document.body.style.overflow = "hidden";
     element.showModal();
     return () => {
+      clearTimeout(closeTimer.current);
       document.body.style.overflow = priorOverflow;
       if (element.open) element.close();
-      trigger.focus();
+      if (trigger.isConnected) trigger.focus({ preventScroll: true });
     };
   }, [trigger]);
   function switchSide(next: "buy" | "sell") {
@@ -65,7 +79,7 @@ export function TickerPreview({
     if (event.key !== "Tab") return;
     const controls = Array.from(
       event.currentTarget.querySelectorAll<HTMLElement>(
-        "button:not(:disabled),input:not(:disabled),a[href]",
+        "button:not(:disabled),input:not(:disabled),a[href],[tabindex='0']",
       ),
     );
     const first = controls[0],
@@ -82,12 +96,13 @@ export function TickerPreview({
     <dialog
       onKeyDown={containFocus}
       ref={dialog}
-      className="ticker-dialog"
+      className={`ticker-dialog ${closing ? "closing" : ""}`}
+      inert={closing}
       aria-labelledby="ticker-title"
       aria-describedby="preview-context"
       onCancel={(event) => {
         event.preventDefault();
-        if (!live?.busy) onClose();
+        requestClose();
       }}
       onClick={(event) => {
         if (event.target === dialog.current) {
@@ -98,7 +113,7 @@ export function TickerPreview({
             event.clientY < bounds.top ||
             event.clientY > bounds.bottom
           )
-            onClose();
+            requestClose();
         }
       }}
     >
@@ -109,7 +124,7 @@ export function TickerPreview({
           className="icon-button"
           disabled={live?.busy}
           aria-label="Close ticker preview"
-          onClick={onClose}
+          onClick={requestClose}
         >
           <Icon name="close" />
         </button>

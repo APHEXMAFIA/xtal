@@ -37,13 +37,13 @@ test('each window is bounded, version-ordered, real prices only, and ends at the
   for (const m of [10, 30, 60, 1440, 10080]) {
     const r = await chart(m);
     assert.equal(r.minutes, m);
-    assert.ok(r.points.length <= 241, `${m}: ${r.points.length} points`);
+    assert.ok(r.points.length <= 242, `${m}: ${r.points.length} points`);
     const versions = r.points.map((p: any) => BigInt(p.version));
     for (let i = 1; i < versions.length; i++) assert.ok(versions[i] > versions[i - 1], `${m}: versions increase`);
     for (const p of r.points) assert.ok(prices.has(p.price_e8), `${m}: ${p.price_e8} is a real recorded price`);
     if (r.points.length) assert.equal(r.points.at(-1).price_e8, await livePrice(seasonTickers[0]));
   }
-  // A week of history in the 10080-minute window is capped by bucketing (600 changes -> at most 241 points).
+  // A week of history in the 10080-minute window is capped by bucketing (600 changes -> at most 242 points).
   assert.ok((await chart(10080)).points.length < 600);
 });
 

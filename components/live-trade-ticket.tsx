@@ -2,11 +2,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useLiveMarket } from "./live-session";
 import { useInterfacePreferences } from "./preferences-provider";
-import { cash, coins, toAtoms, quotedIntent } from "@/lib/live-display";
+import { cash, coins, toAtoms } from "@/lib/live-display";
 import { formatAmount } from "@/lib/format";
 import { liveApi, WireError, handleSession, messages } from "@/lib/wire-api";
 import type { MarketTicker } from "@/lib/market";
 import type { WireQuote, WireExecution } from "@/lib/wire";
+import { localQuote, submitPreviewTrade } from "@/lib/trade-preview";
 export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
   const session = useLiveMarket()!;
   const { preferences } = useInterfacePreferences();
@@ -20,6 +21,7 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
     [pending, setPending] = useState(false),
     [error, setError] = useState(""),
     [reconciliation, setReconciliation] = useState("");
+  const [suspended,setSuspended]=useState(false);
   const locked = useRef(false),
     generation = useRef(0),
     request = useRef<AbortController | null>(null),
@@ -30,10 +32,14 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
   const unavailable =
     session.busy ||
     session.reviewOnly ||
+    session.paused ||
+    suspended ||
     !!session.error ||
     data.snapshot.season?.status !== "open" ||
     !data.snapshot.player.in_season ||
     !data.snapshot.tickers.some((t) => t.id === ticker.id);
+  const estimate=quote ?? (atoms ? localQuote(data.snapshot,{tickerId:ticker.id,side,amount:atoms}) : null);
+  const displayQuote=estimate?.ok ? estimate : null;
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -42,12 +48,12 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
       request.current?.abort();
     };
   }, []);
-  // A different market version invalidates an indicative quote. Server still enforces minOut.
+  // A season/ticker change invalidates the intent. Price movement is bounded by minOut.
   useEffect(() => {
     setQuote(null);
     generation.current++;
     request.current?.abort();
-  }, [data.snapshot.version]);
+  }, [data.snapshot.season?.id,ticker.id]);
   function edit(nextSide: typeof side, value?: string) {
     generation.current++;
     request.current?.abort();
@@ -74,9 +80,7 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
     const intent = { tickerId: ticker.id, side, amount: atoms };
     try {
       if (!quote) {
-        const controller = new AbortController();
-        request.current = controller;
-        const result = await liveApi.quote(intent, controller.signal);
+        const result = localQuote(data.snapshot,intent);
         if (!mounted.current || token !== generation.current) return;
         if (!result.ok) {
           setError(messages[result.code] || "This amount cannot be traded.");
@@ -97,10 +101,12 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
         const baseline = data.snapshot.player.last_receipt_id;
         setQuote(null);
         try {
-          const result = await liveApi.trade(
-            quotedIntent(intent, quote, data.snapshot.season!.id),
-          );
-          if (mounted.current) setExecution(result);
+          const result = await submitPreviewTrade(liveApi,intent,quote,data.snapshot.season!.id);
+          if(result.kind==="moved"){
+            if(mounted.current){setQuote(result.quote.ok?result.quote:null);setError("Price moved, check the new quote");}
+          }else{
+            if (mounted.current) setExecution(result.execution);
+          }
           await session.refresh().catch(() => {});
         } catch (e) {
           if (e instanceof WireError && e.code === "OUTCOME_UNKNOWN") {
@@ -113,6 +119,7 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
       }
     } catch (e) {
       if (handleSession(e)) return;
+      if(e instanceof WireError && e.code==="ACCOUNT_SUSPENDED"){setSuspended(true);setError(messages.ACCOUNT_SUSPENDED);setQuote(null);return;}
       if (mounted.current && token === generation.current) {
         setError(e instanceof Error ? e.message : "Request failed.");
         if (
@@ -206,17 +213,17 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
         <dl className="quote">
           <div>
             <dt>Fee amount</dt>
-            <dd>{quote?.fee ? `${formatAmount(cash(quote.fee))} XT` : "—"}</dd>
+            <dd>{displayQuote?.fee ? `${formatAmount(cash(displayQuote.fee))} XT` : "—"}</dd>
           </div>
           <div>
             <dt>
               Estimated {side === "buy" ? "coins received" : "cash received"}
             </dt>
             <dd>
-              {quote
+              {displayQuote
                 ? side === "buy"
-                  ? formatAmount(coins(quote.coins!, ticker.symbol))
-                  : `${formatAmount(cash(quote.net_cash!))} XT`
+                  ? formatAmount(coins(displayQuote.coins!, ticker.symbol))
+                  : `${formatAmount(cash(displayQuote.net_cash!))} XT`
                 : "—"}
             </dd>
           </div>
@@ -242,8 +249,8 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
                 : "Sell"}
         </button>
         <p className="disclosure">
-          Buy or Sell first loads a quote for review. Confirming submits an
-          order with the quoted minimum received. No real money.
+          Buy or Sell previews this order on your device. Confirming allows up to
+          2% price movement. The server calculates the final result. No real money.
         </p>
       </form>
       {session.uncertain && (

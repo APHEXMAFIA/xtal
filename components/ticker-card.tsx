@@ -1,5 +1,6 @@
 import { useLiveMarket } from "./live-session";
 import { InteractiveChart } from "./interactive-chart";
+import { LiveTrend } from "./live-trend";
 import { priceObservations } from "@/lib/chart-display";
 import { tickPoints } from "@/lib/live-display";
 import { sampleChartWindow, type ChartRange } from "@/lib/chart";
@@ -63,6 +64,7 @@ export function Trend({
 }) {
   const id = useId().replace(/:/g, "");
   const live = useLiveMarket();
+  if(live?.watchChart)return <LiveTrend ticker={ticker} range={range} large={large}/>;
   const samples = sampleChartWindow(ticker.sampleTrend, range);
   const history = live?.histories[ticker.id];
   const livePoints =
@@ -161,7 +163,6 @@ export function TickerCard({
                     ? "No trend"
                     : "Unchanged"}
             </span>
-            <span className="card-period">This season</span>
           </span>
         </span>
       </span>

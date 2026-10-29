@@ -358,3 +358,28 @@ test('16. reconcile catches a hand-corrupted rot_net, halts trading and turns th
   assert.ok(JSON.stringify(alert.detail).includes('rot_net_vs_ledger'));
   await wipe(c);
 });
+
+test('17. release jump sizes (migration 20261028234000): larger jumps, still capped, band and invariants hold over 6,000 steps', async () => {
+  const w = await world(4, 0);
+  await c.query((await import('node:fs')).readFileSync(new URL('../../supabase/migrations/20261028234000_engine_jump_sizes.sql', import.meta.url), 'utf8'));
+  const cfg = await q1('select p_jump_bps, tiers, max_jump_bps, band_bps from xtal_private.engine_config');
+  assert.equal(cfg.p_jump_bps, 3000);
+  assert.ok(cfg.max_jump_bps >= 400 && cfg.band_bps === 3000);
+  let base = 6000000n;
+  for (let i = 0; i < 3; i++) { await runSteps(w.seasonId, w.live, base, base + 1999n); base += 2000n; }
+  assert.deepEqual(await invariants(c), []);
+  // One jump = the jumping pool plus the donors that fund it; its size is the largest relative change in that group.
+  const r = await q1(`with h as (
+      select type, step_no, jump_idx, abs(pool_cash_delta) d,
+             nullif(sum(pool_cash_delta) over (partition by ticker_id order by id) - pool_cash_delta, 0) as before
+        from public.ledger where ticker_id is not null and type in ('seed', 'engine')),
+    j as (select max(d * 10000.0 / before) bps from h where type = 'engine' group by step_no, jump_idx)
+    select max(bps) max_bps, avg(bps) avg_bps, count(*) filter (where bps >= 250) big, count(*) moves from j`);
+  assert.ok(Number(r.moves) > 2000, `${r.moves} jumps`);
+  assert.ok(Number(r.max_bps) <= 400, `max ${r.max_bps}`);
+  assert.ok(Number(r.avg_bps) > 95 && Number(r.avg_bps) < 135, `avg ${r.avg_bps}`);   // previous tiers averaged about 57
+  assert.ok(Number(r.big) / Number(r.moves) > 0.05, `${r.big}/${r.moves} jumps of 2.5%+`);
+  const band = await q1(`select max(abs(rot_net)::numeric / nullif(rot_limit, 0)) worst from public.pools`);
+  assert.ok(Number(band.worst) <= 1, `rot_net/rot_limit ${band.worst}`);
+  await wipe(c);
+});

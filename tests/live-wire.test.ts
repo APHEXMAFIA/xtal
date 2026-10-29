@@ -178,12 +178,12 @@ test("timestamped chart windows use actual times and huge price ratios safely", 
 test("confirmation binds quote to exact intent and uses correct minimum received", () => {
   assert.equal(
     quotedIntent(intent, validateQuote(quote), "1").minOut,
-    "500000",
+    "490000",
   );
   const sell = { ...intent, side: "sell" as const };
   assert.equal(
     quotedIntent(sell, { ...quote, side: "sell" }, "1").minOut,
-    "1238",
+    "1213",
   );
   assert.throws(() => quotedIntent({ ...intent, amount: "1300" }, quote, "1"));
   assert.throws(() => quotedIntent(intent, quote, "2"));
@@ -251,7 +251,7 @@ test("live API uses only documented paths and never trusts malformed execution s
     if (p.endsWith("/quote")) body = { v: 1, quote };
     if (p.endsWith("/trade")) {
       const request = JSON.parse(init?.body as string);
-      assert.equal(request.minOut, "500000");
+      assert.equal(request.minOut, "490000");
       body = { v: 1, execution: { ...execution, ticker_id: "2" } };
     }
     if (p.endsWith("/sign-out")) body = { v: 1, signedOut: true };
@@ -263,13 +263,15 @@ test("live API uses only documented paths and never trusts malformed execution s
     await liveApi.ticks("1", "2");
     await liveApi.trades("1");
     await liveApi.leaderboard("1");
+    await liveApi.leaderboard("1", undefined, "trades");
     await liveApi.quote(intent);
     await assert.rejects(
       liveApi.trade(quotedIntent(intent, quote, "1")),
       (e) => e instanceof WireError && e.code === "OUTCOME_UNKNOWN",
     );
     await liveApi.signOut();
-    assert.equal(paths.length, 8);
+    assert.equal(paths.length, 9);
+    assert.ok(paths.includes("/api/xtal/leaderboard?season=1&sort=trades"));
     assert.ok(paths.includes("/api/xtal/ticks?ticker=1&after=2"));
   } finally {
     globalThis.fetch = original;

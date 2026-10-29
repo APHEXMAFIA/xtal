@@ -8,6 +8,7 @@ import type {
   WireQuote,
   WireExecution,
   Intent,
+  WireChart,
 } from "./wire";
 export class WireError extends Error {
   constructor(public code: string) {
@@ -15,6 +16,7 @@ export class WireError extends Error {
   }
 }
 export const messages: Record<string, string> = {
+  ACCOUNT_SUSPENDED: "This account can't trade. Ask the season admin.",
   SESSION_EXPIRED: "Your session has expired. Sign in again.",
   SLIPPAGE: "The price moved. Get a new quote.",
   INSUFFICIENT_CASH: "Not enough cash.",
@@ -49,6 +51,7 @@ const time = (v: unknown) =>
 const nullable = (v: unknown, p: (v: unknown) => boolean) => v === null || p(v);
 export function validateStanding(v: unknown): WireStanding {
   const r = record(v);
+  if (r.trades !== undefined) check(integer(r.trades));
   check(
     integer(r.rank) &&
       BigInt(r.rank) > 0n &&
@@ -151,7 +154,37 @@ export function validateMarket(v: unknown): WireMarket {
         ["open", "closed", "halted", "pending", "none"].includes(s.status),
     );
   }
+  if (r.server_time !== undefined) check(time(r.server_time));
+  if (r.poll_ms !== undefined) check([5000, 15000, 45000, 60000].includes(r.poll_ms));
+  if (r.regime !== undefined) check(["active", "after_hours", "quiet"].includes(r.regime));
+  if (r.changed) {
+    check(Array.isArray(r.pools) && Array.isArray(r.ticks) && typeof r.ticks_truncated === "boolean");
+    for (const p of r.pools) check(integer(p.ticker_id) && integer(p.cash) && BigInt(p.cash) > 0n && integer(p.coins) && BigInt(p.coins) > 0n);
+    for (const t of r.ticks) { validateTick(t); check(integer(t.ticker_id)); if (t.catchup !== undefined) check(typeof t.catchup === "boolean"); }
+    if (r.me !== undefined && r.me !== null) {
+      const me = record(r.me);
+      check(integer(me.cash) && nullable(me.last_receipt_id, integer) && Array.isArray(me.holdings));
+      me.holdings.forEach((h: any) => check(integer(h.ticker_id) && integer(h.coins)));
+    }
+  }
+  if (r.catchup !== undefined && r.catchup !== null) {
+    const c = record(r.catchup);
+    check(integer(c.step_no) && Array.isArray(c.moves));
+    c.moves.forEach((m: any) => check(integer(m.ticker_id) && Number.isInteger(m.bps) && Math.abs(m.bps) <= 300));
+  }
   return r as WireMarket;
+}
+export function validateChart(v: unknown): WireChart {
+  const c = record(v);
+  check(integer(c.ticker_id) && [10,30,60,1440,10080].includes(c.minutes) && Number.isInteger(c.bucket_seconds) && c.bucket_seconds > 0 && time(c.from) && time(c.to) && integer(c.market_version) && Array.isArray(c.points) && c.points.length <= 242);
+  let last = -1n, at = -Infinity;
+  for (const p of c.points) {
+    check(time(p.t) && integer(p.version) && integer(p.price_e8));
+    if (p.catchup !== undefined) check(typeof p.catchup === "boolean");
+    check(BigInt(p.version) > last && BigInt(p.version) <= BigInt(c.market_version) && Date.parse(p.t) >= at && Date.parse(p.t) <= Date.parse(c.to));
+    last = BigInt(p.version); at = Date.parse(p.t);
+  }
+  return c as WireChart;
 }
 export function validateProfileWire(v: unknown): WireProfile {
   const p = record(v),
@@ -259,6 +292,11 @@ export async function wireRequest(
   return record(data);
 }
 export const liveApi = {
+  chart: async (id: string, minutes: number, signal?: AbortSignal) => {
+    const result = validateChart((await wireRequest(`chart?ticker=${encodeURIComponent(id)}&minutes=${minutes}`, undefined, signal)).chart);
+    check(result.ticker_id === id && result.minutes === minutes);
+    return result;
+  },
   snapshot: async (signal?: AbortSignal) =>
     validateSnapshot(await wireRequest("snapshot", undefined, signal)),
   profile: async (signal?: AbortSignal) =>
@@ -284,9 +322,9 @@ export const liveApi = {
     check(Array.isArray(r.ticks));
     return r.ticks.map(validateTick);
   },
-  leaderboard: async (id: string, signal?: AbortSignal) => {
+  leaderboard: async (id: string, signal?: AbortSignal, sort: "return" | "trades" = "return") => {
     const r = await wireRequest(
-      `leaderboard?season=${encodeURIComponent(id)}`,
+      `leaderboard?season=${encodeURIComponent(id)}&sort=${sort}`,
       undefined,
       signal,
     );

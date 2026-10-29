@@ -183,7 +183,7 @@ to the server clock, so polling faster can't create extra steps), then answers.
 
 ## GET /api/xtal/chart?ticker=ID&minutes=10|30|60|1440|10080
 
-This is the initial history (at most 241 real points). It's unchanged from `CHART_HANDOFF.md`. Engine moves appear
+This is the initial history (at most 242 real points). It's unchanged from `CHART_HANDOFF.md`. Engine moves appear
 in it like any other price change.
 
 ```json

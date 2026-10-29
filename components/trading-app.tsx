@@ -1,18 +1,22 @@
 "use client";
 import { cash } from "@/lib/live-display";
 import { formatAmount } from "@/lib/format";
-import { useLiveMarket } from "./live-session";
+import { MarketStatus, useLiveMarket } from "./live-session";
 import { LivePortfolio, LiveHistory } from "./live-views";
 import { useInterfacePreferences } from "./preferences-provider";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { PageTransition } from "@/lib/page-transition";
 import Link from "next/link";
 import { ChartRangeControls } from "./chart-range";
 import type { ChartRange } from "@/lib/chart";
 import { Brand } from "./brand";
 import { AccountControl } from "./account-control";
+import { AfterHoursBadge } from "./after-hours-badge";
 import { Icon } from "./icons";
 import { TickerCard } from "./ticker-card";
 import { TickerPreview } from "./ticker-preview";
+import { GlobalTrades } from "./global-trades";
 import {
   filterTickers,
   type MarketFilter,
@@ -39,7 +43,7 @@ export function TradingApp({
   accountUsername?: string;
 }) {
   const live = useLiveMarket();
-  const { warning: preferenceWarning } = useInterfacePreferences();
+  const { warning: preferenceWarning, preferences } = useInterfacePreferences();
   const [page, setPage] = useState<Page>("Market");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -52,15 +56,24 @@ export function TradingApp({
   const heading = useRef<HTMLHeadingElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
+  const pageTransition = useRef(new PageTransition());
+  const scrollPositions = useRef<Partial<Record<Page, number>>>({});
+  useEffect(() => () => {
+    pageTransition.current.cancel();
+  }, []);
   const visibleTickers = filterTickers(tickers, query, filter, popularIds);
   const [notice, setNotice] = useState("");
   function navigate(next: Page) {
-    setPage(next);
-    setMobileOpen(false);
-    requestAnimationFrame(() => {
-      window.scrollTo(0, 0);
+    scrollPositions.current[page] = window.scrollY;
+    const reduce = preferences.motion === "reduce" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    pageTransition.current.run(() => {
+      flushSync(() => {
+        setPage(next);
+        setMobileOpen(false);
+      });
+      window.scrollTo({ top: scrollPositions.current[next] ?? 0, behavior: "instant" });
       heading.current?.focus({ preventScroll: true });
-    });
+    }, reduce || next === page, document.startViewTransition ? update => document.startViewTransition(update) : undefined);
   }
   function closeMenu() {
     setMobileOpen(false);
@@ -168,7 +181,7 @@ export function TradingApp({
                 : "—"}
             </strong>
             <span className="balance-worth">
-              Portfolio value{" "}
+              Portfolio value{live?.valuationEstimated ? " (estimate)" : ""}{" "}
               <b>
                 {live &&
                 !live.error &&
@@ -182,7 +195,7 @@ export function TradingApp({
         </div>
       </aside>
       <div className="shell">
-        <header className="topbar">
+        <header className="topbar market-topbar">
           <div className="topbar-start">
             <button
               ref={menuButton}
@@ -194,15 +207,9 @@ export function TradingApp({
             >
               <Icon name="menu" />
             </button>
-            <span className="season-label">
-              {preview
-                ? "Sample season"
-                : live?.data.snapshot.season
-                  ? `Season ${live.data.snapshot.season.id} · ${live.data.snapshot.season.status}`
-                  : "No active season"}
-            </span>
           </div>
           <div className="topbar-end">
+            <AfterHoursBadge />
             {preview ? (
               <span
                 className="demo-indicator"
@@ -218,6 +225,7 @@ export function TradingApp({
           </div>
         </header>
         <main id="main" className="content">
+          <MarketStatus/>
           {live?.error && (
             <p role="alert">
               Market updates unavailable. Trading is paused.{" "}
@@ -247,6 +255,7 @@ export function TradingApp({
               <h1 ref={heading} tabIndex={-1}>
                 {page}
               </h1>
+              {preview && <span className="demo-indicator">Demo</span>}
               {page === "Market" && live?.reviewOnly && (
                 <button
                   className="most-traded-button"
@@ -262,6 +271,7 @@ export function TradingApp({
               <span className="market-count">{tickers.length} tickers</span>
             )}
           </header>
+          <div className="page-body">
           {page === "Market" && (
             <>
               <div className="market-toolbar">
@@ -376,6 +386,10 @@ export function TradingApp({
                 </p>
               </>
             ))}
+          {page === "Portfolio" && <section className="personal-trades" aria-labelledby="personal-trades-title">
+            <h2 id="personal-trades-title">Your trades</h2>
+            {live ? <LiveHistory kind="trades" /> : <EmptyState title="Trade history unavailable" description="Your private trade history will appear here when connected." />}
+          </section>}
           {page === "Leaderboard" &&
             (live ? (
               <LiveHistory kind="leaderboard" />
@@ -397,15 +411,7 @@ export function TradingApp({
                 </p>
               </>
             ))}
-          {page === "Trades" &&
-            (live ? (
-              <LiveHistory kind="trades" />
-            ) : (
-              <EmptyState
-                title="Trade history unavailable"
-                description="Trade history is unavailable while the game is not connected. Demo mode does not place orders."
-              />
-            ))}
+          {page === "Trades" && <GlobalTrades />}
           {page === "Friends" && (
             <EmptyState
               title="Friends is not available yet"
@@ -425,6 +431,7 @@ export function TradingApp({
               Connection details
             </button>
           )}
+          </div>
         </main>
       </div>
       {selected && (

@@ -96,7 +96,7 @@ export function quotedIntent(
   const minimum = intent.side === "buy" ? quote.coins : quote.net_cash;
   if (!minimum || !/^\d+$/.test(minimum) || BigInt(minimum) <= 0n)
     throw new Error("Quote has no valid output.");
-  return { ...intent, minOut: minimum };
+  return { ...intent, minOut: ((BigInt(minimum) * 98n) / 100n).toString() };
 }
 
 /** Format only: change is calculated by Postgres and arrives as signed basis points. */

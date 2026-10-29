@@ -51,6 +51,7 @@ export function PortfolioChart() {
         <p className="context-note">
           Recorded on this device from your observed balances. Earlier history
           and other devices are not included.
+          {session.valuationEstimated ? " Values between snapshots include on-device estimates from the latest pools." : ""}
         </p>
         {session.clearPortfolioHistory && (
           <button

@@ -9,6 +9,8 @@ import { PreferencesProvider } from "./preferences-provider";
 import { usePortfolioHistory } from "./use-portfolio-history";
 import { liveTicker } from "@/lib/live-display";
 import type { SnapshotResponse, WireTick } from "@/lib/wire";
+import type { WireChartPoint } from "@/lib/wire";
+const watchSample=()=>()=>{};
 export function MarketReview({
   inspectId,
   range = 60,
@@ -19,6 +21,7 @@ export function MarketReview({
   const [start] = useState(() => Date.now()),
     [step, setStep] = useState(0),
     [busy, setBusy] = useState(false);
+  const [sampleCatchup,setSampleCatchup]=useState(false);
   const now = start + step * 60000;
   const snapshot: SnapshotResponse = {
     snapshot: {
@@ -94,6 +97,8 @@ export function MarketReview({
     snapshot.snapshot,
     "review",
   );
+  const charts:Record<string,WireChartPoint[]>={};
+  for(const id of ["1","2"])for(const minutes of [10,30,60])charts[`${id}:${minutes}`]=histories[id].filter(t=>Date.parse(t.at)>=now-minutes*60000).map((t,i,all)=>({t:t.at,version:t.version,price_e8:((BigInt(t.cash)*100000000n)/BigInt(t.coins)).toString(),catchup:sampleCatchup && i===all.length-1}));
   return (
     <Live.Provider
       value={{
@@ -102,6 +107,9 @@ export function MarketReview({
         reviewOnly: true,
         histories,
         historyErrors: {},
+        charts,
+        watchChart:watchSample,
+        catchupNotice:sampleCatchup?"While everyone was away: MOON +1.80%, GOOB −0.50%":"",
         portfolioHistory: series.points,
         portfolioWarning: warning,
         clearPortfolioHistory: clear,
@@ -118,6 +126,7 @@ export function MarketReview({
           <button className="text-button" onClick={() => setStep((s) => s + 1)}>
             Next sample balance
           </button>
+          <button className="text-button" onClick={()=>{setSampleCatchup(true);setStep(s=>s+1);}}>Sample catch-up</button>
         </div>
         {inspectId ? (
           <InspectTicker

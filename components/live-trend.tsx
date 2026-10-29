@@ -1,0 +1,42 @@
+"use client";
+import { useEffect, useMemo, useRef } from "react";
+import { useLiveMarket } from "./live-session";
+import { chartKey } from "@/lib/market-state";
+import { priceChartPoints, type PriceBand } from "@/lib/price-chart";
+import { PriceGraphic } from "./price-graphic";
+import { InteractiveChart } from "./interactive-chart";
+import { direction, type MarketTicker } from "@/lib/market";
+export function LiveTrend({ ticker, range, large }: {
+    ticker: MarketTicker;
+    range: number;
+    large: boolean;
+}) {
+    const session = useLiveMarket()!, node = useRef<HTMLSpanElement>(null), band = useRef<PriceBand | undefined>(undefined);
+    const key = chartKey(ticker.id, range), watch = session.watchChart;
+    useEffect(() => {
+        let unwatch: (() => void) | undefined;
+        const visible = (yes: boolean) => { if (yes && !unwatch)
+            unwatch = watch?.(ticker.id, range);
+        else if (!yes) {
+            unwatch?.();
+            unwatch = undefined;
+        } };
+        if (typeof IntersectionObserver === "undefined") {
+            visible(true);
+            return () => unwatch?.();
+        }
+        const observer = new IntersectionObserver(entries => visible(entries.some(e => e.isIntersecting)));
+        if (node.current)
+            observer.observe(node.current);
+        return () => { observer.disconnect(); unwatch?.(); };
+    }, [watch, ticker.id, range]);
+    const raw = session.charts?.[key];
+    const points = useMemo(() => {
+        const result = priceChartPoints(raw ?? [], range, Date.parse(session.data.snapshot.server_time), band.current);
+        band.current = result.band;
+        return result.points;
+    }, [raw, range, session.data.snapshot.server_time]);
+    return <span ref={node} className={`live-trend ${direction(ticker.seasonChange)}`}>
+    {session.historyErrors[key] ? <span className="chart-empty">Price history unavailable {large && <button type="button" className="text-button" onClick={() => void session.retryChart?.(ticker.id, range).catch(() => { })}>Retry</button>}</span> : !points.length ? <span className="chart-empty">{raw ? "No price history in this window" : "Loading price history…"}</span> : large ? <InteractiveChart points={points} label={`Explore ${ticker.symbol} price history`} direction={direction(ticker.seasonChange)} stepped/> : <svg className={`trend ${direction(ticker.seasonChange)}`} viewBox="0 0 320 80" preserveAspectRatio="none" role="img" aria-label={`${ticker.symbol} ${range}-minute price history`}><PriceGraphic points={points}/></svg>}
+  </span>;
+}

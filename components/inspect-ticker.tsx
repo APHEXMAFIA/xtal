@@ -1,8 +1,9 @@
 "use client";
-import { useLiveMarket } from "./live-session";
+import { MarketStatus, useLiveMarket } from "./live-session";
 import { useState } from "react";
 import Link from "next/link";
 import { Brand } from "./brand";
+import { AfterHoursBadge } from "./after-hours-badge";
 import { AccountControl } from "./account-control";
 import { Price, Change, Trend } from "./ticker-card";
 import { ChartRangeControls } from "./chart-range";
@@ -26,11 +27,13 @@ export function InspectTicker({
       <header className="inspect-topbar">
         <Brand preview={preview} />
         <div className="topbar-end">
+          <AfterHoursBadge />
           <AccountControl preview={preview} username={accountUsername} />
           {preview && <span className="demo-indicator">Demo</span>}
         </div>
       </header>
       <main className="inspect-content">
+        <MarketStatus/>
         <Link
           className="inspect-back"
           href={

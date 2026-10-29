@@ -37,6 +37,7 @@ export type WireHolding = {
   liquidation_value: string;
 };
 export type WireStanding = {
+  trades?: string;
   rank: string;
   username: string;
   pct_return_bps: string;
@@ -149,6 +150,17 @@ export type WireMarket = {
   pools?: { ticker_id: string; cash: string; coins: string }[];
   ticks?: WireTick[];
   ticks_truncated?: boolean;
+  server_time?: string;
+  poll_ms?: number;
+  regime?: "active" | "after_hours" | "quiet";
+  catchup?: WireCatchup | null;
+  me?: { cash: string; holdings: { ticker_id: string; coins: string }[]; last_receipt_id: string | null } | null;
+};
+export type WireCatchup = { step_no: string; moves: { ticker_id: string; bps: number }[] };
+export type WireChartPoint = { t: string; version: string; price_e8: string; catchup?: boolean };
+export type WireChart = {
+  ticker_id: string; minutes: number; bucket_seconds: number; from: string; to: string;
+  market_version: string; points: WireChartPoint[];
 };
 export type WireTick = {
   version: string;
@@ -156,4 +168,5 @@ export type WireTick = {
   cash: string;
   coins: string;
   at: string;
+  catchup?: boolean;
 };

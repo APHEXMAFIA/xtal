@@ -10,7 +10,7 @@ import { formatAmount } from "@/lib/format";
 import { formatReturn, formatRank } from "@/lib/profile";
 import type { WireStanding, WireTrade } from "@/lib/wire";
 export function LivePortfolio() {
-  const { data } = useLiveMarket()!;
+  const { data,valuationEstimated } = useLiveMarket()!;
   const { player, holdings, tickers } = data.snapshot;
   return (
     <>
@@ -18,7 +18,7 @@ export function LivePortfolio() {
         <section className="portfolio-summary" aria-label="Portfolio summary">
           {[
             [
-              "Portfolio value",
+              valuationEstimated ? "Estimated portfolio value" : "Portfolio value",
               player.net_worth === null
                 ? "Unavailable"
                 : `${formatAmount(cash(player.net_worth))} XT`,
@@ -53,7 +53,7 @@ export function LivePortfolio() {
               <tr>
                 <th>Ticker</th>
                 <th>Coins</th>
-                <th>Sell value after fees</th>
+                <th>{valuationEstimated ? "Estimated sell value after fees" : "Sell value after fees"}</th>
               </tr>
             </thead>
             <tbody>
@@ -102,7 +102,7 @@ export function LivePortfolio() {
       )}
       <p className="context-note">
         Portfolio value is cash plus the full-position sell values after fees,
-        supplied by XTAL.
+        {valuationEstimated ? "estimated on this device from the latest pools." : "supplied by XTAL."}
       </p>
     </>
   );
@@ -110,31 +110,33 @@ export function LivePortfolio() {
 export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
   const { data, reviewOnly } = useLiveMarket()!;
   const current = data.snapshot.season?.id || "";
+  const [sort, setSort] = useState<"return" | "trades">("return");
   const [selected, setSelected] = useState(current),
-    [rows, setRows] = useState<(WireStanding | WireTrade)[] | null>(null),
+    [result, setResult] = useState<{ key: string; rows: (WireStanding | WireTrade)[] } | null>(null),
     [error, setError] = useState(""),
     [retry, setRetry] = useState(0);
   const chosen = data.seasons.some((s) => s.id === selected)
     ? selected
     : current;
+  const requestKey = `${kind}:${chosen}:${sort}`;
+  const rows = result?.key === requestKey ? result.rows : null;
   useEffect(() => {
     if (reviewOnly) {
-      setRows([]);
+      setResult({key: requestKey, rows: []});
       setError("");
       return;
     }
     const controller = new AbortController();
-    setRows(null);
     setError("");
     const read =
       kind === "trades"
         ? liveApi.trades(chosen || undefined, controller.signal)
         : chosen
-          ? liveApi.leaderboard(chosen, controller.signal)
+          ? liveApi.leaderboard(chosen, controller.signal, sort)
           : Promise.resolve([]);
     read.then(
       (result) => {
-        if (!controller.signal.aborted) setRows(result);
+        if (!controller.signal.aborted) setResult({key: requestKey, rows: result});
       },
       (e) => {
         if (!controller.signal.aborted && !handleSession(e))
@@ -142,7 +144,7 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
       },
     );
     return () => controller.abort();
-  }, [chosen, kind, retry, data.snapshot.version, reviewOnly]);
+  }, [chosen, kind, retry, sort, requestKey, kind === "trades" ? data.snapshot.player.last_receipt_id : data.leaderboard, reviewOnly]);
   return (
     <>
       <div className="history-control">
@@ -161,6 +163,13 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
             </option>
           ))}
         </select>
+        {kind === "leaderboard" && <>
+          <label htmlFor="leaderboard-sort">Rank by</label>
+          <select id="leaderboard-sort" value={sort} onChange={e => setSort(e.target.value as "return" | "trades")}>
+            <option value="return">Season return</option>
+            <option value="trades">Number of trades</option>
+          </select>
+        </>}
       </div>
       {error ? (
         <section className="empty-state">
@@ -193,6 +202,7 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
                     <th>Rank</th>
                     <th>Player</th>
                     <th>Return</th>
+                    <th>Trades</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -204,6 +214,7 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
                         {r.is_you ? " (you)" : ""}
                       </th>
                       <td>{formatReturn(r.pct_return_bps)}</td>
+                      <td>{r.trades === undefined ? "—" : BigInt(r.trades).toLocaleString()}</td>
                     </tr>
                   ))}
                 </tbody>

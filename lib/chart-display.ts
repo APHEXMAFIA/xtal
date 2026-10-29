@@ -5,6 +5,8 @@ export type ChartObservation = {
   scale: number;
   x: number;
   y: number;
+  version?: string;
+  catchup?: boolean;
 };
 /** Geometry only. Values stay integer strings; no portfolio or execution calculation. */
 export function observationPoints(
@@ -62,5 +64,15 @@ export function nearestObservation(
   for (let i = 1; i < points.length; i++)
     if (Math.abs(points[i].x - x) < Math.abs(points[nearest].x - x))
       nearest = i;
+  return nearest;
+}
+/** Keep the inspected observation stable when the rolling window drops earlier points. */
+export function observationAtTime(points: readonly ChartObservation[], at: string | null): number | null {
+  if (at === null || !points.length) return null;
+  let nearest = 0;
+  const target = Date.parse(at);
+  for (let i = 1; i < points.length; i++) {
+    if (Math.abs(Date.parse(points[i].at) - target) < Math.abs(Date.parse(points[nearest].at) - target)) nearest = i;
+  }
   return nearest;
 }

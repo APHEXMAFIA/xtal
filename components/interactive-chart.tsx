@@ -1,21 +1,24 @@
 "use client";
 import { useId, useState } from "react";
 import { formatRoundedAmount } from "@/lib/format";
-import { nearestObservation, type ChartObservation } from "@/lib/chart-display";
+import { nearestObservation, observationAtTime, type ChartObservation } from "@/lib/chart-display";
+import { PriceGraphic } from "./price-graphic";
 export function InteractiveChart({
   points,
   label,
   unit = "XT",
   direction = "neutral",
+  stepped = false,
 }: {
   points: ChartObservation[];
   label: string;
   unit?: string;
   direction?: string;
+  stepped?: boolean;
 }) {
   const id = useId().replace(/:/g, ""),
-    [active, setActive] = useState<number | null>(null);
-  const index = active === null ? null : Math.min(active, points.length - 1),
+    [active, setActive] = useState<string | null>(null);
+  const index = observationAtTime(points, active),
     selected = index === null ? null : points[index];
   const time = (at: string) =>
     new Date(at).toLocaleString(undefined, {
@@ -59,7 +62,7 @@ export function InteractiveChart({
         aria-valuetext={
           selected ? text : "Use arrow keys to explore value and time"
         }
-        onFocus={() => setActive(0)}
+        onFocus={() => setActive(points[0]?.at ?? null)}
         onBlur={() => setActive(null)}
         onPointerLeave={(e) => {
           if (e.pointerType !== "touch") setActive(null);
@@ -67,13 +70,13 @@ export function InteractiveChart({
         onPointerMove={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setActive(
-            nearestObservation(points, (320 * (e.clientX - r.left)) / r.width),
+            points[nearestObservation(points, (320 * (e.clientX - r.left)) / r.width)]?.at ?? null,
           );
         }}
         onPointerDown={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setActive(
-            nearestObservation(points, (320 * (e.clientX - r.left)) / r.width),
+            points[nearestObservation(points, (320 * (e.clientX - r.left)) / r.width)]?.at ?? null,
           );
         }}
         onKeyDown={(e) => {
@@ -89,7 +92,7 @@ export function InteractiveChart({
           )
             return;
           e.preventDefault();
-          setActive((old) =>
+          setActive((old) => points[
             e.key === "Home"
               ? 0
               : e.key === "End"
@@ -98,10 +101,10 @@ export function InteractiveChart({
                     0,
                     Math.min(
                       points.length - 1,
-                      (old ?? 0) +
+                      (observationAtTime(points, old) ?? 0) +
                         (["ArrowRight", "ArrowUp"].includes(e.key) ? 1 : -1),
                     ),
-                  ),
+                  )]?.at ?? null,
           );
         }}
       >
@@ -117,17 +120,17 @@ export function InteractiveChart({
               <stop offset="1" stopColor="currentColor" stopOpacity="0" />
             </linearGradient>
           </defs>
-          <polygon
+          {!stepped && <polygon
             points={`${points[0]?.x ?? 0},80 ${line} ${points.at(-1)?.x ?? 320},80`}
             fill={`url(#${id})`}
-          />
-          <polyline
+          />}
+          {stepped ? <PriceGraphic points={points}/> : <polyline
             points={line}
             fill="none"
             stroke="currentColor"
             strokeWidth="1.7"
             vectorEffect="non-scaling-stroke"
-          />
+          />}
           {selected && (
             <>
               <line
@@ -144,7 +147,7 @@ export function InteractiveChart({
                 cx={selected.x}
                 cy={selected.y}
                 r="3"
-                fill="white"
+                style={{ fill: "var(--surface)" }}
                 stroke="currentColor"
                 vectorEffect="non-scaling-stroke"
               />

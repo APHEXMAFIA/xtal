@@ -5,6 +5,7 @@ import {
   priceObservations,
   nearestObservation,
   observationPoints,
+  observationAtTime,
 } from "../lib/chart-display";
 import {
   readPortfolioSeries,
@@ -12,6 +13,16 @@ import {
   observePortfolio,
 } from "../lib/portfolio-observations";
 import type { WireSnapshot } from "../lib/wire";
+test("chart selection stays on the same recorded time when earlier observations roll out", () => {
+  const points = observationPoints([
+    {at:"2026-10-28T20:00:00Z",atoms:"100"},
+    {at:"2026-10-28T20:01:00Z",atoms:"200"},
+    {at:"2026-10-28T20:02:00Z",atoms:"300"},
+  ], 2, Date.parse("2026-10-28T20:00:00Z"), Date.parse("2026-10-28T20:02:00Z"));
+  assert.equal(observationAtTime(points, points[1].at), 1);
+  assert.equal(observationAtTime(points.slice(1), points[1].at), 0);
+  assert.equal(observationAtTime([], points[1].at), null);
+});
 test("two-decimal display rounding carries and preserves exact underlying values", () => {
   const amount = { atoms: "90071992547409939999", scale: 4, unit: "XT" };
   assert.equal(formatRoundedAmount(amount), "9,007,199,254,740,994.00");
