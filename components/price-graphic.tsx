@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { ChartObservation } from "@/lib/chart-display";
-import { pricePaths, tweenLatest } from "@/lib/price-chart";
+import { browserFrames, pricePaths, tweenLatest } from "@/lib/price-chart";
 import { useInterfacePreferences } from "./preferences-provider";
 export function PriceGraphic({ points }: {
     points: ChartObservation[];
@@ -11,7 +11,7 @@ export function PriceGraphic({ points }: {
     useEffect(() => {
         const media = window.matchMedia("(prefers-reduced-motion: reduce)");
         let cancel = () => { };
-        const update = () => { cancel(); cancel = tweenLatest(previous.current, points, preferences.motion === "reduce" || media.matches || document.hidden, { request: requestAnimationFrame, cancel: cancelAnimationFrame }, setRendered); previous.current = points; };
+        const update = () => { cancel(); cancel = tweenLatest(previous.current, points, preferences.motion === "reduce" || media.matches || document.hidden, browserFrames, setRendered); previous.current = points; };
         const stop = () => { if (document.hidden) {
             cancel();
             setRendered(points);

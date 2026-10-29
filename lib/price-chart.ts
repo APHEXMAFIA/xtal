@@ -1,5 +1,10 @@
 import type { WireChartPoint } from "./wire";
 import type { ChartObservation } from "./chart-display";
+// Browser APIs must be called through their global binding, never as driver methods.
+export const browserFrames = {
+    request: (fn: (time: number) => void) => requestAnimationFrame(fn),
+    cancel: (id: number) => cancelAnimationFrame(id),
+};
 export type PriceBand = {
     low: bigint;
     high: bigint;

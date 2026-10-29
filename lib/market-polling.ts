@@ -4,7 +4,7 @@ export type Clock = {
     set: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
     clear: (id: ReturnType<typeof setTimeout>) => void;
 };
-export const browserClock: Clock = { now: Date.now, set: (fn, ms) => setTimeout(fn, ms), clear: clearTimeout };
+export const browserClock: Clock = { now: Date.now, set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) };
 export const IDLE_MS = 300000;
 export const retryDelay = (failures: number) => [5000, 10000, 20000, 60000][Math.min(3, Math.max(0, failures - 1))];
 /** One request at a time. Timer is scheduled after completion, using the server cadence. */
