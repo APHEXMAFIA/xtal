@@ -218,3 +218,21 @@ test('sign-in keeps an HttpOnly browser token and records it; a suspended accoun
   assert.equal(r.status, 403);
   assert.equal(r.body.error.code, 'ACCOUNT_SUSPENDED');
 });
+
+test('/leaderboard sort: trades and return; invalid sort is 400', { skip }, async () => {
+  const code = await addCode(c);
+  const joined = await post('/api/xtal/join', joinBody('sort_kid', code));
+  assert.equal(joined.status, 200);
+  const cookie = jar(joined.cookies);
+  const t = (await c.query('select min(id)::text id from public.tickers')).rows[0].id;
+  assert.equal((await post('/api/xtal/trade', { tickerId: t, side: 'buy', amount: '500' }, { cookie })).status, 200);
+  const byTrades = await get('/api/xtal/leaderboard?sort=trades', cookie);
+  assert.equal(byTrades.status, 200);
+  assert.equal(byTrades.body.sort, 'trades');
+  const me = byTrades.body.leaderboard.find((r: any) => r.username === 'sort_kid');
+  assert.deepEqual([typeof me.rank, me.trades, me.is_you], ['string', '1', true]);
+  assert.equal((await get('/api/xtal/leaderboard', cookie)).body.sort, 'return');
+  const bad = await get('/api/xtal/leaderboard?sort=wealth', cookie);
+  assert.equal(bad.status, 400);
+  assert.equal(bad.body.error.code, 'INVALID_SORT');
+});

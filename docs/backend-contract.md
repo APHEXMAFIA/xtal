@@ -79,7 +79,13 @@ Never convert these strings to JavaScript `Number`. Requests send amounts as str
 - Leaderboard exposes only rank, username, percent return and `is_you` — never other players' cash, holdings or net worth.
 - Empty market: `tickers: []`. Not in this season: `player.in_season = false`, numeric fields null.
 
-### GET /leaderboard?season=ID — `{ seasonId, leaderboard: [...] }` (closed seasons read the final snapshot)
+### GET /leaderboard?season=ID&sort=return|trades — `{ seasonId, sort, leaderboard: [...] }` (closed seasons read the final snapshot)
+- **Rows:** `{ rank: "1", username, pct_return_bps: "125", trades: "3", is_you }`. `trades` = that player's completed
+  buys + sells in that season; rejected trades don't count. Wealth is never included (user decision D4).
+- **`sort=return` (default):** ranked by season return, as before. `sort=trades`: ranked by trade count, most first.
+- **Ranks:** computed by the server. Equal values share a rank (1, 2, 2, 4). Rows come ordered by rank, then
+  username. Suspended accounts never appear.
+- **Errors:** a bad `sort` gets `400 INVALID_SORT`. `/snapshot`'s embedded leaderboard is always `sort=return`.
 ### GET /profile — own profile only (added 2026-10-26; migration `20261027051932_profile.sql`, applied to XTAL)
 ```json
 { "profile": {
@@ -121,8 +127,11 @@ Never convert these strings to JavaScript `Number`. Requests send amounts as str
 ```jsonc
 { "chart": { "ticker_id": "1", "minutes": 60, "bucket_seconds": 15, "from": "…", "to": "…",
              "market_version": "1234",
-             "points": [ { "t": "…", "version": "1200", "price_e8": "234500" } ] } }   // oldest first
+             "points": [ { "t": "…", "version": "1200", "price_e8": "234500", "catchup": false } ] } }   // oldest first
 ```
+- **`catchup`:** `true` when the point's bucket contains a "while everyone was away" catch-up move. Draw the
+  segment leading into that point dashed, like live `/market` ticks with `catchup: true`. The window's starting
+  point is always `false`.
 - **Points are real prices.** Each is the last price change inside its bucket, at the time it happened.
   Nothing is averaged or made up. The first point may sit exactly at `from`, carrying the price in effect
   when the window opened, so a quiet window draws a flat line at the right level.
@@ -190,6 +199,7 @@ Reconcile: before submitting, remember `player.last_receipt_id`; after an unknow
 | `SLIPPAGE` | the fill would be worse than `minOut` (price moved since the quote) |
 | `INVALID_VERSION` | 400: `since`/`after` is not a non-negative integer |
 | `INVALID_RANGE` | 400: `/chart` `minutes` is not one of 10, 30, 60, 1440, 10080 |
+| `INVALID_SORT` | 400: `/leaderboard` `sort` is not `return` or `trades` |
 | `SESSION_EXPIRED` | 401 |
 | `UNAVAILABLE` | 503 on reads; safe to retry reads |
 | `OUTCOME_UNKNOWN` | 503 on `/trade` only; reconcile, never auto-retry |

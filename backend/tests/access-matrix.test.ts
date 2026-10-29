@@ -123,7 +123,7 @@ test('players cannot read config, pools (engine state), invites or any profile d
   assert.equal(JSON.stringify(profile.data).includes('xtal.local'), false);
   const board = await A.api.rpc('get_leaderboard', { p_season_id: null });
   assert.equal(board.error, null);
-  for (const row of board.data) assert.deepEqual(Object.keys(row).sort(), ['is_you', 'pct_return_bps', 'rank', 'username']);
+  for (const row of board.data) assert.deepEqual(Object.keys(row).sort(), ['is_you', 'pct_return_bps', 'rank', 'trades', 'username']);
   const snap = await A.api.rpc('get_snapshot');
   assert.equal(snap.data.player.username, 'matrix_a');
   assert.equal(JSON.stringify(snap.data).includes(B.id), false, 'no other player ids');

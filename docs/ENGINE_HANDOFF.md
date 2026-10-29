@@ -302,9 +302,15 @@ Other errors are unchanged:
 
 ## Leaderboard (user decision D4)
 
-- Season return and trade count may be public; wealth stays hidden.
-- The trade-count contract isn't built yet. Don't show trade counts until it's documented.
-- Biggest single-trade gain isn't approved.
+- Season return and trade count are public; wealth stays hidden.
+- **Built:** `GET /api/xtal/leaderboard?sort=return|trades`. Rows carry `trades`; the server computes ranks with
+  shared ties (1, 2, 2, 4). See `backend-contract.md`. Don't rank in the browser.
+- Biggest single-trade gain isn't approved. Don't show it.
+
+## Chart history and catch-ups
+
+`/chart` points now carry `catchup: true|false`. A point marked `true` ends a segment containing a catch-up: draw
+that segment dashed, exactly as for live ticks with `catchup: true`.
 
 ## Frontend tests to add
 

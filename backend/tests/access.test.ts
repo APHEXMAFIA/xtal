@@ -107,5 +107,5 @@ test('Data API: authenticated player end to end through PostgREST with a real se
   assert.ok(direct.error, 'direct wallet update must be denied');
   const lb = await player.rpc('get_leaderboard');
   assert.equal(lb.error, null);
-  assert.deepEqual(Object.keys(lb.data[0]).sort(), ['is_you', 'pct_return_bps', 'rank', 'username']);
+  assert.deepEqual(Object.keys(lb.data[0]).sort(), ['is_you', 'pct_return_bps', 'rank', 'trades', 'username']);
 });

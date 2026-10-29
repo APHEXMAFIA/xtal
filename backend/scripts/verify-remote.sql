@@ -11,7 +11,7 @@ expected_tables(schema_name, table_name) as (values
 api_roles(r) as (values ('anon'),('authenticated'),('service_role')),
 player_fns(sig) as (values
   ('public.quote_trade(bigint,text,bigint)'),
-  ('public.get_snapshot()'),('public.get_leaderboard(bigint)'),
+  ('public.get_snapshot()'),('public.get_leaderboard(bigint,text)'),
   ('public.get_my_trades(bigint,integer)'),('public.get_seasons()'),('public.get_profile()'),
   ('public.execute_trade(bigint,text,bigint,bigint)'),('public.get_market(bigint)'),('public.get_chart(bigint,integer)'),
   ('public.get_ticks(bigint,bigint,integer)'),('public.get_candles(bigint,bigint)')),
