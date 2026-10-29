@@ -234,7 +234,7 @@ test('10. 50 simultaneous get_market calls at a due step: the step is applied ex
 
 test('11. trades racing steps: 10,000 mixed operations, no deadlocks, every step once, invariants hold', async () => {
   const w = await world(4, 20);
-  await engineCfg(`p_jump_bps = 5000, step_seconds = 5`); // 5-second steps so many come due during the run
+  await engineCfg(`p_jump_bps = 5000, ah_p_jump_bps = 5000, ah_every_steps = 1, step_seconds = 5`); // same odds day and night // 5-second steps so many come due during the run
   await setLast(BigInt(Math.floor(Date.now() / 1000 / 5)) - 1n);
   const conns = await Promise.all(Array.from({ length: 20 }, () => connect()));
   const failures: string[] = [];
@@ -269,7 +269,7 @@ test('11. trades racing steps: 10,000 mixed operations, no deadlocks, every step
 
 test('12. reset during heavy polling: no partial state, no engine moves in the closed season', async () => {
   const w = await world(4, 10);
-  await engineCfg(`p_jump_bps = 5000, step_seconds = 5`);
+  await engineCfg(`p_jump_bps = 5000, ah_p_jump_bps = 5000, ah_every_steps = 1, step_seconds = 5`); // same odds day and night
   await setLast(BigInt(Math.floor(Date.now() / 1000 / 5)) - 1n);
   await c.query(`update public.seasons set starts_at = now() - interval '1 hour', ends_at = now() + interval '3 seconds' where status = 'open'`);
   const conns = await Promise.all(Array.from({ length: 10 }, () => connect()));

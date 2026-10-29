@@ -18,7 +18,7 @@ test('worst case: every bucket non-empty, both end buckets non-empty, start poin
     // target times, ascending: before the window, 1 s into it, the middle of every full bucket, 1 s before now
     const times = (await c.query(`
       with p as (select extract(epoch from now()) n, extract(epoch from now()) - $1::int * 60 f)
-      select to_timestamp(t) at time zone 'utc' as t from (
+      select to_timestamp(t) as t from (
         select f - 5 as t from p union all select f + 1 from p
         union all select (g + 0.5) * $2::int from p, generate_series(floor(f / $2::int)::bigint + 1, floor(n / $2::int)::bigint - 1) g
         union all select n - 1 from p) x order by t`, [m, b])).rows.map((r) => r.t.toISOString ? r.t.toISOString() : r.t);
@@ -34,5 +34,7 @@ test('worst case: every bucket non-empty, both end buckets non-empty, start poin
     const r = await asUser(c, u, async () => (await c.query('select public.get_chart($1, $2) c', [tickers[0], m])).rows[0].c);
     out[String(m)] = r.points.length;
   }
+  // Every tick is in the past (a real chart never has future ticks), so this is the true worst case.
   assert.ok(Object.values(out).every((n) => n >= 240 && n <= 242), JSON.stringify(out));
+  assert.ok(Object.values(out).some((n) => n >= 241), 'the construction reaches the bucket-count limit: ' + JSON.stringify(out));
 });
