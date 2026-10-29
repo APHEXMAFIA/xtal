@@ -6,7 +6,7 @@ expected_tables(schema_name, table_name) as (values
   ('public','tickers'),('public','pools'),('public','wallets'),('public','holdings'),
   ('public','ledger'),('public','leaderboard_history'),
   ('xtal_private','name_filter_terms'),('xtal_private','admin_alerts'),('xtal_private','join_attempts'),
-  ('xtal_private','pool_rotation'),('xtal_private','market_state'),('xtal_private','price_ticks'),
+  ('xtal_private','engine_config'),('xtal_private','engine_secret'),('xtal_private','engine_errors'),('xtal_private','market_state'),('xtal_private','price_ticks'),
   ('xtal_private','price_candles'),('xtal_private','leaderboard_cache'),('xtal_private','job_heartbeat')),
 api_roles(r) as (values ('anon'),('authenticated'),('service_role')),
 player_fns(sig) as (values
@@ -18,7 +18,7 @@ player_fns(sig) as (values
 server_fns(sig) as (values
   ('public.server_join_attempt(text)'),('public.server_weekly_reset()'),('public.server_invariant_check()'))
 select 'all tables exist with RLS enabled' as check_name,
-       bool_and(c.relrowsecurity) and count(c.oid) = 19 as ok
+       bool_and(c.relrowsecurity) and count(c.oid) = 21 as ok
   from expected_tables e
   left join pg_namespace n on n.nspname = e.schema_name
   left join pg_class c on c.relnamespace = n.oid and c.relname = e.table_name
@@ -59,14 +59,16 @@ select 'ledger immutability triggers enabled',
        (select count(*) from pg_trigger where tgrelid = 'public.ledger'::regclass
          and tgname in ('ledger_no_update_delete','ledger_no_truncate') and tgenabled = 'O') = 2
 union all
-select 'config has the 12 market keys, trading not halted, tick within cap',
-       (select count(*) from public.config) = 12
+select 'config has the 9 market keys, trading not halted; engine config row valid',
+       (select count(*) from public.config) = 9
        and (select value from public.config where key = 'TRADING_HALTED') = 0
-       and (select value from public.config where key = 'ROTATION_TICK_BPS') between 0 and 40
+       and (select count(*) from xtal_private.engine_config) = 1
+       and (select max_jump_bps <= 400 and p_bias_bps between 5000 and 6000 from xtal_private.engine_config)
 union all
-select 'no seasons, tickers, codes or players yet',
-       not exists (select 1 from public.seasons) and not exists (select 1 from public.tickers)
-       and not exists (select 1 from public.invite_codes) and not exists (select 1 from public.profiles)
+select 'at most one open season; every open season has an engine secret',
+       (select count(*) from public.seasons where status = 'open') <= 1
+       and not exists (select 1 from public.seasons s where s.status = 'open'
+                        and not exists (select 1 from xtal_private.engine_secret e where e.season_id = s.id))
 union all
 select 'invariants clean',
        xtal_private.check_invariants() = '[]'::jsonb;

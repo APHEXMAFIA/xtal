@@ -130,7 +130,7 @@ test('nightly check: clean passes; tampering halts trading, alerts, and blocks r
   const p = await addPlayer(c, 'tamper');
   await trade(c, p, tickers[0], 'buy', '1000');
   assert.deepEqual(await asService<any>(c, 'select public.server_invariant_check() r').then((x) => x.r),
-    { ok: true, violation_count: 0, trading_halted: false });
+    { ok: true, violation_count: 0, trading_halted: false, engine_enabled: false });
 
   await c.query(`update public.wallets set cash = cash + 1 where user_id = $1`, [p]);
   await c.query(`update public.holdings set coins = coins + 5 where user_id = $1`, [p]);

@@ -135,6 +135,80 @@ const commands: Record<string, () => Promise<void>> = {
     }
   },
 
+  // invites-revoke --batch NAME            cancel every UNUSED code in a batch
+  // invites-revoke --code CODE             cancel one unused code (type it from the private CSV)
+  // Revoked codes fail exactly like unknown ones. Codes already used are never touched.
+  async 'invites-revoke'() {
+    const batch = flag('batch'), code = flag('code')?.trim().toUpperCase();
+    if (!batch === !code) throw new Error('usage: invites-revoke --batch NAME | --code CODE');
+    if (code && !/^[A-HJ-NP-Z2-9]{8}$/.test(code)) throw new Error('not a valid code format');
+    const c = await db();
+    try {
+      const r = await c.query(`update public.invite_codes set revoked_at = now()
+                                where used_by is null and revoked_at is null and ${batch ? 'batch = $1' : 'code = $1'}`, [batch ?? code]);
+      console.log(`Revoked ${r.rowCount} unused code(s).`);
+    } finally { await c.end(); }
+  },
+
+  // invites-expire --batch NAME --days N   unused codes in the batch stop working after N days
+  async 'invites-expire'() {
+    const batch = flag('batch'), days = Number(flag('days'));
+    if (!batch || !Number.isInteger(days) || days < 1 || days > 365) throw new Error('usage: invites-expire --batch NAME --days 1..365');
+    const c = await db();
+    try {
+      const r = await c.query(`update public.invite_codes set expires_at = now() + make_interval(days => $2)
+                                where batch = $1 and used_by is null and revoked_at is null returning expires_at`, [batch, days]);
+      console.log(`${r.rowCount} unused code(s) in ${batch} expire ${r.rows[0]?.expires_at?.toISOString() ?? '(none left)'}.`);
+    } finally { await c.end(); }
+  },
+
+  // invites-report --batch NAME — who joined with this batch, and when (usernames only, never codes).
+  async 'invites-report'() {
+    const batch = flag('batch');
+    if (!batch) throw new Error('usage: invites-report --batch NAME');
+    const c = await db();
+    try {
+      const counts = await c.query(`select count(*) total, count(used_by) redeemed, count(revoked_at) revoked,
+                                           count(*) filter (where used_by is null and expires_at <= now()) expired
+                                      from public.invite_codes where batch = $1`, [batch]);
+      console.table(counts.rows);
+      console.table((await c.query('select * from xtal_private.admin_invite_report($1)', [batch])).rows);
+    } finally { await c.end(); }
+  },
+
+  // players list | players suspend USERNAME --note "why" | players unsuspend USERNAME
+  // players shared-browsers [--days 7] | players overlap [--season ID]
+  async players() {
+    const [, sub, name] = args;
+    const c = await db();
+    try {
+      if (sub === 'suspend' || sub === 'unsuspend') {
+        if (!name || !/^[a-z0-9_]{3,20}$/.test(name)) throw new Error(`usage: players ${sub} USERNAME${sub === 'suspend' ? ' --note "reason"' : ''}`);
+        const note = sub === 'suspend' ? (flag('note') ?? 'extra account') : null;
+        const r = await c.query(`update public.profiles set suspended_at = ${sub === 'suspend' ? 'now()' : 'null'}, suspended_note = $2
+                                  where username = $1`, [name, note]);
+        if (r.rowCount !== 1) throw new Error(`no player named ${name}`);
+        console.log(sub === 'suspend'
+          ? `Suspended ${name}: can sign in and look, can't trade, not ranked, no cash in later seasons.`
+          : `Unsuspended ${name}. They get cash again from the next season (or ask before granting mid-season).`);
+      } else if (sub === 'shared-browsers') {
+        const days = Number(flag('days') ?? 7);
+        const r = await c.query('select * from xtal_private.admin_shared_browsers($1)', [days]);
+        console.log('Browsers used by more than one account (often an innocent shared computer; review before acting):');
+        console.table(r.rows);
+      } else if (sub === 'overlap') {
+        const r = await c.query('select * from xtal_private.admin_trade_overlap($1)', [flag('season') ?? null]);
+        console.log('Account pairs repeatedly trading the same ticker in opposite directions within 60 s (a lead, not proof):');
+        console.table(r.rows);
+      } else {
+        const r = await c.query(`select pr.username, pr.created_at, ic.batch, pr.suspended_at is not null suspended, pr.suspended_note
+                                   from public.profiles pr left join public.invite_codes ic on ic.used_by = pr.user_id
+                                  order by pr.created_at`);
+        console.table(r.rows);
+      }
+    } finally { await c.end(); }
+  },
+
   // invites-status --batch NAME — counts only; never prints codes.
   async 'invites-status'() {
     const batch = flag('batch');
@@ -242,33 +316,29 @@ const commands: Record<string, () => Promise<void>> = {
       }
     } finally { await c.end(); }
   },
-  // market status | market tick BPS | market rotation on|off | market seed XT | market seed --suggest
+  // market status | market seed XT | market seed --suggest
   async market() {
     const [, sub, value] = args;
     const c = await db();
     try {
-      if (sub === 'tick') {
-        if (!/^\d+$/.test(value ?? '')) throw new Error('usage: market tick 0..40   (basis points; 20 = 0.20%)');
-        await c.query(`update public.config set value = $1, updated_at = now() where key = 'ROTATION_TICK_BPS'`, [value]);
-        console.log(`Rotation tick set to ${value} bps. Prefer changing it at the reset so the week stays fair.`);
-      } else if (sub === 'rotation') {
-        if (value !== 'on' && value !== 'off') throw new Error('usage: market rotation on|off');
-        await c.query(`update public.config set value = $1, updated_at = now() where key = 'ROTATION_ENABLED'`, [value === 'on' ? 1 : 0]);
-        console.log(`Rotation ${value}.`);
-      } else if (sub === 'seed') {
-        // Next season's pool seed cash per ticker = active players x 50.00 XT / tickers.
+      if (sub === 'seed') {
+        // Next season's pool seed cash per ticker = active players x 50.00 XT / tickers, clamped to
+        // 275.00-400.00 XT (decision D1, audit 2026-10-28): deep enough that one player can't swing a ticker
+        // wildly, shallow enough that a normal 5 XT trade still moves the price about 2.5-3.6%.
         const r = await c.query(`select
             (select count(*) from public.wallets w join public.seasons s on s.id = w.season_id and s.status = 'open') players,
             (select count(*) from public.tickers where season_id is null and approved) staged,
             (select count(*) from public.tickers t join public.seasons s on s.id = t.season_id and s.status = 'open' where t.approved) live`);
         const { players, staged, live } = r.rows[0];
         const tickers = Number(staged) || Number(live) || 4;
-        const suggested = ((BigInt(players) * 5000n) / BigInt(tickers)).toString();
+        const raw = (BigInt(players) * 5000n) / BigInt(tickers);
+        const suggested = (raw < 27500n ? 27500n : raw > 40000n ? 40000n : raw).toString();
         const amount = args.includes('--suggest') ? suggested : xt(value);
-        if (BigInt(amount) <= 0n) throw new Error('seed must be positive (no active players yet?)');
+        if (BigInt(amount) <= 0n) throw new Error('seed must be positive');
         await c.query(`update public.config set value = $1, updated_at = now() where key = 'POOL_SEED_CASH'`, [amount]);
         console.log(`Next season pool seed: ${(Number(amount) / 100).toFixed(2)} XT per ticker `
-          + `(${players} players x 50.00 XT / ${tickers} tickers suggests ${(Number(suggested) / 100).toFixed(2)}).`);
+          + `(${players} players x 50.00 XT / ${tickers} tickers = ${(Number(raw) / 100).toFixed(2)}, `
+          + `clamped to 275.00-400.00 suggests ${(Number(suggested) / 100).toFixed(2)}).`);
       } else {
         const r = await c.query('select xtal_private.admin_status() s');
         console.log(JSON.stringify(r.rows[0].s, null, 2));
@@ -276,7 +346,33 @@ const commands: Record<string, () => Promise<void>> = {
     } finally { await c.end(); }
   },
 
-  // jobs on | jobs off — schedule or remove the pg_cron jobs (rotation, leaderboard, clock, invariants, cleanup)
+  // engine status | engine on | engine off | engine set KEY VALUE   (docs/ENGINE_OPS.md)
+  // The engine_config CHECK constraints reject unsafe values (e.g. p_bias_bps above 6000, jumps above 400 bps).
+  async engine() {
+    const [, sub, key, value] = args;
+    const c = await db();
+    try {
+      if (sub === 'on' || sub === 'off') {
+        await c.query('select xtal_private.admin_engine_set($1)', [sub === 'on']);
+        console.log(`Engine ${sub}. Turning it back on never replays a backlog.`);
+      } else if (sub === 'set') {
+        const allowed = ['p_jump_bps', 'p_bias_bps', 'edge_pull', 'ah_p_jump_bps', 'ah_every_steps', 'quiet_sigma_bps',
+                         'quiet_cap_bps', 'quiet_revert', 'max_jump_bps', 'band_bps', 'tiers', 'ah_tiers'];
+        if (!key || !allowed.includes(key) || value === undefined) throw new Error(`usage: engine set ${allowed.join('|')} VALUE`);
+        const cast = key.endsWith('tiers') ? '::jsonb' : '::numeric';
+        await c.query(`update xtal_private.engine_config set ${key} = $1${cast}, updated_at = now()`, [value]);
+        console.log(`Engine ${key} = ${value}. Prefer changing settings at the Sunday reset so the week stays fair.`);
+      } else {
+        const r = await c.query(`select to_jsonb(c) - 'id' cfg, xtal_private.engine_regime() regime,
+                                        (select last_step_at from xtal_private.market_state) last_step_at,
+                                        (select count(*) from xtal_private.engine_errors where at > now() - interval '1 day') errors_24h
+                                   from xtal_private.engine_config c`);
+        console.log(JSON.stringify(r.rows[0], null, 2));
+      }
+    } finally { await c.end(); }
+  },
+
+  // jobs on | jobs off — schedule or remove the pg_cron jobs (season clock, invariants/reconcile, cleanup). The engine needs no job.
   async jobs() {
     if (args[1] !== 'on' && args[1] !== 'off') throw new Error('usage: jobs on|off');
     const c = await db();

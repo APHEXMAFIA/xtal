@@ -195,3 +195,26 @@ test('sign-in: wrong password and unknown username are indistinguishable; sign-o
   assert.ok([200, 401].includes(reused.status));
   console.log(`# old access token after sign-out: ${reused.status}`);
 });
+
+test('sign-in keeps an HttpOnly browser token and records it; a suspended account gets 403 from /trade', { skip }, async () => {
+  const code = await addCode(c);
+  const joined = await post('/api/xtal/join', joinBody('flag_kid', code));
+  assert.equal(joined.status, 200);
+  const browser = joined.cookies.find((s) => s.startsWith('xtal_b='));
+  assert.ok(browser, 'browser token set');
+  assert.match(browser!, /HttpOnly/i);
+  const token = browser!.split(';')[0].slice('xtal_b='.length);
+  const signedIn = await post('/api/xtal/sign-in', { username: 'flag_kid', password: PASSWORD }, { cookie: `xtal_b=${token}` });
+  assert.equal(signedIn.status, 200);
+  assert.equal(signedIn.cookies.some((s) => s.startsWith('xtal_b=')), false, 'an existing token is kept, not replaced');
+  const row = (await c.query(`select times, browser_hash from xtal_private.browser_signins b join public.profiles p on p.user_id = b.user_id
+                               where p.username = 'flag_kid'`)).rows;
+  assert.equal(row.length, 1);
+  assert.equal(row[0].times, 2);
+  assert.notEqual(row[0].browser_hash, token, 'only a keyed hash is stored');
+  await c.query(`update public.profiles set suspended_at = now() where username = 'flag_kid'`);
+  const t = (await c.query('select min(id)::text id from public.tickers')).rows[0].id;
+  const r = await post('/api/xtal/trade', { tickerId: t, side: 'buy', amount: '500' }, { cookie: jar(signedIn.cookies) });
+  assert.equal(r.status, 403);
+  assert.equal(r.body.error.code, 'ACCOUNT_SUSPENDED');
+});

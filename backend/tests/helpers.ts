@@ -70,15 +70,19 @@ export async function wipe(c: pg.Client) {
              public.tickers, public.seasons, public.invite_codes, public.profiles,
              xtal_private.admin_alerts, xtal_private.join_attempts,
              xtal_private.price_ticks, xtal_private.price_candles, xtal_private.leaderboard_cache,
-             xtal_private.pool_rotation, xtal_private.job_heartbeat restart identity cascade;
+             xtal_private.engine_secret, xtal_private.engine_errors, xtal_private.job_heartbeat restart identity cascade;
     alter table public.ledger enable trigger ledger_no_truncate;
     delete from auth.users;
     update public.config set value = case key
       when 'START_BALANCE' then 10000 when 'FEE_BPS' then 100 when 'MAX_TRADE_PCT_BPS' then 500
       when 'MIN_TRADE' then 100 when 'POOL_SEED_CASH' then 100000
       when 'TRADING_HALTED' then 0 when 'JOIN_RATE_LIMIT' then 10 when 'JOIN_RATE_WINDOW_SECONDS' then 900
-      when 'ROTATION_TICK_BPS' then 20 when 'ROTATION_BAND_BPS' then 2000 when 'ROTATION_ENABLED' then 1
       when 'TRADE_MIN_INTERVAL_MS' then 0 end;
+    -- Engine: launch defaults but OFF, so trade tests see exact pool numbers. engine.test.ts turns it on.
+    delete from xtal_private.engine_config;
+    insert into xtal_private.engine_config (id, engine_enabled) values (true, false);
+    update xtal_private.market_state set season_id = null, last_catchup = null, last_step_at = null,
+      last_step_no = floor(extract(epoch from now()) / 30)::bigint;
     commit;`);
 }
 

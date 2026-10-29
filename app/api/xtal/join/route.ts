@@ -3,6 +3,7 @@
 import { createHmac } from 'node:crypto';
 import { env, INTERNAL_EMAIL_DOMAIN } from '@/lib/server/env';
 import { fail, ok, readJson, sameOrigin } from '@/lib/server/http';
+import { recordBrowser } from '@/lib/server/browser';
 import { secretClient, userClient } from '@/lib/server/supabase';
 
 const genericFailure = () => fail(400, 'INVALID_OR_USED_CODE');
@@ -40,5 +41,6 @@ export async function POST(request: Request) {
 
   const client = await userClient();
   const signedIn = await client.auth.signInWithPassword({ email, password });
+  await recordBrowser(created.data.user.id);
   return ok({ joined: true, signedIn: !signedIn.error, username });
 }

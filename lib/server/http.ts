@@ -7,7 +7,7 @@ export const CONTRACT_VERSION = 1;
 const BUSINESS_CODES = new Set([
   'INVALID_AMOUNT', 'INVALID_SIDE', 'BELOW_MINIMUM', 'ABOVE_MAXIMUM', 'ZERO_OUTPUT',
   'INSUFFICIENT_CASH', 'INSUFFICIENT_HOLDINGS', 'TICKER_UNAVAILABLE', 'SEASON_CLOSED',
-  'TRADING_HALTED', 'NOT_A_PLAYER', 'RATE_LIMITED', 'SLIPPAGE', 'INVALID_RANGE',
+  'TRADING_HALTED', 'NOT_A_PLAYER', 'RATE_LIMITED', 'SLIPPAGE', 'INVALID_RANGE', 'ACCOUNT_SUSPENDED',
 ]);
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -30,7 +30,7 @@ const JWT_REJECTED = new Set(['PGRST301', 'PGRST302', 'PGRST303']);
 export function fromDbError(error: { message?: string; code?: string } | null | undefined): Response {
   const code = error?.message ?? '';
   if (code === 'NOT_AUTHENTICATED' || JWT_REJECTED.has(error?.code ?? '')) return unauthenticated();
-  if (BUSINESS_CODES.has(code)) return fail(code === 'NOT_A_PLAYER' ? 403 : 409, code);
+  if (BUSINESS_CODES.has(code)) return fail(code === 'NOT_A_PLAYER' || code === 'ACCOUNT_SUSPENDED' ? 403 : 409, code);
   return unavailable();
 }
 
