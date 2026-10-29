@@ -322,9 +322,9 @@ const commands: Record<string, () => Promise<void>> = {
     const c = await db();
     try {
       if (sub === 'seed') {
-        // Next season's pool seed cash per ticker = active players x 50.00 XT / tickers, clamped to
-        // 275.00-400.00 XT (decision D1, audit 2026-10-28): deep enough that one player can't swing a ticker
-        // wildly, shallow enough that a normal 5 XT trade still moves the price about 2.5-3.6%.
+        // Next season's pool seed cash per ticker = active players x 50.00 XT / tickers, at least 1,500.00 XT
+        // (user decision 2026-10-28, replacing the 275-400 XT clamp): an 8 XT buy moves the price about 1%,
+        // a whole 50 XT balance about 7%. Above the floor the pools grow with the number of players.
         const r = await c.query(`select
             (select count(*) from public.wallets w join public.seasons s on s.id = w.season_id and s.status = 'open') players,
             (select count(*) from public.tickers where season_id is null and approved) staged,
@@ -332,13 +332,13 @@ const commands: Record<string, () => Promise<void>> = {
         const { players, staged, live } = r.rows[0];
         const tickers = Number(staged) || Number(live) || 4;
         const raw = (BigInt(players) * 5000n) / BigInt(tickers);
-        const suggested = (raw < 27500n ? 27500n : raw > 40000n ? 40000n : raw).toString();
+        const suggested = (raw < 150000n ? 150000n : raw).toString();
         const amount = args.includes('--suggest') ? suggested : xt(value);
         if (BigInt(amount) <= 0n) throw new Error('seed must be positive');
         await c.query(`update public.config set value = $1, updated_at = now() where key = 'POOL_SEED_CASH'`, [amount]);
         console.log(`Next season pool seed: ${(Number(amount) / 100).toFixed(2)} XT per ticker `
           + `(${players} players x 50.00 XT / ${tickers} tickers = ${(Number(raw) / 100).toFixed(2)}, `
-          + `clamped to 275.00-400.00 suggests ${(Number(suggested) / 100).toFixed(2)}).`);
+          + `with the 1,500.00 floor suggests ${(Number(suggested) / 100).toFixed(2)}).`);
       } else {
         const r = await c.query('select xtal_private.admin_status() s');
         console.log(JSON.stringify(r.rows[0].s, null, 2));

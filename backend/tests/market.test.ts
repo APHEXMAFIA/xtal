@@ -148,3 +148,28 @@ test('jobs can be scheduled and removed through pg_cron', async () => {
   const off = (await c.query('select xtal_private.admin_schedule_jobs(false) r')).rows[0].r;
   assert.deepEqual(off.scheduled, []);
 });
+
+test('1,500 XT pools: an 8 XT buy moves the price about 1%, a whole 50 XT balance about 7%', async () => {
+  await wipe(c);
+  await cfg('POOL_SEED_CASH', 150000);
+  await cfg('TRADE_MIN_INTERVAL_MS', 0);
+  await stageTickers(c, 2, 125); // 1.25 XT per coin, like GOOB
+  await c.query(`select xtal_private.admin_start_first_season(now() + interval '1 hour')`);
+  const live = (await c.query(`select t.id::text from public.tickers t join public.seasons s on s.id = t.season_id
+                                where s.status = 'open' order by t.id`)).rows.map((r) => r.id);
+  const price = async (id: string) => {
+    const p = (await c.query('select cash, coins from public.pools where ticker_id = $1', [id])).rows[0];
+    return Number(p.cash) / Number(p.coins);
+  };
+  const moveBps = async (id: string, user: string, amount: string) => {
+    const before = await price(id);
+    await trade(c, user, id, 'buy', amount);
+    return Math.round(((await price(id)) / before - 1) * 10000);
+  };
+  assert.equal((await c.query('select seed_cash::text s from public.pools where ticker_id = $1', [live[0]])).rows[0].s, '150000');
+  const small = await moveBps(live[0], await addPlayer(c, 'deep_a'), '800');
+  assert.ok(small >= 95 && small <= 115, `8 XT buy moved ${small} bps`);
+  const allIn = await moveBps(live[1], await addPlayer(c, 'deep_b'), '5000');
+  assert.ok(allIn >= 640 && allIn <= 700, `50 XT buy moved ${allIn} bps`);
+  assert.deepEqual(await invariants(c), []);
+});

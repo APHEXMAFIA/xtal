@@ -70,9 +70,10 @@ select 'ledger immutability triggers enabled',
        (select count(*) from pg_trigger where tgrelid = 'public.ledger'::regclass
          and tgname in ('ledger_no_update_delete','ledger_no_truncate') and tgenabled = 'O') = 2
 union all
-select 'config has the 9 market keys, trading not halted; engine config row valid',
+select 'config has the 9 market keys, trading not halted, 1,500 XT pool seed; engine config row valid',
        (select count(*) from public.config) = 9
        and (select value from public.config where key = 'TRADING_HALTED') = 0
+       and (select value from public.config where key = 'POOL_SEED_CASH') >= 150000
        and (select count(*) from xtal_private.engine_config) = 1
        and (select max_jump_bps <= 400 and p_bias_bps between 5000 and 6000 from xtal_private.engine_config)
 union all
