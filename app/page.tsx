@@ -1,3 +1,4 @@
+import { pageFromView } from "@/lib/navigation";
 import { LiveMarket } from "@/components/live-session";
 import { PreferencesProvider } from "@/components/preferences-provider";
 import { DEMO_PREFERENCE_SCOPE } from "@/lib/preferences";
@@ -5,20 +6,26 @@ import { TradingApp } from "@/components/trading-app";
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ preview?: string; review?: string }>;
+  searchParams: Promise<{ preview?: string; review?: string; perf?: string; view?: string }>;
 }) {
   const query = await searchParams;
   const preview =
     process.env.NODE_ENV === "development" && query.preview === "1";
-  if (!preview) return <LiveMarket />;
+  const initialPage = pageFromView(query.view);
+  if (!preview) return <LiveMarket initialPage={initialPage} />;
   if (query.review === "1") {
     const { MarketReview } = await import("@/components/market-review");
-    return <MarketReview />;
+    if (query.perf === "1") {
+      const { PerformanceReview } = await import("@/components/performance-review");
+      return <PerformanceReview><MarketReview startAt={Date.now()} initialPage={initialPage} /></PerformanceReview>;
+    }
+    return <MarketReview startAt={Date.now()} initialPage={initialPage} />;
   }
   const fixtures = preview ? await import("@/lib/fixtures") : null;
   return (
     <PreferencesProvider scope={preview ? DEMO_PREFERENCE_SCOPE : null}>
       <TradingApp
+        initialPage={initialPage}
         tickers={fixtures?.demoTickers ?? []}
         popularIds={fixtures?.demoPopularIds ?? []}
         preview={preview}

@@ -23,28 +23,23 @@ import {
   type MarketTicker,
 } from "@/lib/market";
 
-const pages = [
-  "Market",
-  "Portfolio",
-  "Leaderboard",
-  "Trades",
-  "Friends",
-] as const;
-type Page = (typeof pages)[number];
+import { pages, pageFromView, pageUrl, type Page } from "@/lib/navigation";
 export function TradingApp({
   tickers,
   popularIds,
   preview,
   accountUsername,
+  initialPage = "Market",
 }: {
   tickers: MarketTicker[];
   popularIds: string[];
   preview: boolean;
   accountUsername?: string;
+  initialPage?: Page;
 }) {
   const live = useLiveMarket();
   const { warning: preferenceWarning, preferences } = useInterfacePreferences();
-  const [page, setPage] = useState<Page>("Market");
+  const [page, setPage] = useState<Page>(initialPage);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [chartRange, setChartRange] = useState<ChartRange>(60);
@@ -52,6 +47,7 @@ export function TradingApp({
   const [selected, setSelected] = useState<{
     ticker: MarketTicker;
     trigger: HTMLButtonElement;
+    initialSide?: "buy" | "sell";
   } | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -63,18 +59,29 @@ export function TradingApp({
   }, []);
   const visibleTickers = filterTickers(tickers, query, filter, popularIds);
   const [notice, setNotice] = useState("");
-  function navigate(next: Page) {
+  function navigate(next: Page, push = true) {
     scrollPositions.current[page] = window.scrollY;
     const reduce = preferences.motion === "reduce" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     pageTransition.current.run(() => {
+      if (push) {
+        const url = pageUrl(window.location.href, next);
+        if (url !== window.location.pathname + window.location.search + window.location.hash)
+          window.history.pushState(null, "", url);
+      }
       flushSync(() => {
         setPage(next);
         setMobileOpen(false);
+        if (!live?.busy) setSelected(null);
       });
       window.scrollTo({ top: scrollPositions.current[next] ?? 0, behavior: "instant" });
       heading.current?.focus({ preventScroll: true });
     }, reduce || next === page, document.startViewTransition ? update => document.startViewTransition(update) : undefined);
   }
+  useEffect(() => {
+    const restore = () => navigate(pageFromView(new URLSearchParams(window.location.search).get("view")), false);
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [page, preferences.motion, live?.busy]);
   function closeMenu() {
     setMobileOpen(false);
     menuButton.current?.focus();
@@ -352,7 +359,10 @@ export function TradingApp({
           )}
           {page === "Portfolio" &&
             (live ? (
-              <LivePortfolio />
+              <LivePortfolio onTrade={(id, initialSide, trigger) => {
+                const ticker = tickers.find(t => t.id === id);
+                if (ticker) setSelected({ticker, trigger, initialSide});
+              }} />
             ) : (
               <>
                 <section
@@ -444,6 +454,7 @@ export function TradingApp({
             }
           }
           trigger={selected.trigger}
+          initialSide={selected.initialSide}
           preview={preview}
           onClose={() => setSelected(null)}
         />

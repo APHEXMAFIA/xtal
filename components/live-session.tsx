@@ -1,4 +1,5 @@
 "use client";
+import type { Page } from "@/lib/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { usePortfolioHistory } from "./use-portfolio-history";
 import type { PortfolioObservation } from "@/lib/portfolio-observations";
@@ -47,9 +48,10 @@ export function MarketStatus() {
     return <>{session?.paused && <button type="button" className="market-pause" onClick={session.resume}>Paused, tap to resume</button>}
     {session?.catchupNotice && <p className="catchup-banner" role="status">{session.catchupNotice}</p>}</>;
 }
-export function LiveMarket({ inspectId, initialRange = 60 }: {
+export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
     inspectId?: string;
     initialRange?: 10 | 30 | 60;
+    initialPage?: Page;
 }) {
     const [data, setData] = useState<SnapshotResponse | null>(null), [error, setError] = useState("");
     const [charts, setCharts] = useState<Record<string, WireChartPoint[]>>({}), [historyErrors, setHistoryErrors] = useState<Record<string, string>>({});
@@ -230,7 +232,7 @@ export function LiveMarket({ inspectId, initialRange = 60 }: {
     const tickers = data.snapshot.tickers.map(t => liveTicker(t, data.snapshot.season?.status));
     return <Live.Provider value={{ data, error, histories: {}, historyErrors, charts, watchChart, retryChart, paused, resume: () => resumeRef.current(), catchupNotice: notice, afterHours, valuationEstimated: estimated, portfolioHistory: series.points, portfolioWarning: warning, clearPortfolioHistory: clear, refresh, busy, setBusy, uncertain, setUncertain }}>
     <PreferencesProvider key={data.snapshot.player.username} scope={`account:${data.snapshot.player.username}`}>
-      {inspectId ? <LiveInspect id={inspectId} range={initialRange}/> : <TradingApp tickers={tickers} popularIds={[]} preview={false} accountUsername={data.snapshot.player.username}/>}
+      {inspectId ? <LiveInspect id={inspectId} range={initialRange}/> : <TradingApp initialPage={initialPage} tickers={tickers} popularIds={[]} preview={false} accountUsername={data.snapshot.player.username}/>}
     </PreferencesProvider>
   </Live.Provider>;
 }

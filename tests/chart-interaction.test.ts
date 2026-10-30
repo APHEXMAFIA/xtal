@@ -166,3 +166,23 @@ test("local history validates schema, scope, precision and chronology without sh
     portfolioHistoryKey('["first_player","2"]'),
   );
 });
+
+test("clearing portfolio history removes only the selected account and season", async () => {
+  const { clearStoredPortfolioHistory, portfolioHistoryKey } = await import("../lib/portfolio-observations");
+  const a = '["player_a","1"]', b = '["player_b","1"]';
+  const records = new Map([[portfolioHistoryKey(a), "private A"], [portfolioHistoryKey(b), "private B"]]);
+  clearStoredPortfolioHistory({ removeItem: key => { records.delete(key); } }, a);
+  assert.equal(records.has(portfolioHistoryKey(a)), false);
+  assert.equal(records.get(portfolioHistoryKey(b)), "private B");
+  assert.throws(() => clearStoredPortfolioHistory({ removeItem: () => { throw Error("blocked"); } }, a), /blocked/);
+});
+
+test("portfolio history is hidden immediately when the account or season changes", async () => {
+  const { visiblePortfolioSeries } = await import("../lib/portfolio-observations");
+  const series = { scope: '["player_a","1"]', points: [{ at: "2026-10-28T20:00:00Z", atoms: "5000", cash: "4000" }] };
+  const snapshot = { player: { username: "player_a" }, season: { id: "1" } } as never;
+  assert.equal(visiblePortfolioSeries(series, snapshot), series);
+  assert.deepEqual(visiblePortfolioSeries(series, { player: { username: "player_b" }, season: { id: "1" } } as never).points, []);
+  assert.deepEqual(visiblePortfolioSeries(series, { player: { username: "player_a" }, season: { id: "2" } } as never).points, []);
+  assert.deepEqual(visiblePortfolioSeries(series, null).points, []);
+});

@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { formatRoundedAmount } from "@/lib/format";
 import { nearestObservation, observationAtTime, type ChartObservation } from "@/lib/chart-display";
 import { PriceGraphic } from "./price-graphic";
@@ -20,32 +20,29 @@ export function InteractiveChart({
     [active, setActive] = useState<string | null>(null);
   const index = observationAtTime(points, active),
     selected = index === null ? null : points[index];
-  const time = (at: string) =>
-    new Date(at).toLocaleString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-      second: "2-digit",
-    });
+  const readout = selected ?? points.at(-1);
+  const timeFormatter = useMemo(() => new Intl.DateTimeFormat(undefined, {
+    month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
+  }), []);
+  const time = (at: string) => timeFormatter.format(new Date(at));
   const text = selected
     ? `${formatRoundedAmount({ atoms: selected.atoms, scale: selected.scale, unit })} ${unit} · ${time(selected.at)}`
     : "Hover, touch, or use arrow keys to explore";
-  const line = points.map((p) => `${p.x},${p.y}`).join(" ");
+  const line = useMemo(() => stepped ? "" : points.map((p) => `${p.x},${p.y}`).join(" "), [points, stepped]);
   return (
     <div className={`interactive-chart ${direction}`}>
       <div className="chart-readout" aria-hidden="true">
-        {selected ? (
+        {readout ? (
           <>
             <strong>
               {formatRoundedAmount({
-                atoms: selected.atoms,
-                scale: selected.scale,
+                atoms: readout.atoms,
+                scale: readout.scale,
                 unit,
               })}{" "}
               <small>{unit}</small>
             </strong>
-            <time dateTime={selected.at}>{time(selected.at)}</time>
+            <time dateTime={readout.at}>{time(readout.at)}</time>
           </>
         ) : (
           <span>{text}</span>
@@ -108,6 +105,7 @@ export function InteractiveChart({
           );
         }}
       >
+        <div className="chart-plot">
         <svg
           className="trend large"
           viewBox="0 0 320 80"
@@ -143,17 +141,11 @@ export function InteractiveChart({
                 strokeWidth="1"
                 vectorEffect="non-scaling-stroke"
               />
-              <circle
-                cx={selected.x}
-                cy={selected.y}
-                r="3"
-                style={{ fill: "var(--surface)" }}
-                stroke="currentColor"
-                vectorEffect="non-scaling-stroke"
-              />
             </>
           )}
         </svg>
+        {readout && <span className="chart-selected-dot" aria-hidden="true" style={{left:`${readout.x / 320 * 100}%`,top:`${readout.y / 80 * 100}%`}} />}
+        </div>
       </div>
     </div>
   );

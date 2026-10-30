@@ -15,11 +15,13 @@ export function TickerPreview({
   trigger,
   preview,
   onClose,
+  initialSide = "buy",
 }: {
   ticker: MarketTicker;
   trigger: HTMLButtonElement;
   preview: boolean;
   onClose: () => void;
+  initialSide?: "buy" | "sell";
 }) {
   const live = useLiveMarket();
   const { preferences } = useInterfacePreferences();
@@ -161,7 +163,7 @@ export function TickerPreview({
           </p>
         </section>
         {live ? (
-          <LiveTradeTicket ticker={ticker} />
+          <LiveTradeTicket ticker={ticker} initialSide={initialSide} />
         ) : (
           <section className="trade-area" aria-labelledby="trade-title">
             <h3 id="trade-title">Trade</h3>

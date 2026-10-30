@@ -81,7 +81,7 @@ export function AuthForm({
           <h1>{join ? "Join XTAL" : "Sign in"}</h1>
           <p>
             {join
-              ? "Use your invite code. Your username is your public identity."
+              ? "Use your invite code. Your username is your public identity. You must be at least 13 to use XTAL."
               : "Use your username and password."}
           </p>
           <form onSubmit={submit} noValidate aria-busy={pending}>

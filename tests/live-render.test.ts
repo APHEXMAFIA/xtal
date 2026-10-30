@@ -4,6 +4,8 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Live } from "../components/live-session";
 import { LivePortfolio } from "../components/live-views";
+import { AuthForm } from "../components/auth-form";
+import { LiveTrend } from "../components/live-trend";
 import { LiveTradeTicket } from "../components/live-trade-ticket";
 import { liveTicker } from "../lib/live-display";
 import type { SnapshotResponse } from "../lib/wire";
@@ -94,4 +96,20 @@ test("live trade ticket needs an explicit quote and blocks execution while stale
       },
     }).includes("Check receipts"),
   );
+});
+
+test("one recorded price is explained instead of showing a blank chart", () => {
+  const ticker = liveTicker(data.snapshot.tickers[0], "open");
+  const point = { t: data.snapshot.server_time, version: "1", price_e8: "234500" };
+  const child = React.createElement(LiveTrend, { ticker, range: 60, large: true });
+  const single = render(child, { charts: { "1:60": [point] }, watchChart: () => () => {} });
+  assert.match(single, /One recorded price/);
+  assert.doesNotMatch(single, /role="slider"/);
+  const empty = render(child, { charts: { "1:60": [] }, watchChart: () => () => {} });
+  assert.match(empty, /No price history in this window/);
+});
+
+test("join shows the minimum age without changing sign-in copy", () => {
+  assert.match(renderToStaticMarkup(React.createElement(AuthForm, { join: true })), /at least 13/);
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(AuthForm, { join: false })), /at least 13/);
 });

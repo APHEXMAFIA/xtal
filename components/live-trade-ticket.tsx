@@ -8,13 +8,16 @@ import { liveApi, WireError, handleSession, messages } from "@/lib/wire-api";
 import type { MarketTicker } from "@/lib/market";
 import type { WireQuote, WireExecution } from "@/lib/wire";
 import { localQuote, submitPreviewTrade } from "@/lib/trade-preview";
-export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
+import { atomsToInput, maxSellAtoms, tradeLimitMessage } from "@/lib/trade-ui";
+export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: MarketTicker; initialSide?: "buy" | "sell" }) {
   const session = useLiveMarket()!;
   const { preferences } = useInterfacePreferences();
-  const [side, setSide] = useState<"buy" | "sell">("buy"),
+  const heldCoins = session.data.snapshot.holdings.find(h => h.ticker_id === ticker.id)?.coins ?? "0";
+  const rawTicker = session.data.snapshot.tickers.find(t => t.id === ticker.id);
+  const [side, setSide] = useState<"buy" | "sell">(initialSide),
     [amounts, setAmounts] = useState(() => ({
       buy: preferences.defaultBuyAmount,
-      sell: "",
+      sell: initialSide === "sell" ? atomsToInput(heldCoins, 6) : "",
     })),
     [quote, setQuote] = useState<WireQuote | null>(null),
     [execution, setExecution] = useState<WireExecution | null>(null),
@@ -40,6 +43,7 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
     !data.snapshot.tickers.some((t) => t.id === ticker.id);
   const estimate=quote ?? (atoms ? localQuote(data.snapshot,{tickerId:ticker.id,side,amount:atoms}) : null);
   const displayQuote=estimate?.ok ? estimate : null;
+  const limitIssue = tradeLimitMessage(estimate, side);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -67,6 +71,8 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (locked.current || unavailable || session.uncertain) return;
+    // A prior receipt belongs to an earlier attempt, not this one.
+    setExecution(null);
     if (!atoms) {
       setError(
         `Enter a positive amount with up to ${side === "buy" ? 2 : 6} decimal places.`,
@@ -83,7 +89,7 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
         const result = localQuote(data.snapshot,intent);
         if (!mounted.current || token !== generation.current) return;
         if (!result.ok) {
-          setError(messages[result.code] || "This amount cannot be traded.");
+          setError(tradeLimitMessage(result, side) || messages[result.code] || "This amount cannot be traded.");
           if (["TICKER_UNAVAILABLE", "SEASON_CLOSED"].includes(result.code))
             void session.refresh().catch(() => {});
           return;
@@ -150,7 +156,7 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
       );
       setReconciliation(
         newer.length
-          ? `New receipts found: ${newer.map((t) => "#" + t.receipt_id).join(", ")}. Review Trades before another order.`
+          ? `New receipts found: ${newer.map((t) => "#" + t.receipt_id).join(", ")}. Review Your trades in Portfolio before another order.`
           : "No newer receipts are visible yet. This does not prove the order failed. Wait and check again.",
       );
       await session.refresh().catch(() => {});
@@ -207,8 +213,15 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
             ? `Available cash: ${data.snapshot.player.cash === null ? "unavailable" : formatAmount(cash(data.snapshot.player.cash)) + " XT"}`
             : `Coins held: ${formatAmount(coins(data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)?.coins || "0", ticker.symbol))}`}
         </p>
+        <div className="trade-amount-tools">
+          {side === "sell" ? <>
+            <button type="button" className="text-button" disabled={pending || session.busy || BigInt(heldCoins) === 0n} onClick={() => edit("sell", atomsToInput(heldCoins, 6))}>Use all {ticker.symbol}</button>
+            <button type="button" className="text-button" disabled={pending || session.busy || BigInt(heldCoins) === 0n} onClick={() => edit("sell", atomsToInput(maxSellAtoms(data.snapshot,ticker.id), 6))}>Use trade limit</button>
+          </>
+          : rawTicker && <span>Maximum per trade: {formatAmount(cash(rawTicker.max_trade_cash))} XT</span>}
+        </div>
         <p className="field-error" id="live-trade-error" role="alert">
-          {error}
+          {error || limitIssue}
         </p>
         <dl className="quote">
           <div>
@@ -249,6 +262,7 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
                 : "Sell"}
         </button>
         <p className="disclosure">
+          Estimates include fees and price impact. {" "}
           Buy or Sell previews this order on your device. Confirming allows up to
           2% price movement. The server calculates the final result. No real money.
         </p>
@@ -274,7 +288,7 @@ export function LiveTradeTicket({ ticker }: { ticker: MarketTicker }) {
                 setReconciliation("");
               }}
             >
-              I reviewed Trades; enable new orders
+              I reviewed my trades; enable new orders
             </button>
           )}
         </section>

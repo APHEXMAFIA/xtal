@@ -49,8 +49,9 @@ export function PortfolioChart() {
       )}
       <div className="portfolio-history-note">
         <p className="context-note">
-          Recorded on this device from your observed balances. Earlier history
-          and other devices are not included.
+          Recorded on this device from your observed balances. This history can remain
+          after sign-out. Clearing removes saved history; new observations may be
+          recorded while you are signed in. Earlier history and other devices are not included.
           {session.valuationEstimated ? " Values between snapshots include on-device estimates from the latest pools." : ""}
         </p>
         {session.clearPortfolioHistory && (

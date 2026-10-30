@@ -25,6 +25,7 @@ export default async function InspectPage({
     const { MarketReview } = await import("@/components/market-review");
     return (
       <MarketReview
+        startAt={Date.now()}
         inspectId={path.ticker}
         range={parseChartRange(query.range)}
       />

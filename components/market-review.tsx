@@ -1,5 +1,6 @@
 "use client";
 // Development-only, explicitly requested through ?preview=1&review=1. Never authenticates or submits orders.
+import type { Page } from "@/lib/navigation";
 import { useState } from "react";
 import { Live } from "./live-session";
 import { InspectTicker } from "./inspect-ticker";
@@ -10,15 +11,20 @@ import { usePortfolioHistory } from "./use-portfolio-history";
 import { liveTicker } from "@/lib/live-display";
 import type { SnapshotResponse, WireTick } from "@/lib/wire";
 import type { WireChartPoint } from "@/lib/wire";
+import { liquidationValue } from "@/lib/economy";
 const watchSample=()=>()=>{};
 export function MarketReview({
   inspectId,
+  startAt,
+  initialPage,
   range = 60,
 }: {
   inspectId?: string;
+  startAt: number;
+  initialPage?: Page;
   range?: ChartRange;
 }) {
-  const [start] = useState(() => Date.now()),
+  const [start] = useState(startAt),
     [step, setStep] = useState(0),
     [busy, setBusy] = useState(false);
   const [sampleCatchup,setSampleCatchup]=useState(false);
@@ -42,11 +48,11 @@ export function MarketReview({
         username: "sample_player",
         display_name: "",
         in_season: true,
-        cash: "3250",
+        cash: ["3250", "3282", "3222"][step % 3],
         start_cash: "5000",
         net_worth: ["5148", "5180", "5120"][step % 3],
-        pct_return_bps: "296",
-        rank: "2",
+        pct_return_bps: ["20", "84", "-36"][step % 3],
+        rank: "1",
         last_receipt_id: null,
       },
       tickers: [
@@ -55,7 +61,7 @@ export function MarketReview({
           symbol: "MOON",
           name: "Sample Moon",
           pool_cash: "27500",
-          pool_coins: "100000000",
+          pool_coins: "11282051",
           seed_cash: "27500",
           seed_coins: "100000000",
           price_e8: "243750",
@@ -67,7 +73,7 @@ export function MarketReview({
           symbol: "GOOB",
           name: "Sample Goob",
           pool_cash: "27500",
-          pool_coins: "100000000",
+          pool_coins: "221167765",
           seed_cash: "27500",
           seed_coins: "100000000",
           price_e8: "12434",
@@ -80,8 +86,14 @@ export function MarketReview({
       ],
     },
     leaderboard: [],
-    seasons: [],
+    seasons: [{id:"1",starts_at:new Date(start-3600000).toISOString(),ends_at:new Date(start+86400000).toISOString(),status:"open"}],
   };
+  // Keep the development portfolio and trade preview on the same pool units.
+  for (const h of snapshot.snapshot.holdings) {
+    const t = snapshot.snapshot.tickers.find(t => t.id === h.ticker_id)!;
+    h.liquidation_value = liquidationValue(BigInt(t.pool_cash), BigInt(t.pool_coins), BigInt(h.coins), 100n).toString();
+  }
+  snapshot.snapshot.player.net_worth = (BigInt(snapshot.snapshot.player.cash!) + snapshot.snapshot.holdings.reduce((sum,h)=>sum+BigInt(h.liquidation_value),0n)).toString();
   const histories: Record<string, WireTick[]> = {};
   for (const id of ["1", "2"])
     histories[id] = Array.from({ length: 61 }, (_, i) => ({
@@ -144,6 +156,7 @@ export function MarketReview({
           />
         ) : (
           <TradingApp
+            initialPage={initialPage}
             tickers={snapshot.snapshot.tickers.map((t) =>
               liveTicker(t, "open"),
             )}

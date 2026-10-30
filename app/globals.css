@@ -309,11 +309,12 @@ button {
   display: block;
   width: 100%;
   min-width: 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--strong-line);
   border-radius: var(--radius-card);
   padding: 18px 22px 12px;
   text-align: left;
   background: var(--surface);
+  box-shadow:0 2px 7px #00000009;
 }
 .ticker-card:hover {
   border-color: var(--strong-line);
@@ -1945,6 +1946,23 @@ html[data-motion="reduce"] *::after {
 .chart-explorer { cursor:crosshair; border-radius:8px; touch-action:pan-y; }
 .chart-explorer:focus-visible { outline:2px solid var(--ink); outline-offset:5px; }
 .chart-explorer .trend.large { display:block; margin-top:8px; }
+.chart-plot { position:relative; margin-top:8px; }
+.chart-plot .trend.large { margin-top:0; }
+.chart-selected-dot { position:absolute; width:7px; height:7px; border-radius:50%; background:currentColor; transform:translate(-50%,-50%); pointer-events:none; }
+.chart-readout time { font-variant-numeric:tabular-nums; }
+.trade-amount-tools { min-height:24px; margin-top:7px; font-size:11px; color:var(--muted); display:flex; flex-wrap:wrap; gap:4px 14px; }
+.trade-amount-tools .text-button { font-size:12px; padding:5px 0; }
+.holding-actions { display:flex; gap:8px; justify-content:flex-end; }
+.holding-actions button { min-height:36px; padding:7px 13px; border:1px solid var(--line); border-radius:9px; background:var(--surface); font-weight:800; }
+.holding-buy { color:var(--green); }
+.holding-sell { color:var(--red); }
+.holding-actions button:disabled { opacity:.45; cursor:not-allowed; }
+.rankings-table { max-width:760px; border-collapse:separate; border-spacing:0 7px; }
+.rankings-table th,.rankings-table td { padding:12px 16px; }
+.rankings-table tbody tr { background:var(--surface); }
+.rankings-table tbody td,.rankings-table tbody th { border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+.rankings-table tbody tr > :first-child { border-left:1px solid var(--line); border-radius:12px 0 0 12px; width:76px; }
+.rankings-table tbody tr > :last-child { border-right:1px solid var(--line); border-radius:0 12px 12px 0; }
 @media(max-width:700px) {
  .mobile-open .sidebar-footer .account-name { display:inline; }
  .mobile-open .sidebar-footer .sidebar-balance { display:grid; }
@@ -2046,3 +2064,8 @@ html[data-after-hours] .nav-button:hover, html[data-after-hours] .ticker-card:ac
 /* The logo artwork is dark on white: invert it, and let screen blending drop the (now black) background. */
 html[data-after-hours] .brand-mark, html[data-after-hours] .brand-label { filter:invert(1) hue-rotate(180deg); mix-blend-mode:screen; }
 @media (prefers-reduced-motion: no-preference) { html, body { transition:background-color .4s ease, color .4s ease; } }
+
+/* Comfortable targets without adding motion or changing trade semantics. */
+.holding-actions button, .trade-amount-tools .text-button { min-height:44px; }
+.review-profiler { position:fixed; bottom:76px; right:16px; z-index:5; background:white; border:1px solid #ccc; padding:6px; font-size:11px; max-width:360px; }
+.review-profiler output { display:block; overflow-wrap:anywhere; }

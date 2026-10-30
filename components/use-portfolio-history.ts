@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { WireSnapshot } from "@/lib/wire";
 import {
   observePortfolio,
+  clearStoredPortfolioHistory,
+  visiblePortfolioSeries,
   portfolioHistoryKey,
   readPortfolioSeries,
   type PortfolioSeries,
@@ -48,14 +50,12 @@ export function usePortfolioHistory(
   }, [snapshot, namespace]);
   const clear = useCallback(() => {
     if (!snapshot) return;
-    const next = observePortfolio({ scope: "", points: [] }, snapshot);
+    const scope = JSON.stringify([snapshot.player.username, snapshot.season?.id ?? null]);
+    const next: PortfolioSeries = { scope, points: [] };
     current.current = next;
     setSeries(next);
     try {
-      localStorage.setItem(
-        portfolioHistoryKey(next.scope, namespace),
-        JSON.stringify({ v: 1, ...next }),
-      );
+      clearStoredPortfolioHistory(localStorage, scope, namespace);
       setWarning("");
     } catch {
       setWarning(
@@ -63,5 +63,5 @@ export function usePortfolioHistory(
       );
     }
   }, [snapshot, namespace]);
-  return { series, warning, clear };
+  return { series: visiblePortfolioSeries(series, snapshot), warning, clear };
 }

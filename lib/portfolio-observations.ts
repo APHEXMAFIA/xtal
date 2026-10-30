@@ -73,3 +73,18 @@ export function readPortfolioSeries(
     return empty;
   }
 }
+
+/** Remove only this account/season history, leaving other players' data untouched. */
+export function clearStoredPortfolioHistory(
+  storage: Pick<Storage, "removeItem">,
+  scope: string,
+  namespace: "account" | "review" = "account",
+) {
+  storage.removeItem(portfolioHistoryKey(scope, namespace));
+}
+
+/** Never expose the last rendered account's chart during a scope transition. */
+export function visiblePortfolioSeries(series: PortfolioSeries, snapshot: WireSnapshot | null): PortfolioSeries {
+  const scope = snapshot ? JSON.stringify([snapshot.player.username, snapshot.season?.id ?? null]) : "";
+  return snapshot && series.scope === scope ? series : { scope, points: [] };
+}

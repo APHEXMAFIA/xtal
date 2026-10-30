@@ -9,7 +9,7 @@ import { cash, coins } from "@/lib/live-display";
 import { formatAmount } from "@/lib/format";
 import { formatReturn, formatRank } from "@/lib/profile";
 import type { WireStanding, WireTrade } from "@/lib/wire";
-export function LivePortfolio() {
+export function LivePortfolio({ onTrade }: { onTrade?: (tickerId: string, side: "buy" | "sell", trigger: HTMLButtonElement) => void } = {}) {
   const { data,valuationEstimated } = useLiveMarket()!;
   const { player, holdings, tickers } = data.snapshot;
   return (
@@ -54,6 +54,7 @@ export function LivePortfolio() {
                 <th>Ticker</th>
                 <th>Coins</th>
                 <th>{valuationEstimated ? "Estimated sell value after fees" : "Sell value after fees"}</th>
+                {onTrade && <th><span className="sr-only">Trade</span></th>}
               </tr>
             </thead>
             <tbody>
@@ -66,6 +67,10 @@ export function LivePortfolio() {
                     <th scope="row">{symbol}</th>
                     <td>{formatAmount(coins(h.coins, symbol))}</td>
                     <td>{formatAmount(cash(h.liquidation_value))} XT</td>
+                    {onTrade && <td><div className="holding-actions">
+                      <button type="button" className="holding-buy" aria-label={`Buy ${symbol}`} onClick={e => onTrade(h.ticker_id, "buy", e.currentTarget)}>Buy</button>
+                      <button type="button" className="holding-sell" aria-label={`Sell ${symbol}`} disabled={BigInt(h.coins) === 0n} onClick={e => onTrade(h.ticker_id, "sell", e.currentTarget)}>Sell</button>
+                    </div></td>}
                   </tr>
                 );
               })}
@@ -122,7 +127,11 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
   const rows = result?.key === requestKey ? result.rows : null;
   useEffect(() => {
     if (reviewOnly) {
-      setResult({key: requestKey, rows: []});
+      setResult({key: requestKey, rows: kind === "leaderboard" ? [
+        {rank:"1",username:"sample_player",pct_return_bps:data.snapshot.player.pct_return_bps ?? "0",trades:"4",is_you:true},
+        {rank:"2",username:"orbit_player",pct_return_bps:"-50",trades:"3",is_you:false},
+        {rank:"3",username:"pixel_player",pct_return_bps:"-100",trades:"2",is_you:false},
+      ] : []});
       setError("");
       return;
     }
@@ -189,7 +198,7 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
         </section>
       ) : (
         <div className="table-scroll">
-          <table className="live-table">
+          <table className={`live-table ${kind === "leaderboard" ? "rankings-table" : ""}`}>
             <caption>
               {kind === "trades"
                 ? "Your trades, newest first"
