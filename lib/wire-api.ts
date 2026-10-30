@@ -107,6 +107,7 @@ export function validateSnapshot(v: unknown): SnapshotResponse {
       check(p[key] !== null);
   for (const key of ["fee_bps", "min_trade_cash", "max_trade_pct_bps"])
     check(integer(rules[key]));
+  if (rules.max_trade_floor_cash !== undefined) check(integer(rules.max_trade_floor_cash));
   if (s.season !== null) season(s.season);
   check(
     Array.isArray(s.tickers) &&

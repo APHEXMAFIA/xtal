@@ -65,7 +65,8 @@ test('sell after buy matches spec; fees are burned; invariant holds', async () =
 });
 
 test('limits: MIN_TRADE and 5% cap on the provisional pre-fee cash basis', async () => {
-  // buy basis = gross spend; cap = floor(100000 * 500 / 10000) = 5000
+  // buy basis = gross spend; cap = max(floor(100000 * 500 / 10000), START_BALANCE) = 5000 with a small floor
+  await c.query(`update public.config set value = 3000 where key = 'START_BALANCE'`);
   assert.equal(await tradeError(c, alice, tickers[0], 'buy', '99'), 'BELOW_MINIMUM');
   assert.equal(await tradeError(c, alice, tickers[0], 'buy', '5001'), 'ABOVE_MAXIMUM');
   await trade(c, alice, tickers[0], 'buy', '100');
@@ -79,6 +80,17 @@ test('limits: MIN_TRADE and 5% cap on the provisional pre-fee cash basis', async
   while (ref.sell(BigInt(pool.pool_cash!), BigInt(pool.pool_coins!), lo).gross > 99n) lo -= 1n;
   assert.equal(await tradeError(c, alice, tickers[1], 'sell', String(lo)), 'BELOW_MINIMUM');
   assert.equal(await tradeError(c, alice, tickers[1], 'sell', String(BigInt(held) + 1n)), 'INSUFFICIENT_HOLDINGS');
+});
+
+test('cap never stops a trade up to the starting balance, even in a small pool', async () => {
+  // START_BALANCE 10000 (test config) exceeds 5% of the 100000 pool, so the floor sets the cap.
+  assert.equal(await tradeError(c, alice, tickers[0], 'buy', '10001'), 'ABOVE_MAXIMUM');
+  const r = await trade(c, alice, tickers[0], 'buy', '10000');
+  assert.equal(r.wallet_cash, '0');
+  // the same floor applies to selling everything back
+  const sold = await trade(c, alice, tickers[0], 'sell', r.holding_coins);
+  assert.equal(sold.holding_coins, '0');
+  assert.deepEqual(await invariants(c), []);
 });
 
 test('rejects malformed, unsupported and unauthorized input with no partial change', async () => {

@@ -54,7 +54,7 @@ test('evaluate_trade codes and amounts match SQL on 10,000 random trades', async
            with ordinality t(sd, x, a, b, w, h, n)
      cross join lateral xtal_private.evaluate_trade(sd, x, a, b, w, h) e
      order by n`, [side, s(amt), s(cash), s(coins), s(wallet), s(held)]);
-  const rules = { feeBps: 100n, minTrade: 100n, maxTradePctBps: 500n }; // test config (helpers.wipe)
+  const rules = { feeBps: 100n, minTrade: 100n, maxTradePctBps: 500n, maxTradeFloor: 10000n }; // test config (helpers.wipe)
   const codes = new Set<string>();
   for (let i = 0; i < N; i++) {
     const e = evaluateTrade(side[i], amt[i], cash[i], coins[i], wallet[i], held[i], rules);

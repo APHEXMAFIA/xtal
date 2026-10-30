@@ -11,6 +11,8 @@ export type Rules = {
   feeBps: bigint;
   minTrade: bigint;
   maxTradePctBps: bigint;
+  /** Cash any player may always trade at once (the starting balance); 0 when unknown. */
+  maxTradeFloor?: bigint;
 };
 export type Evaluation = {
   code: string;
@@ -50,8 +52,10 @@ export function calcSell(
   return { gross, fee, cashOut: gross - fee };
 }
 
-export const maxTradeCash = (poolCash: bigint, maxTradePctBps: bigint) =>
-  (poolCash * maxTradePctBps) / 10000n;
+export const maxTradeCash = (poolCash: bigint, maxTradePctBps: bigint, floor = 0n) => {
+  const share = (poolCash * maxTradePctBps) / 10000n;
+  return share > floor ? share : floor;
+};
 
 // Same checks, same order, same codes as xtal_private.evaluate_trade.
 export function evaluateTrade(
@@ -63,7 +67,7 @@ export function evaluateTrade(
   heldCoins: bigint | null,
   rules: Rules,
 ): Evaluation {
-  const maxCash = maxTradeCash(poolCash, rules.maxTradePctBps);
+  const maxCash = maxTradeCash(poolCash, rules.maxTradePctBps, rules.maxTradeFloor);
   const empty = { gross: 0n, fee: 0n, net: 0n, coins: 0n, maxCash };
   if (amount <= 0n) return { ...empty, code: "INVALID_AMOUNT" };
   if (side === "buy") {

@@ -53,7 +53,7 @@ export type WireSnapshot = {
   server_time: string;
   version: string;
   season: WireSeason | null;
-  rules: { fee_bps: string; min_trade_cash: string; max_trade_pct_bps: string };
+  rules: { fee_bps: string; min_trade_cash: string; max_trade_pct_bps: string; max_trade_floor_cash?: string };
   player: WirePlayer;
   tickers: WireTicker[];
   holdings: WireHolding[];
