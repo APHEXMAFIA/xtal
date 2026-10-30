@@ -191,6 +191,12 @@ const commands: Record<string, () => Promise<void>> = {
         console.log(sub === 'suspend'
           ? `Suspended ${name}: can sign in and look, can't trade, not ranked, no cash in later seasons.`
           : `Unsuspended ${name}. They get cash again from the next season (or ask before granting mid-season).`);
+      } else if (sub === 'erase') {
+        // Removes the person's identity but keeps the fake-money records (see 20261030000000_player_erasure.sql).
+        if (!name || !/^[a-z0-9_]{3,20}$/.test(name)) throw new Error('usage: players erase USERNAME --yes');
+        if (!args.includes('--yes')) throw new Error(`players erase ${name} is permanent (the name, sign-in and sessions cannot be restored); re-run with --yes`);
+        const r = await c.query('select xtal_private.admin_erase_player($1) as r', [name]);
+        console.log('Erased:', JSON.stringify(r.rows[0].r));
       } else if (sub === 'shared-browsers') {
         const days = Number(flag('days') ?? 7);
         const r = await c.query('select * from xtal_private.admin_shared_browsers($1)', [days]);
