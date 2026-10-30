@@ -8,3 +8,7 @@ playwright-report/
 backend/admin-output/
 supabase/.temp/
 supabase/.branches/
+
+# end-to-end test output (docs/QA_E2E.md)
+backend/e2e/.results/
+backend/e2e/shots/
