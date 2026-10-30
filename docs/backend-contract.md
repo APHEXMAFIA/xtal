@@ -219,3 +219,9 @@ Reconcile: before submitting, remember `player.last_receipt_id`; after an unknow
 - `SEASON_CHANGED` is not emitted. Ticker ids belong to one season, so after a rollover a stale
   ticker id is refused with `TICKER_UNAVAILABLE` (or `SEASON_CLOSED` before the rollover runs);
   the UI should refetch `/snapshot` on either. A trade can never land in an unintended season.
+
+## Launch queue
+
+`POST /api/xtal/queue` is same-origin and requires a current signed-in session. It enrolls an existing player exactly once and returns `{ v: 1, queue: { position, ahead, admitted, server_time, launch_at } }`. Position is the player's persistent one-based enrollment order; ahead counts earlier players still awaiting admission. Times are ISO timestamps from the database. A new successful signup is enrolled transactionally by the profile trigger. Failed signups create no queue entry.
+
+Before November 2, 2026, 15:00 UTC, authenticated market RPCs reject with the existing `SEASON_CLOSED` code and direct authenticated game-table reads return no rows. After that instant, those surfaces require persistent admission and a live Auth session; existing season and halt checks still apply. A database cron job admits up to 100 waiting accounts per minute in queue order, whether online or offline. Poll at most every 15 seconds while visible, stop while hidden, retry with backoff, and recheck when the page becomes visible or the connection returns. A missing or failed status is not admission.

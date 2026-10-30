@@ -1,5 +1,6 @@
 import { PrelaunchPreview } from "@/components/prelaunch-preview";
 import { LAUNCH_INSTANT } from "@/lib/prelaunch";
+import { hasSession, userClient } from "@/lib/server/supabase";
 import { pageFromView } from "@/lib/navigation";
 import { LiveMarket } from "@/components/live-session";
 import { PreferencesProvider } from "@/components/preferences-provider";
@@ -15,8 +16,20 @@ export default async function Page({
   const preview =
     process.env.NODE_ENV === "development" && query.preview === "1";
   const initialPage = pageFromView(query.view);
-  if (!preview && Date.now() < Date.parse(LAUNCH_INSTANT)) return <PrelaunchPreview serverTime={Date.now()} />;
-  if (!preview) return <LiveMarket initialPage={initialPage} />;
+  if (!preview) {
+    let serverTime = Date.now();
+    try {
+      const client = await userClient();
+      if (await hasSession(client)) {
+        const { data, error } = await client.rpc("launch_queue_status");
+        if (!error && typeof data?.server_time === "string" && Number.isFinite(Date.parse(data.server_time))) serverTime = Date.parse(data.server_time);
+        if (!error && data?.admitted === true) return <LiveMarket initialPage={initialPage} />;
+        return <PrelaunchPreview serverTime={serverTime} />;
+      }
+      if (serverTime >= Date.parse(LAUNCH_INSTANT)) return <LiveMarket initialPage={initialPage} />;
+    } catch { /* Fail closed while admission cannot be verified. */ }
+    return <PrelaunchPreview serverTime={serverTime} />;
+  }
   if (query.review === "1") {
     const { MarketReview } = await import("@/components/market-review");
     if (query.perf === "1") {
