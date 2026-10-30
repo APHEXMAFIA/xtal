@@ -15,11 +15,15 @@ export function AuthForm({
   next,
   embedded = false,
   onSwitch,
+  beta = false,
+  onBeta,
 }: {
   join?: boolean;
   next?: string;
   embedded?: boolean;
   onSwitch?: () => void;
+  beta?: boolean;
+  onBeta?: () => void;
 }) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -81,7 +85,7 @@ export function AuthForm({
   }
   const card = (
         <section className="auth-card">
-          <h1>{join ? "Join XTAL" : "Sign in"}</h1>
+          <h1>{join ? "Join XTAL" : beta ? "Beta log in" : "Sign in"}</h1>
           <p>
             {join
               ? "Use your invite code. Your username is your public identity. You must be at least 13 to use XTAL."
@@ -144,13 +148,14 @@ export function AuthForm({
             </button>
           </form>
           <p className="auth-switch">
-            {join ? "Already a player?" : "Have an invite?"}{" "}
+            {join ? "Already a player?" : beta ? "Return to" : "Have an invite?"}{" "}
             {onSwitch ? <button type="button" className="prelaunch-link" onClick={onSwitch}>
-              {join ? "Sign in" : "Join XTAL"}
+              {join || beta ? "Sign in" : "Join XTAL"}
             </button> : <Link href={join ? "/sign-in" : "/join"}>
               {join ? "Sign in" : "Join XTAL"}
             </Link>}
           </p>
+          {onBeta && !join && !beta && <button type="button" className="beta-login-button" onClick={onBeta}>Beta log in</button>}
           <div className="auth-note">
             For password resets, ask the season admin. There is no self-service
             reset. No real money.

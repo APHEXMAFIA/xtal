@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
-    { "path": "/api/cron/invariant-check", "schedule": "0 10 * * *" }
+    { "path": "/api/cron/invariant-check", "schedule": "0 10 * * *" },
+    { "path": "/api/cron/beta-cleanup", "schedule": "1 2 * * *" }
   ]
 }

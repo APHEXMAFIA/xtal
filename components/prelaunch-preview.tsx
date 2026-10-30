@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { AuthForm } from "./auth-form";
 import { Brand } from "./brand";
 import { SignInVideo } from "./sign-in-video";
-import { countdownParts, LAUNCH_INSTANT } from "@/lib/prelaunch";
+import { BETA_END_INSTANT, countdownParts, LAUNCH_INSTANT } from "@/lib/prelaunch";
 
 type QueueStatus = { position: number; ahead: number; admitted: boolean; server_time: string; launch_at: string };
+type BetaStatus = { beta: true; admitted: boolean; server_time: string; launch_at: string };
 function validQueue(value: unknown): value is QueueStatus {
   if (!value || typeof value !== "object") return false;
   const q = value as Record<string, unknown>;
@@ -16,14 +17,21 @@ function validQueue(value: unknown): value is QueueStatus {
     typeof q.admitted === "boolean" && typeof q.server_time === "string" && Number.isFinite(Date.parse(q.server_time)) &&
     typeof q.launch_at === "string" && Number.isFinite(Date.parse(q.launch_at));
 }
+function validBeta(value: unknown): value is BetaStatus {
+  if (!value || typeof value !== "object") return false;
+  const q = value as Record<string, unknown>;
+  return q.beta === true && typeof q.admitted === "boolean" &&
+    typeof q.server_time === "string" && Number.isFinite(Date.parse(q.server_time)) &&
+    typeof q.launch_at === "string" && Number.isFinite(Date.parse(q.launch_at));
+}
 export function PrelaunchPreview({ serverTime }: { serverTime: number }) {
   const [now, setNow] = useState(serverTime);
   const [clockBase, setClockBase] = useState(serverTime);
   const [launchTime, setLaunchTime] = useState(Date.parse(LAUNCH_INSTANT));
-  const [queue, setQueue] = useState<QueueStatus | "loading" | "guest" | "error">("loading");
+  const [queue, setQueue] = useState<QueueStatus | "beta-ended" | "loading" | "guest" | "error">("loading");
   const [retry, setRetry] = useState(0);
   const router = useRouter();
-  const [screen, setScreen] = useState<"join" | "sign-in">("join");
+  const [screen, setScreen] = useState<"join" | "sign-in" | "beta">("join");
   useEffect(() => {
     const anchor = performance.now();
     let lastRefresh = 0;
@@ -62,6 +70,11 @@ export function PrelaunchPreview({ serverTime }: { serverTime: number }) {
         if (!response.ok) throw new Error("Queue unavailable");
         const body: unknown = await response.json();
         const data = body && typeof body === "object" ? (body as { queue?: unknown }).queue : null;
+        if (validBeta(data)) {
+          if (data.admitted) { router.refresh(); return; }
+          setQueue("beta-ended");
+          return;
+        }
         if (!validQueue(data)) throw new Error("Invalid queue response");
         failures = 0;
         setQueue(data);
@@ -86,7 +99,7 @@ export function PrelaunchPreview({ serverTime }: { serverTime: number }) {
   return (
     <main className="prelaunch">
       <div className="prelaunch-top"><Brand /></div>
-      {screen === "join" || typeof queue === "object" || queue === "loading" || queue === "error" ? <div className="prelaunch-layout">
+      {screen === "join" || typeof queue === "object" || queue === "loading" || queue === "error" || queue === "beta-ended" ? <div className="prelaunch-layout">
         <section className="prelaunch-clock" aria-label="Launch countdown">
           <svg className="prelaunch-wordmark" viewBox="200 928 855 184" role="img" aria-label="XTAL">
             <image href="/brand/xtal-logo-source.png" width="1254" height="1254" />
@@ -101,12 +114,13 @@ export function PrelaunchPreview({ serverTime }: { serverTime: number }) {
           {queue === "guest" ? <AuthForm join embedded onSwitch={() => setScreen("sign-in")} /> :
            queue === "loading" ? <section className="auth-card" role="status">Checking your place…</section> :
            queue === "error" ? <section className="auth-card" role="alert"><h2>Unable to check your place</h2><p>Please try again.</p><button className="button" type="button" onClick={() => setRetry((value) => value + 1)}>Retry</button></section> :
+           queue === "beta-ended" ? <section className="auth-card" role="status"><h2>Beta has ended</h2><p>Thanks for testing XTAL.</p></section> :
            <section className="auth-card" aria-live="polite"><h2>You’re in the queue.</h2><p>Queue position: {queue.position}</p><p>{queue.ahead === 0 ? "No one is ahead of you." : queue.ahead === 1 ? "1 person ahead of you." : `${queue.ahead} people ahead of you.`}</p>{now >= launchTime && <p>Waiting for admission…</p>}</section>}
         </div>
       </div> : <div className="prelaunch-layout prelaunch-sign-in-layout">
         <SignInVideo />
         <div>
-          <AuthForm embedded onSwitch={() => setScreen("join")} />
+          <AuthForm embedded beta={screen === "beta" && now < Date.parse(BETA_END_INSTANT)} onSwitch={() => setScreen(screen === "beta" && now < Date.parse(BETA_END_INSTANT) ? "sign-in" : "join")} onBeta={now < Date.parse(BETA_END_INSTANT) ? () => setScreen("beta") : undefined} />
         </div>
       </div>}
     </main>
