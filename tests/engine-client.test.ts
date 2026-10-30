@@ -255,6 +255,11 @@ test("local trade previews use exact BigInt minOut and SLIPPAGE re-quotes once w
 test("engine/chart transport validation rejects malformed cadence, pools and ordering", () => {
     assert.equal(validateMarket(market()).poll_ms, 15000);
     assert.throws(() => validateMarket({ ...market(), poll_ms: 1 }));
+    assert.equal(validateMarket({ ...market(), poll_ms: 20000 }).poll_ms, 20000);
+    assert.throws(() => validateMarket({ ...market(), poll_ms: 120001 }));
+    const catchup = (bps: number) => ({ ...market(), catchup: { step_no: "1", moves: [{ ticker_id: "1", bps }] } });
+    for (const bps of [450, -3000, 6500, 25000]) assert.doesNotThrow(() => validateMarket(catchup(bps)));
+    for (const bps of [-10000, 1.5]) assert.throws(() => validateMarket(catchup(bps)));
     assert.throws(() => validateMarket({ ...market(), pools: [{ ticker_id: "1", cash: "1", coins: "0" }] }));
     assert.equal(validateChart(chart()).points.length, 1);
     assert.throws(() => validateChart({ ...chart(), points: [...chart().points, ...chart().points] }));

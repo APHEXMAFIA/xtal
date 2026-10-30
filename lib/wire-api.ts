@@ -155,7 +155,8 @@ export function validateMarket(v: unknown): WireMarket {
     );
   }
   if (r.server_time !== undefined) check(time(r.server_time));
-  if (r.poll_ms !== undefined) check([5000, 15000, 45000, 60000].includes(r.poll_ms));
+  // The server tunes these in its config; accept its whole allowed range rather than a fixed list.
+  if (r.poll_ms !== undefined) check(Number.isInteger(r.poll_ms) && r.poll_ms >= 3000 && r.poll_ms <= 120000);
   if (r.regime !== undefined) check(["active", "after_hours", "quiet"].includes(r.regime));
   if (r.changed) {
     check(Array.isArray(r.pools) && Array.isArray(r.ticks) && typeof r.ticks_truncated === "boolean");
@@ -170,7 +171,7 @@ export function validateMarket(v: unknown): WireMarket {
   if (r.catchup !== undefined && r.catchup !== null) {
     const c = record(r.catchup);
     check(integer(c.step_no) && Array.isArray(c.moves));
-    c.moves.forEach((m: any) => check(integer(m.ticker_id) && Number.isInteger(m.bps) && Math.abs(m.bps) <= 300));
+    c.moves.forEach((m: any) => check(integer(m.ticker_id) && Number.isInteger(m.bps) && m.bps > -10000 && m.bps <= 1000000));
   }
   return r as WireMarket;
 }
