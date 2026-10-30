@@ -2069,3 +2069,36 @@ html[data-after-hours] .brand-mark, html[data-after-hours] .brand-label { filter
 .holding-actions button, .trade-amount-tools .text-button { min-height:44px; }
 .review-profiler { position:fixed; bottom:76px; right:16px; z-index:5; background:white; border:1px solid #ccc; padding:6px; font-size:11px; max-width:360px; }
 .review-profiler output { display:block; overflow-wrap:anywhere; }
+
+/* Local prelaunch presentation preview. */
+.prelaunch { max-width: 1440px; margin: 0 auto; padding: 32px 5vw 64px; }
+.prelaunch-top { display: flex; align-items: center; justify-content: space-between; gap: 20px; color: #555; }
+.prelaunch-top > span { font-size: 12px; }
+.prelaunch-layout { min-height: calc(100vh - 140px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(310px, 430px); gap: clamp(40px, 9vw, 140px); align-items: center; }
+.prelaunch-clock { min-width: 0; }
+.prelaunch-wordmark { display: block; width: min(100%, 410px); height: auto; }
+.prelaunch-clock h1 { font-size: clamp(38px, 5.2vw, 72px); letter-spacing: .03em; line-height: 1.2; margin-top: 28px; }
+.prelaunch-time { color: #555; font-size: 18px; font-weight: 700; margin-top: 8px; }
+.prelaunch-countdown { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; max-width: 580px; margin-top: 50px; }
+.prelaunch-countdown div { display: flex; flex-direction: column; gap: 3px; }
+.prelaunch-countdown strong { font-size: clamp(32px, 4.6vw, 62px); font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.prelaunch-countdown span { color: #555; font-size: 13px; text-transform: capitalize; }
+.prelaunch-form { border: 1px solid #dedede; border-radius: 20px; padding: 32px; }
+.prelaunch-form h1, .prelaunch-form h2 { font-size: 28px; font-weight: 900; }
+.prelaunch-form p { color: #555; margin-top: 12px; line-height: 1.5; }
+.prelaunch-form form { display: grid; gap: 18px; margin-top: 28px; }
+.prelaunch-form label { display: grid; gap: 8px; font-weight: 700; }
+.prelaunch-form input { height: 48px; border: 1px solid #aaa; border-radius: 9px; padding: 0 12px; background: #f8f8f8; }
+.prelaunch-form button { height: 50px; border: 0; border-radius: 9px; background: #555; color: white; font-weight: 800; }
+.prelaunch-form .prelaunch-status { font-size: 13px; }
+.prelaunch-link { padding: 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 4px; }
+.prelaunch-sign-in-layout .sign-in-media { min-width: 0; }
+@media (max-width: 760px) {
+  .prelaunch { padding: 24px 24px 50px; }
+  .prelaunch-layout { display: block; min-height: 0; }
+  .prelaunch-clock { margin: 65px 0 42px; }
+  .prelaunch-wordmark { width: min(100%, 280px); }
+  .prelaunch-clock h1 { margin-top: 20px; }
+  .prelaunch-countdown { margin-top: 32px; }
+  .prelaunch-form { padding: 24px; }
+}
