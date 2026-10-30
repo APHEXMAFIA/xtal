@@ -111,7 +111,7 @@ export function PrelaunchPreview({ serverTime }: { serverTime: number }) {
           </div>
         </section>
         <div>
-          {queue === "guest" ? <AuthForm join embedded onSwitch={() => setScreen("sign-in")} /> :
+          {queue === "guest" ? <AuthForm join embedded onSwitch={() => setScreen("sign-in")} onBeta={now < Date.parse(BETA_END_INSTANT) ? () => setScreen("beta") : undefined} /> :
            queue === "loading" ? <section className="auth-card" role="status">Checking your place…</section> :
            queue === "error" ? <section className="auth-card" role="alert"><h2>Unable to check your place</h2><p>Please try again.</p><button className="button" type="button" onClick={() => setRetry((value) => value + 1)}>Retry</button></section> :
            queue === "beta-ended" ? <section className="auth-card" role="status"><h2>Beta has ended</h2><p>Thanks for testing XTAL.</p></section> :

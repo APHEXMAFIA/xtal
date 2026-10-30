@@ -155,7 +155,7 @@ export function AuthForm({
               {join ? "Sign in" : "Join XTAL"}
             </Link>}
           </p>
-          {onBeta && !join && !beta && <button type="button" className="beta-login-button" onClick={onBeta}>Beta log in</button>}
+          {onBeta && !beta && <button type="button" className="beta-login-button" onClick={onBeta}>Beta log in</button>}
           <div className="auth-note">
             For password resets, ask the season admin. There is no self-service
             reset. No real money.
