@@ -97,7 +97,7 @@ cd backend && XTAL_DATABASE_URL='postgresql://postgres:<password>@db.nabjcpynsvm
 
 Writes `~/XTAL-private/backups/xtal-<UTC time>.sql.gz` (mode 0600, refuses any other project). It contains password hashes:
 never commit it, copy it off this Mac. `backup.sh` itself has **not** been run (it needs the database password and
-`pg_dump`/Docker); its exact dump commands are the ones the rehearsal runs.
+`pg_dump`/Docker). The revised single-snapshot backup and restore rehearsal have not yet been exercised against a full isolated XTAL stack.
 
 **Restore (rehearsed locally on 2026-10-30, `npx tsx scripts/restore-rehearsal.ts`: PASSED):**
 1. New Supabase project in the XTAL organisation (or the same one after the damage is understood); apply all migrations in order.
@@ -106,7 +106,7 @@ never commit it, copy it off this Mac. `backup.sh` itself has **not** been run (
 4. Run `select xtal_private.check_invariants();` (must be `[]`), sign in as a restored player with the original password, make one trade.
 5. Re-enter the Auth settings and Vercel variables by hand; re-run `admin_schedule_jobs(true)`; point `NEXT_PUBLIC_SUPABASE_URL` and the keys at the new project if it is new.
 What the rehearsal proved: counts and a checksum of wallets, holdings, ledger, pools, profiles, invites, ticks and Auth users (including password hashes) match after a rebuild from an empty database; invariants clean; original password works; the next trade succeeds (sequences continue). What it did **not** prove: a restore into the hosted project, and the Supabase-managed pieces listed above.
-A first rehearsal attempt failed because `pg_dump -t` silently ignores `-n`, so the dump held only Auth tables; the script now makes two dumps.
+The earlier rehearsal used two independent dumps and did not test concurrent signup. The revised script uses one dump with explicit table patterns; a full restore rehearsal of the revised script remains required.
 
 ## 6. Data the privacy page can state (handoff)
 

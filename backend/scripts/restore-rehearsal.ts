@@ -13,9 +13,9 @@ import { addCode, closeAll, connect, freshSeason, local } from '../tests/helpers
 const root = new URL('../..', import.meta.url).pathname;
 const DB = 'supabase_db_xtal-local';
 const PW = 'rehearsal-pass-123';
-// pg_dump ignores -n when -t is present, so the Auth tables and the XTAL schemas are two dumps (same as scripts/backup.sh).
+// One dump provides a single snapshot for authentication and game data.
 const BASE = ['--data-only', '--no-owner', '--no-privileges'];
-const DUMPS = [['-t', 'auth.users', '-t', 'auth.identities'], ['-n', 'public', '-n', 'xtal_private']];
+const DUMPS = [['-t', 'auth.users', '-t', 'auth.identities', '-t', 'public.*', '-t', 'xtal_private.*']];
 
 const fingerprint = async (c: Awaited<ReturnType<typeof connect>>) => (await c.query(`
   select md5(string_agg(h, '|' order by t)) fp, string_agg(t || '=' || n, ', ' order by t) counts from (
