@@ -73,7 +73,9 @@ function render(child: React.ReactNode, changes = {}) {
 test("live portfolio renders authoritative exact values and private holdings only in Portfolio", () => {
   const html = render(React.createElement(LivePortfolio));
   assert.ok(html.includes("90,071,992,547,409.93 XT"));
-  assert.ok(html.includes("1.000001"));
+  // coins show two decimals; the exact 1.000001 stays in the data (tests/coin-display.test.ts)
+  assert.ok(html.includes("1.00"));
+  assert.ok(!html.includes("1.000001"));
   assert.ok(html.includes("23.45"));
   assert.ok(html.includes("+1.23%"));
   assert.ok(!html.includes("unused"));

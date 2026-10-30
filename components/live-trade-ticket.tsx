@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLiveMarket } from "./live-session";
 import { useInterfacePreferences } from "./preferences-provider";
 import { cash, coins, toAtoms } from "@/lib/live-display";
-import { formatAmount } from "@/lib/format";
+import { formatAmount, formatRoundedAmount } from "@/lib/format";
 import { liveApi, WireError, handleSession, messages } from "@/lib/wire-api";
 import type { MarketTicker } from "@/lib/market";
 import type { WireQuote, WireExecution } from "@/lib/wire";
@@ -211,7 +211,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
         <p className="field-help" id="live-amount-help">
           {side === "buy"
             ? `Available cash: ${data.snapshot.player.cash === null ? "unavailable" : formatAmount(cash(data.snapshot.player.cash)) + " XT"}`
-            : `Coins held: ${formatAmount(coins(data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)?.coins || "0", ticker.symbol))}`}
+            : `Coins held: ${formatRoundedAmount(coins(data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)?.coins || "0", ticker.symbol))}`}
         </p>
         <div className="trade-amount-tools">
           {side === "sell" ? <>
@@ -235,7 +235,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
             <dd>
               {displayQuote
                 ? side === "buy"
-                  ? formatAmount(coins(displayQuote.coins!, ticker.symbol))
+                  ? formatRoundedAmount(coins(displayQuote.coins!, ticker.symbol))
                   : `${formatAmount(cash(displayQuote.net_cash!))} XT`
                 : "—"}
             </dd>
@@ -244,7 +244,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
             <dt>Executed result</dt>
             <dd>
               {execution
-                ? `Receipt #${execution.receipt_id}: ${side === "buy" ? formatAmount(coins(execution.coins, ticker.symbol)) + " coins" : formatAmount(cash(execution.net_cash)) + " XT"}`
+                ? `Receipt #${execution.receipt_id}: ${side === "buy" ? formatRoundedAmount(coins(execution.coins, ticker.symbol)) + " coins" : formatAmount(cash(execution.net_cash)) + " XT"}`
                 : "No confirmed order"}
             </dd>
           </div>
