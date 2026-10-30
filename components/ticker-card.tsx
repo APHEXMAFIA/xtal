@@ -2,7 +2,9 @@ import { useLiveMarket } from "./live-session";
 import { InteractiveChart } from "./interactive-chart";
 import { LiveTrend } from "./live-trend";
 import { priceObservations } from "@/lib/chart-display";
-import { tickPoints } from "@/lib/live-display";
+import { percentText, tickPoints } from "@/lib/live-display";
+import { chartKey } from "@/lib/market-state";
+import { windowChangeBps, windowLabel } from "@/lib/window-change";
 import { sampleChartWindow, type ChartRange } from "@/lib/chart";
 import { useId } from "react";
 import { Money } from "./brand";
@@ -15,15 +17,27 @@ export function Price({ ticker }: { ticker: MarketTicker }) {
     <span className="missing-value">Price unavailable</span>
   );
 }
-export function Change({ ticker }: { ticker: MarketTicker }) {
-  const move = direction(ticker.seasonChange);
+/** Change over the chart window shown beside it; season change until that history loads. */
+export function useWindowChange(ticker: MarketTicker, range: ChartRange) {
+  const live = useLiveMarket();
+  const bps = live?.charts
+    ? windowChangeBps(
+        live.charts[chartKey(ticker.id, range)],
+        range,
+        Date.parse(live.data.snapshot.server_time),
+        ticker.price?.atoms,
+      )
+    : null;
+  return bps === null
+    ? { change: ticker.seasonChange, period: "since season start" }
+    : { change: percentText(bps), period: windowLabel(range) };
+}
+export function Change({ ticker, range = 60 }: { ticker: MarketTicker; range?: ChartRange }) {
+  const { change, period } = useWindowChange(ticker, range);
   return (
-    <span className={`change ${move}`}>
-      {ticker.seasonChange === null ? (
-        "Change unavailable"
-      ) : (
-        <>{ticker.seasonChange}%</>
-      )}
+    <span className={`change ${direction(change)}`}>
+      {change === null ? "Change unavailable" : <>{change}%</>}
+      <span className="change-period"> {period}</span>
     </span>
   );
 }
@@ -139,6 +153,7 @@ export function TickerCard({
   range?: ChartRange;
   onOpen: (ticker: MarketTicker, trigger: HTMLButtonElement) => void;
 }) {
+  const { change } = useWindowChange(ticker, range);
   return (
     <button
       className="ticker-card"
@@ -153,13 +168,13 @@ export function TickerCard({
             <Price ticker={ticker} />
           </span>
           <span className="card-return">
-            <Change ticker={ticker} />
-            <span className={`trend-label ${direction(ticker.seasonChange)}`}>
-              {direction(ticker.seasonChange) === "positive"
+            <Change ticker={ticker} range={range} />
+            <span className={`trend-label ${direction(change)}`}>
+              {direction(change) === "positive"
                 ? "Rising"
-                : direction(ticker.seasonChange) === "negative"
+                : direction(change) === "negative"
                   ? "Falling"
-                  : ticker.seasonChange === null
+                  : change === null
                     ? "No trend"
                     : "Unchanged"}
             </span>

@@ -455,6 +455,11 @@ button {
   font-weight: 650;
   white-space: nowrap;
 }
+.change-period {
+  color: var(--muted);
+  font-size: 0.8em;
+  font-weight: 500;
+}
 .positive {
   color: var(--green);
 }

@@ -137,8 +137,7 @@ export function TickerPreview({
           <div className="chart-price">
             <Price ticker={ticker} />
           </div>
-          <Change ticker={ticker} />
-          <p className="period">Change since season start</p>
+          <Change ticker={ticker} range={range} />
           <div className="chart-tools">
             <ChartRangeControls range={range} onChange={setRange} />
             <Link

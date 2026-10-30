@@ -6,6 +6,8 @@ import { priceChartPoints, type PriceBand } from "@/lib/price-chart";
 import { PriceGraphic } from "./price-graphic";
 import { InteractiveChart } from "./interactive-chart";
 import { direction, type MarketTicker } from "@/lib/market";
+import { percentText } from "@/lib/live-display";
+import { windowChangeBps } from "@/lib/window-change";
 export function LiveTrend({ ticker, range, large }: {
     ticker: MarketTicker;
     range: number;
@@ -36,7 +38,9 @@ export function LiveTrend({ ticker, range, large }: {
         band.current = result.band;
         return result.points;
     }, [raw, range, session.data.snapshot.server_time]);
-    return <span ref={node} className={`live-trend ${direction(ticker.seasonChange)}`}>
-    {session.historyErrors[key] ? <span className="chart-empty">Price history unavailable {large && <button type="button" className="text-button" onClick={() => void session.retryChart?.(ticker.id, range).catch(() => { })}>Retry</button>}</span> : !points.length ? <span className="chart-empty">{raw ? "No price history in this window" : "Loading price history…"}</span> : points.length === 1 ? <span className="chart-empty">One recorded price. The chart will appear after another price update.</span> : large ? <InteractiveChart points={points} label={`Explore ${ticker.symbol} price history`} direction={direction(ticker.seasonChange)} stepped/> : <svg className={`trend ${direction(ticker.seasonChange)}`} viewBox="0 0 320 80" preserveAspectRatio="none" role="img" aria-label={`${ticker.symbol} ${range}-minute price history`}><PriceGraphic points={points}/></svg>}
+    const bps = windowChangeBps(raw, range, Date.parse(session.data.snapshot.server_time), ticker.price?.atoms);
+    const move = direction(bps === null ? ticker.seasonChange : percentText(bps));
+    return <span ref={node} className={`live-trend ${move}`}>
+    {session.historyErrors[key] ? <span className="chart-empty">Price history unavailable {large && <button type="button" className="text-button" onClick={() => void session.retryChart?.(ticker.id, range).catch(() => { })}>Retry</button>}</span> : !points.length ? <span className="chart-empty">{raw ? "No price history in this window" : "Loading price history…"}</span> : points.length === 1 ? <span className="chart-empty">One recorded price. The chart will appear after another price update.</span> : large ? <InteractiveChart points={points} label={`Explore ${ticker.symbol} price history`} direction={move} stepped/> : <svg className={`trend ${move}`} viewBox="0 0 320 80" preserveAspectRatio="none" role="img" aria-label={`${ticker.symbol} ${range}-minute price history`}><PriceGraphic points={points}/></svg>}
   </span>;
 }

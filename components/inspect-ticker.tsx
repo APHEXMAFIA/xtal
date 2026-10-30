@@ -58,8 +58,7 @@ export function InspectTicker({
                 <div className="chart-price">
                   <Price ticker={ticker} />
                 </div>
-                <Change ticker={ticker} />
-                <p className="period">Change since season start</p>
+                <Change ticker={ticker} range={range} />
               </div>
             </div>
             <section
