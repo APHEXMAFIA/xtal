@@ -82,7 +82,7 @@ export async function wipe(c: pg.Client) {
     delete from xtal_private.engine_config;
     insert into xtal_private.engine_config (id, engine_enabled) values (true, false);
     update xtal_private.market_state set season_id = null, last_catchup = null, last_step_at = null,
-      last_step_no = floor(extract(epoch from now()) / 30)::bigint;
+      last_step_no = floor(extract(epoch from now()) / 15)::bigint;
     commit;`);
 }
 

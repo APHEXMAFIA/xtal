@@ -527,3 +527,46 @@ Ship a 10-player test week before anything else gets added.
   was on.
 - **D2:** after-hours is 22:00-07:00 Los Angeles time, every day including weekends.
 - **D3:** the rules page says one general line: "Prices drift a little on their own between trades."
+
+
+---
+
+## 15. Engine v3: moods, events and tempo (migration `20261030020000_engine_moods_events_tempo.sql`)
+
+Approved by the user on 2026-10-30 ("creep up or down through the day, a few big crashes and spikes, sometimes fast,
+sometimes slow"). Section 1's rules all still hold. Changes to the numbers above:
+
+| Setting | v2 | v3 |
+|---|---|---|
+| step length | 30 s | **15 s** (`step_seconds`) |
+| normal odds of a move per step | 30% | **15%** (same moves per hour) |
+| after hours | every 4th step | every **8th** step (still one chance per 2 minutes) |
+| quiet gap before a catch-up | 10 steps | **20** steps (still 5 minutes) |
+| band (engine drift per coin, of seed cash) | +/-30% | **+/-65%** |
+
+**Tempo** (daytime, outside events). Each coin is calm / normal / busy in 10-minute stretches (weights 25/50/25):
+odds per step 7% (a move about every 3.5 min) / 15% (about every 100 s) / 60% (about every 25 s). A coin that players
+traded 3+ times in the last 5 minutes is busy.
+
+**Mood** (daytime). Each coin gets a mood per Los Angeles day (weights 30/30/40): bull, bear or chop. Bull/bear set
+the chance a move goes up to 0.5 +/- s, where s is 25-100% of `mood_bias_bps` (default 500, so at most 0.55/0.45).
+Chop uses the v2 trend follower. The edge pull still applies, so a bleeding coin slows near the bottom of its band.
+
+**Events.** 3-6 per day across the market (`events_min`/`events_max`), at most one per coin, starting 08:00-21:00 Los
+Angeles time and ending by 21:00 (`event_start_hour`/`event_end_hour`). Kinds (`event_kinds`,
+`[weight, min_minutes, max_minutes, min_bps, max_bps]`): spike 4-10 min, 8-18%; run 20-60 min, 15-30%. Direction 50/50.
+During an event the coin moves on 80% of steps, 90% of those in the event's direction, sized so the moves compound to
+about the planned total. Steps are still capped at `max_jump_bps` (400) and the band; a move the band blocks is skipped.
+The schedule is a deterministic function of (season secret, day), so players cannot predict it; `get_market` shows
+coins 4 minutes before an event (`phase: warning`, no direction) and during it (`phase: active`).
+
+**Consequences to know:**
+- The engine still runs only inside players' calls. An event while nobody is watching does not happen; a long absence
+  is still one capped catch-up.
+- Cash for a crash goes to the other coins in proportion to their size (and a pump is paid by them): with 8 coins, a
+  30% crash in one lifts each other coin by roughly 4%.
+- Old 30-second step numbers are about half the size of new ones, so ledger step keys cannot collide; the migration
+  re-bases `market_state.last_step_no` so the switch is not treated as a long gap.
+
+**Kill switches** (no code change): `events_enabled`, `moods_enabled`, `tempo_enabled` (each `false` gives v2 behaviour
+for that part), `engine off` for everything. `admin.ts engine set events_max 3` etc.

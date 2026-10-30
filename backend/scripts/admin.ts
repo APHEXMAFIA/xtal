@@ -363,9 +363,13 @@ const commands: Record<string, () => Promise<void>> = {
         console.log(`Engine ${sub}. Turning it back on never replays a backlog.`);
       } else if (sub === 'set') {
         const allowed = ['p_jump_bps', 'p_bias_bps', 'edge_pull', 'ah_p_jump_bps', 'ah_every_steps', 'quiet_sigma_bps',
-                         'quiet_cap_bps', 'quiet_revert', 'max_jump_bps', 'band_bps', 'tiers', 'ah_tiers'];
+                         'quiet_cap_bps', 'quiet_revert', 'max_jump_bps', 'band_bps', 'tiers', 'ah_tiers',
+                         // engine v3 (docs/ENGINE_SPEC.md section 15)
+                         'moods_enabled', 'mood_weights', 'mood_bias_bps', 'events_enabled', 'events_min', 'events_max',
+                         'event_kinds', 'event_warn_minutes', 'event_start_hour', 'event_end_hour',
+                         'tempo_enabled', 'tempo_weights', 'calm_p_jump_bps', 'busy_p_jump_bps', 'busy_trades_5m'];
         if (!key || !allowed.includes(key) || value === undefined) throw new Error(`usage: engine set ${allowed.join('|')} VALUE`);
-        const cast = key.endsWith('tiers') ? '::jsonb' : '::numeric';
+        const cast = /tiers|weights|kinds/.test(key) ? '::jsonb' : key.endsWith('_enabled') ? '::boolean' : '::numeric';
         await c.query(`update xtal_private.engine_config set ${key} = $1${cast}, updated_at = now()`, [value]);
         console.log(`Engine ${key} = ${value}. Prefer changing settings at the Sunday reset so the week stays fair.`);
       } else {

@@ -12,7 +12,7 @@ after(closeAll);
 
 const SECRET = 'ab'.repeat(32);
 const q1 = async (sql: string, params: unknown[] = []) => (await c.query(sql, params)).rows[0];
-const curStep = async () => BigInt((await q1(`select floor(extract(epoch from now()) / 30)::bigint s`)).s);
+const curStep = async () => BigInt((await q1(`select floor(extract(epoch from now()) / step_seconds)::bigint s from xtal_private.engine_config`)).s);
 const setLast = (s: bigint) => c.query('update xtal_private.market_state set last_step_no = $1', [s.toString()]);
 const engineCfg = (sets: string) => c.query(`update xtal_private.engine_config set ${sets}`);
 const market = (user: string, since: string | null = null, k = c) =>
@@ -149,7 +149,8 @@ test('5. overflow: a pool at 10^12 - 1 cash steps without error; above the cap i
 });
 
 test('6. gaps: 30 s and 4 min replay steps; 5 min 30 s, 1 h and 3 days apply exactly one capped catch-up', async () => {
-  for (const [label, gap] of [['30s', 1n], ['4m', 8n], ['5m30s', 11n], ['1h', 120n], ['3d', 8640n]] as const) {
+  // 15-second steps (engine v3): the quiet gap is 20 steps = 5 minutes
+  for (const [label, gap] of [['30s', 2n], ['4m', 16n], ['5m30s', 22n], ['1h', 240n], ['3d', 17280n]] as const) {
     const w = await world(4, 1);
     await engineCfg('p_jump_bps = 5000');
     const cur = await curStep();
@@ -157,7 +158,7 @@ test('6. gaps: 30 s and 4 min replay steps; 5 min 30 s, 1 h and 3 days apply exa
     const m = await market(w.users[0], null);
     const eng = await engineRows('engine');
     const cu = await engineRows('engine_catchup');
-    if (gap <= 10n) {
+    if (gap <= 20n) {
       assert.equal(cu.length, 0, label);
       assert.ok(eng.every((r) => BigInt(r.step_no) > cur - gap && BigInt(r.step_no) <= cur), label);
       assert.equal(m.catchup, null, label);
@@ -270,7 +271,7 @@ test('11. trades racing steps: 10,000 mixed operations, no deadlocks, every step
   assert.ok(steps > 3, `${steps} steps moved`);
   assert.equal((await q1('select count(*)::int n from xtal_private.engine_errors')).n, 0);
   assert.deepEqual(await invariants(c), []);
-  await engineCfg('step_seconds = 30');
+  await engineCfg('step_seconds = 15');
 });
 
 test('12. reset during heavy polling: no partial state, no engine moves in the closed season', async () => {
@@ -297,7 +298,7 @@ test('12. reset during heavy polling: no partial state, no engine moves in the c
   assert.equal((await q1(`select count(*)::int n from public.seasons where status = 'open'`)).n, 1);
   assert.equal((await q1(`select count(*)::int n from xtal_private.engine_errors`)).n, 0);
   assert.deepEqual(await invariants(c), []);
-  await engineCfg('step_seconds = 30');
+  await engineCfg('step_seconds = 15');
 });
 
 test('13. kill switch off for 2 hours, then on: no catch-up burst', async () => {
@@ -334,11 +335,13 @@ test('15. an exception inside engine_step: reads still work, logged once, trades
                    p_secret bytea, p_live bigint[]) returns integer language plpgsql set search_path = '' as $$
                  begin raise exception 'injected engine failure'; end $$`);
   try {
+    // 16 steps (4 minutes): below the 20-step catch-up gap, and long enough to include an after-hours step
+    // (one in 8), so the failing engine_step is reached at any time of day
     const cur = await curStep();
-    await setLast(cur - 2n);
+    await setLast(cur - 16n);
     const m = await market(w.users[0], null);
     assert.equal(m.changed, true);
-    await setLast(cur - 2n);
+    await setLast(cur - 16n);
     await market(w.users[0], null);
     const r = await trade(c, w.users[0], w.tickers[0], 'buy', '500');
     assert.ok(r.receipt_id);
@@ -367,10 +370,11 @@ test('16. reconcile catches a hand-corrupted rot_net, halts trading and turns th
 
 test('17. release jump sizes (migration 20261028234000): larger jumps, still capped, band and invariants hold over 6,000 steps', async () => {
   const w = await world(4, 0);
+  await engineCfg('events_enabled = false, moods_enabled = false, tempo_enabled = false'); // the tier mechanism alone (v3 extras: engine-v3.test.ts)
   await c.query((await import('node:fs')).readFileSync(new URL('../../supabase/migrations/20261028234000_engine_jump_sizes.sql', import.meta.url), 'utf8'));
   const cfg = await q1('select p_jump_bps, tiers, max_jump_bps, band_bps from xtal_private.engine_config');
   assert.equal(cfg.p_jump_bps, 3000);
-  assert.ok(cfg.max_jump_bps >= 400 && cfg.band_bps === 3000);
+  assert.ok(cfg.max_jump_bps >= 400 && cfg.band_bps >= 3000); // v3 widened the band to 6500
   let base = 6000000n;
   for (let i = 0; i < 3; i++) { await runSteps(w.seasonId, w.live, base, base + 1999n); base += 2000n; }
   assert.deepEqual(await invariants(c), []);

@@ -24,7 +24,7 @@ async function player(name: string) {
   assert.equal((await api.auth.signInWithPassword({ email: `${name}@xtal.local`, password: PW })).error, null);
   return { id: created.data.user!.id, api };
 }
-const curStep = async () => BigInt((await c.query(`select floor(extract(epoch from now()) / 30)::bigint s`)).rows[0].s);
+const curStep = async () => BigInt((await c.query(`select floor(extract(epoch from now()) / step_seconds)::bigint s from xtal_private.engine_config`)).rows[0].s);
 const lastStep = async () => BigInt((await c.query('select last_step_no::text s from xtal_private.market_state')).rows[0].s);
 const engineErrors = async () => (await c.query('select message from xtal_private.engine_errors')).rows.map((r) => r.message);
 const rows = async (type: string) => Number((await c.query('select count(*)::int n from public.ledger where type = $1', [type])).rows[0].n);

@@ -122,6 +122,11 @@ Never convert these strings to JavaScript `Number`. Requests send amounts as str
 - `/snapshot` now carries `snapshot.version` to start polling from. Suggested cadence: 5 s while the
   player is active, 10 s visible but idle, none while hidden (poll on return), 0–1 s random jitter.
 - Price changes between trades come from rotation. Ticks never say why a price moved.
+- **`events` (engine v3, 2026-10-30, additive, in both the changed and unchanged answers):**
+  `[{ ticker_id, phase: "warning" | "active", until }]`. `warning`: a big move starts on that coin at `until`
+  (4 minutes' notice; the direction is never revealed). `active`: it is under way until `until`. Coins not listed
+  have no event. Suggested UI: a "Trending" chip during `warning`, "Moving fast" during `active`. Old clients can
+  ignore the field.
 
 ### GET /chart?ticker=ID&minutes=10|30|60|1440|10080 — one bounded chart window (2026-10-28)
 ```jsonc

@@ -45,7 +45,7 @@ test('get_market: version-only when unchanged; pools and ticks after a change; c
   assert.equal(m0.pools.length, 5);
   assert.deepEqual(m0.ticks, []);
   const same = (await asPlayer<{ m: any }>(a, 'select public.get_market($1) m', [m0.version])).m;
-  assert.deepEqual(Object.keys(same).sort(), ['changed', 'poll_ms', 'regime', 'season', 'server_time', 'version']);
+  assert.deepEqual(Object.keys(same).sort(), ['changed', 'events', 'poll_ms', 'regime', 'season', 'server_time', 'version']);
   assert.equal(same.changed, false);
   await trade(c, a, tickers[0], 'buy', '1000');
   await trade(c, a, tickers[1], 'buy', '1000');
