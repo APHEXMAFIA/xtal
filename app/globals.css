@@ -2090,7 +2090,7 @@ html[data-after-hours] .brand-mark, html[data-after-hours] .brand-label { filter
 .prelaunch-form label { display: grid; gap: 8px; font-weight: 700; }
 .prelaunch-form input { height: 48px; border: 1px solid #aaa; border-radius: 9px; padding: 0 12px; background: #f8f8f8; }
 .prelaunch-form button { height: 50px; border: 0; border-radius: 9px; background: #555; color: white; font-weight: 800; }
-.prelaunch-form .prelaunch-status { font-size: 13px; }
+.prelaunch-status { font-size: 13px; color: #555; margin-top: 16px; line-height: 1.5; }
 .prelaunch-link { padding: 0; border: 0; background: none; text-decoration: underline; text-underline-offset: 4px; }
 .prelaunch-sign-in-layout .sign-in-media { min-width: 0; }
 @media (max-width: 760px) {

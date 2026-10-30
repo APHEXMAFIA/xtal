@@ -13,9 +13,13 @@ import { SignInVideo } from "./sign-in-video";
 export function AuthForm({
   join = false,
   next,
+  embedded = false,
+  onSwitch,
 }: {
   join?: boolean;
   next?: string;
+  embedded?: boolean;
+  onSwitch?: () => void;
 }) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -30,7 +34,7 @@ export function AuthForm({
       const query = new URLSearchParams(window.location.search).get("c");
       const invitation = fragment ?? query;
       if (window.location.hash || window.location.search)
-        window.history.replaceState(null, "", "/join");
+        window.history.replaceState(null, "", embedded ? window.location.pathname : "/join");
       if (invitation !== null) {
         setCode(invitation);
         setError("");
@@ -44,7 +48,7 @@ export function AuthForm({
       window.removeEventListener("hashchange", readInvitation);
       window.removeEventListener("popstate", readInvitation);
     };
-  }, [join]);
+  }, [join, embedded]);
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (locked.current || !ready) return;
@@ -75,12 +79,7 @@ export function AuthForm({
       locked.current = false;
     }
   }
-  return (
-    <div className="auth-shell">
-      <header>
-        <Brand />
-      </header>
-      <main className={join ? "auth-main" : "auth-main auth-main-split"}>
+  const card = (
         <section className="auth-card">
           <h1>{join ? "Join XTAL" : "Sign in"}</h1>
           <p>
@@ -146,15 +145,24 @@ export function AuthForm({
           </form>
           <p className="auth-switch">
             {join ? "Already a player?" : "Have an invite?"}{" "}
-            <Link href={join ? "/sign-in" : "/join"}>
+            {onSwitch ? <button type="button" className="prelaunch-link" onClick={onSwitch}>
               {join ? "Sign in" : "Join XTAL"}
-            </Link>
+            </button> : <Link href={join ? "/sign-in" : "/join"}>
+              {join ? "Sign in" : "Join XTAL"}
+            </Link>}
           </p>
           <div className="auth-note">
             For password resets, ask the season admin. There is no self-service
             reset. No real money.
           </div>
         </section>
+  );
+  if (embedded) return card;
+  return (
+    <div className="auth-shell">
+      <header><Brand /></header>
+      <main className={join ? "auth-main" : "auth-main auth-main-split"}>
+        {card}
         {!join && <SignInVideo />}
       </main>
     </div>

@@ -1,8 +1,11 @@
+import { PrelaunchPreview } from "@/components/prelaunch-preview";
+import { LAUNCH_INSTANT } from "@/lib/prelaunch";
 import { pageFromView } from "@/lib/navigation";
 import { LiveMarket } from "@/components/live-session";
 import { PreferencesProvider } from "@/components/preferences-provider";
 import { DEMO_PREFERENCE_SCOPE } from "@/lib/preferences";
 import { TradingApp } from "@/components/trading-app";
+export const dynamic = "force-dynamic";
 export default async function Page({
   searchParams,
 }: {
@@ -12,6 +15,7 @@ export default async function Page({
   const preview =
     process.env.NODE_ENV === "development" && query.preview === "1";
   const initialPage = pageFromView(query.view);
+  if (!preview && Date.now() < Date.parse(LAUNCH_INSTANT)) return <PrelaunchPreview serverTime={Date.now()} />;
   if (!preview) return <LiveMarket initialPage={initialPage} />;
   if (query.review === "1") {
     const { MarketReview } = await import("@/components/market-review");
