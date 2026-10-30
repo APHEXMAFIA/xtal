@@ -64,7 +64,8 @@ export function AuthForm({
       password: String(form.get("password") ?? ""),
       ...(join ? { code } : {}),
     };
-    const issue = authFormatError(join, input);
+    const betaCode = String(form.get("betaCode") ?? "").trim();
+    const issue = beta ? (/^[A-Za-z0-9_-]{32}$/.test(betaCode) ? "" : "Enter your beta code.") : authFormatError(join, input);
     if (issue) {
       setError(issue);
       return;
@@ -74,13 +75,22 @@ export function AuthForm({
     setError("");
     submission.current ??= new AuthSubmission();
     try {
+      if (beta) {
+        const response = await fetch("/api/xtal/beta-sign-in", {
+          method: "POST", headers: { "content-type": "application/json" },
+          credentials: "same-origin", body: JSON.stringify({ code: betaCode }),
+        });
+        if (!response.ok || (await response.json())?.signedIn !== true) throw new Error("Beta sign-in failed");
+        window.location.replace("/");
+        return;
+      }
       const result = await submission.current.submit(join, input);
       if (result)
         window.location.replace(
           !join ? signInDestination(next) : result.destination,
         );
     } catch {
-      setError(join ? JOIN_FAILURE : SIGN_IN_FAILURE);
+      setError(beta ? "Couldn’t sign in. Check your beta code and try again." : join ? JOIN_FAILURE : SIGN_IN_FAILURE);
       setPending(false);
       locked.current = false;
     }
@@ -91,7 +101,7 @@ export function AuthForm({
           <p>
             {join
               ? "Use your invite code. Your username is your public identity. You must be at least 13 to use XTAL."
-              : "Use your username and password."}
+              : beta ? "Enter your private beta code." : "Use your username and password."}
           </p>
           <form onSubmit={submit} noValidate aria-busy={pending}>
             {join && (
@@ -111,7 +121,21 @@ export function AuthForm({
                 />
               </label>
             )}
-            <label>
+            {beta ? <label>
+              Beta code
+              <input
+                aria-describedby="auth-message"
+                name="betaCode"
+                type="password"
+                autoComplete="off"
+                required
+                minLength={32}
+                maxLength={32}
+                spellCheck={false}
+                disabled={pending}
+                autoCapitalize="none"
+              />
+            </label> : <><label>
               Username
               <input
                 aria-describedby="auth-message"
@@ -135,7 +159,7 @@ export function AuthForm({
                 required
                 maxLength={256}
               />
-            </label>
+            </label></>}
             <p className="form-message" id="auth-message" role="alert">
               {error}
             </p>
