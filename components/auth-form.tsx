@@ -25,21 +25,25 @@ export function AuthForm({
   const locked = useRef(false);
   useEffect(() => {
     if (!join) return;
-    function readFragment() {
-      const fragment = new URLSearchParams(window.location.hash.slice(1)).get(
-        "c",
-      );
-      if (fragment !== null) {
-        setCode(fragment);
-        setError("");
-      }
+    function readInvitation() {
+      const fragment = new URLSearchParams(window.location.hash.slice(1)).get("c");
+      const query = new URLSearchParams(window.location.search).get("c");
+      const invitation = fragment ?? query;
       if (window.location.hash || window.location.search)
         window.history.replaceState(null, "", "/join");
+      if (invitation !== null) {
+        setCode(invitation);
+        setError("");
+      }
       setReady(true);
     }
-    readFragment();
-    window.addEventListener("hashchange", readFragment);
-    return () => window.removeEventListener("hashchange", readFragment);
+    readInvitation();
+    window.addEventListener("hashchange", readInvitation);
+    window.addEventListener("popstate", readInvitation);
+    return () => {
+      window.removeEventListener("hashchange", readInvitation);
+      window.removeEventListener("popstate", readInvitation);
+    };
   }, [join]);
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
