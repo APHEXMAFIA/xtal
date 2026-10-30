@@ -96,10 +96,12 @@ export function PrelaunchPreview({ serverTime }: { serverTime: number }) {
     return () => { stopped = true; if (timer) clearTimeout(timer); controller?.abort(); document.removeEventListener("visibilitychange", visibility); window.removeEventListener("online", visibility); };
   }, [retry, router]);
   const parts = countdownParts(now, launchTime);
+  const betaOpen = now < Date.parse(BETA_END_INSTANT);
+  const onBetaScreen = screen === "beta" && betaOpen;
   return (
     <main className="prelaunch">
       <div className="prelaunch-top"><Brand /></div>
-      {screen === "join" || typeof queue === "object" || queue === "loading" || queue === "error" || queue === "beta-ended" ? <div className="prelaunch-layout">
+      {!onBetaScreen && (screen === "join" || typeof queue === "object" || queue === "loading" || queue === "error" || queue === "beta-ended") ? <div className="prelaunch-layout">
         <section className="prelaunch-clock" aria-label="Launch countdown">
           <svg className="prelaunch-wordmark" viewBox="200 928 855 184" role="img" aria-label="XTAL">
             <image href="/brand/xtal-logo-source.png" width="1254" height="1254" />
@@ -115,12 +117,12 @@ export function PrelaunchPreview({ serverTime }: { serverTime: number }) {
            queue === "loading" ? <section className="auth-card" role="status">Checking your place…</section> :
            queue === "error" ? <section className="auth-card" role="alert"><h2>Unable to check your place</h2><p>Please try again.</p><button className="button" type="button" onClick={() => setRetry((value) => value + 1)}>Retry</button></section> :
            queue === "beta-ended" ? <section className="auth-card" role="status"><h2>Beta has ended</h2><p>Thanks for testing XTAL.</p></section> :
-           <section className="auth-card" aria-live="polite"><h2>You’re in the queue.</h2><p>Queue position: {queue.position}</p><p>{queue.ahead === 0 ? "No one is ahead of you." : queue.ahead === 1 ? "1 person ahead of you." : `${queue.ahead} people ahead of you.`}</p>{now >= launchTime && <p>Waiting for admission…</p>}</section>}
+           <section className="auth-card" aria-live="polite"><h2>You’re in the queue.</h2><p>Queue position: {queue.position}</p><p>{queue.ahead === 0 ? "No one is ahead of you." : queue.ahead === 1 ? "1 person ahead of you." : `${queue.ahead} people ahead of you.`}</p>{now >= launchTime && <p>Waiting for admission…</p>}{betaOpen && <button type="button" className="beta-login-button" onClick={() => setScreen("beta")}>Beta log in</button>}</section>}
         </div>
       </div> : <div className="prelaunch-layout prelaunch-sign-in-layout">
         <SignInVideo />
         <div>
-          <AuthForm embedded beta={screen === "beta" && now < Date.parse(BETA_END_INSTANT)} onSwitch={() => setScreen(screen === "beta" && now < Date.parse(BETA_END_INSTANT) ? "sign-in" : "join")} onBeta={now < Date.parse(BETA_END_INSTANT) ? () => setScreen("beta") : undefined} />
+          <AuthForm embedded beta={onBetaScreen} switchLabel={onBetaScreen && typeof queue === "object" ? "your place in line" : undefined} onSwitch={() => setScreen(onBetaScreen && typeof queue !== "object" ? "sign-in" : "join")} onBeta={betaOpen ? () => setScreen("beta") : undefined} />
         </div>
       </div>}
     </main>

@@ -17,6 +17,7 @@ export function AuthForm({
   onSwitch,
   beta = false,
   onBeta,
+  switchLabel,
 }: {
   join?: boolean;
   next?: string;
@@ -24,6 +25,7 @@ export function AuthForm({
   onSwitch?: () => void;
   beta?: boolean;
   onBeta?: () => void;
+  switchLabel?: string;
 }) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -150,7 +152,7 @@ export function AuthForm({
           <p className="auth-switch">
             {join ? "Already a player?" : beta ? "Return to" : "Have an invite?"}{" "}
             {onSwitch ? <button type="button" className="prelaunch-link" onClick={onSwitch}>
-              {join || beta ? "Sign in" : "Join XTAL"}
+              {switchLabel ?? (join || beta ? "Sign in" : "Join XTAL")}
             </button> : <Link href={join ? "/sign-in" : "/join"}>
               {join ? "Sign in" : "Join XTAL"}
             </Link>}
