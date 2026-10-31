@@ -1,21 +1,32 @@
-// Test harness for the LOCAL Supabase stack only (supabase start in this worktree).
-// Refuses to run against anything but 127.0.0.1 to protect remote databases.
+// Test harness for a LOCAL, DISPOSABLE Supabase stack only. The setup wipes every XTAL table, so it refuses
+// to run unless the stack is named as disposable: XTAL_DISPOSABLE_DB must equal the stack's project_id.
+// XTAL_SUPABASE_WORKDIR selects the stack's folder (default: this repository). Shared stacks are always refused.
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 
-type LocalStatus = { DB_URL: string; API_URL: string; ANON_KEY: string; SERVICE_ROLE_KEY: string };
+type LocalStatus = { DB_URL: string; API_URL: string; ANON_KEY: string; SERVICE_ROLE_KEY: string; PROJECT_ID: string; WORKDIR: string };
+
+// xtal-local is shared by several checkouts and is preserved as audit evidence (coordination log, 31 Oct 2026).
+const SHARED_STACKS = new Set(['xtal-local']);
 
 let cached: LocalStatus | undefined;
 export function local(): LocalStatus {
   if (cached) return cached;
-  const raw = execFileSync('supabase', ['status', '-o', 'json'], { cwd: new URL('../..', import.meta.url).pathname, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+  const workdir = process.env.XTAL_SUPABASE_WORKDIR ?? new URL('../..', import.meta.url).pathname;
+  const projectId = /^project_id\s*=\s*"([^"]+)"/m.exec(readFileSync(`${workdir}/supabase/config.toml`, 'utf8'))?.[1];
+  if (!projectId) throw new Error(`No project_id in ${workdir}/supabase/config.toml`);
+  if (SHARED_STACKS.has(projectId)) throw new Error(`Refusing to test against shared stack ${projectId}; use a disposable stack (XTAL_SUPABASE_WORKDIR)`);
+  if (process.env.XTAL_DISPOSABLE_DB !== projectId)
+    throw new Error(`Refusing: these tests wipe the database. Set XTAL_DISPOSABLE_DB=${projectId} to confirm that stack is disposable`);
+  const raw = execFileSync('supabase', ['status', '-o', 'json', '--workdir', workdir], { stdio: ['ignore', 'pipe', 'ignore'] }).toString();
   const s = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)) as LocalStatus;
   for (const url of [s.DB_URL, s.API_URL]) {
     if (!/^[a-z]+:\/\/([^@/]*@)?127\.0\.0\.1:/.test(url)) throw new Error('Refusing to test against a non-local target');
   }
-  cached = s;
-  return s;
+  cached = { ...s, PROJECT_ID: projectId, WORKDIR: workdir };
+  return cached;
 }
 
 const clients: pg.Client[] = [];
@@ -82,8 +93,21 @@ export async function tradeError(c: pg.Client, userId: string, tickerId: string,
 }
 
 // Wipe all XTAL data (test-only; disables the ledger trigger inside one transaction).
+// Test values for every config key. These are TEST overrides, not the launch values (production on 31 Oct 2026:
+// START_BALANCE 5000, POOL_SEED_CASH 150000, TRADE_MIN_INTERVAL_MS 2000, SELL_COOLDOWN_SECONDS 300,
+// PRICE_BAND_BPS 2500, JOIN_RATE_LIMIT 60). Suites that test a rule set it themselves.
+export const TEST_CONFIG: Record<string, number> = {
+  START_BALANCE: 10000, FEE_BPS: 100, MAX_TRADE_PCT_BPS: 500, MIN_TRADE: 100, POOL_SEED_CASH: 100000,
+  TRADING_HALTED: 0, JOIN_RATE_LIMIT: 10, JOIN_RATE_WINDOW_SECONDS: 900, TRADE_MIN_INTERVAL_MS: 0,
+  SELL_COOLDOWN_SECONDS: 0, PRICE_BAND_BPS: 0, PRICE_BAND_WINDOW_SECONDS: 300, PRICE_BAND_PAUSE_SECONDS: 180,
+};
+
 export async function wipe(c: pg.Client) {
   sessions.clear();
+  // A key the harness does not know would silently keep a stale value: stop instead.
+  const keys = (await c.query(`select key from public.config order by key`)).rows.map((r) => r.key as string);
+  const unknown = keys.filter((k) => !(k in TEST_CONFIG)), absent = Object.keys(TEST_CONFIG).filter((k) => !keys.includes(k));
+  if (unknown.length || absent.length) throw new Error(`config keys differ from the harness: new ${unknown.join(',') || '-'}, missing ${absent.join(',') || '-'}`);
   await c.query(`begin;
     alter table public.ledger disable trigger ledger_no_truncate;
     truncate public.ledger, public.leaderboard_history, public.holdings, public.wallets, public.pools,
@@ -93,18 +117,14 @@ export async function wipe(c: pg.Client) {
              xtal_private.engine_secret, xtal_private.engine_errors, xtal_private.job_heartbeat restart identity cascade;
     alter table public.ledger enable trigger ledger_no_truncate;
     delete from auth.users;
-    update public.config set value = case key
-      when 'START_BALANCE' then 10000 when 'FEE_BPS' then 100 when 'MAX_TRADE_PCT_BPS' then 500
-      when 'MIN_TRADE' then 100 when 'POOL_SEED_CASH' then 100000
-      when 'TRADING_HALTED' then 0 when 'JOIN_RATE_LIMIT' then 10 when 'JOIN_RATE_WINDOW_SECONDS' then 900
-      when 'TRADE_MIN_INTERVAL_MS' then 0 when 'SELL_COOLDOWN_SECONDS' then 0 when 'PRICE_BAND_BPS' then 0
-      when 'PRICE_BAND_WINDOW_SECONDS' then 300 when 'PRICE_BAND_PAUSE_SECONDS' then 180 end;
     -- Engine: launch defaults but OFF, so trade tests see exact pool numbers. engine.test.ts turns it on.
     delete from xtal_private.engine_config;
     insert into xtal_private.engine_config (id, engine_enabled) values (true, false);
     update xtal_private.market_state set season_id = null, last_catchup = null, last_step_at = null,
       last_step_no = floor(extract(epoch from now()) / 15)::bigint;
     commit;`);
+  await c.query(`update public.config c set value = o.value::bigint from jsonb_each_text($1::jsonb) o(key, value) where c.key = o.key`,
+    [JSON.stringify(TEST_CONFIG)]);
 }
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
