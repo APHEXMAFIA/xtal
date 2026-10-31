@@ -1,5 +1,5 @@
 // Restore rehearsal, LOCAL stack only: proves a logical backup of XTAL can rebuild a fresh database.
-//   cd backend && npx tsx scripts/restore-rehearsal.ts
+//   cd backend && XTAL_DISPOSABLE_DB=<project id> [XTAL_SUPABASE_WORKDIR=<stack folder>] npx tsx scripts/restore-rehearsal.ts
 // Steps: seed a small world through the real API -> fingerprint -> dump (same flags as scripts/backup.sh) ->
 // `supabase db reset --local` (empty database, migrations only) -> restore -> compare fingerprints, run the money
 // invariants, and sign in with a restored player's original password.
@@ -10,8 +10,8 @@ import { join } from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import { addCode, admit, afterOpening, closeAll, connect, freshSeason, local } from '../tests/helpers.ts';
 
-const root = new URL('../..', import.meta.url).pathname;
-const DB = 'supabase_db_xtal-local';
+// The disposable stack named by XTAL_DISPOSABLE_DB (helpers.local refuses anything else).
+const DB = `supabase_db_${local().PROJECT_ID}`;
 const PW = 'rehearsal-pass-123';
 // One dump provides a single snapshot for authentication and game data.
 const BASE = ['--data-only', '--no-owner', '--no-privileges'];
@@ -84,7 +84,7 @@ async function main() {
   await closeAll();
 
   console.log('reset  : supabase db reset --local (empty database, migrations only)');
-  execFileSync('supabase', ['db', 'reset', '--local'], { cwd: root, stdio: 'ignore' });
+  execFileSync('supabase', ['db', 'reset', '--local', '--workdir', local().WORKDIR], { stdio: 'ignore' });
   c = await connect();
   const empty = await c.query(`select (select count(*) from auth.users)::int u, (select count(*) from public.ledger)::int l`);
   if (empty.rows[0].u !== 0 || empty.rows[0].l !== 0) throw new Error('database was not empty after reset');
