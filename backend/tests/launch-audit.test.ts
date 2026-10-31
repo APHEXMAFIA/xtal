@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type pg from 'pg';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { addCode, closeAll, connect, freshSeason, local } from './helpers.ts';
+import { addCode, addSession, admit, closeAll, connect, freshSeason, local } from './helpers.ts';
 
 let c: pg.Client;
 let tickers: string[];
@@ -28,6 +28,7 @@ async function player(name: string): Promise<{ id: string; api: SupabaseClient }
   const created = await admin.auth.admin.createUser({ email: `${name}@xtal.local`, password: PW, email_confirm: true,
                                                       user_metadata: { username: name, invite_code: code } });
   assert.equal(created.error, null);
+  await admit(c, created.data.user!.id); // admitted from the launch queue, as after opening
   const api = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } });
   assert.equal((await api.auth.signInWithPassword({ email: `${name}@xtal.local`, password: PW })).error, null);
   return { id: created.data.user!.id, api };
@@ -204,10 +205,12 @@ test('scale: 100 players, 8 tickers, a week of engine rows; reads stay fast and 
   await c.query('analyze public.ledger'); await c.query('analyze xtal_private.price_ticks');
 
   const me = ids[7];
+  await admit(c, me); // reads go through the launch gate: an admitted player with a live session
+  const sid = await addSession(c, me);
   const as = async (sql: string) => {
     await c.query('begin');
     await c.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true), set_config('role','authenticated', true)`,
-      [me, JSON.stringify({ sub: me, role: 'authenticated', aud: 'authenticated' })]);
+      [me, JSON.stringify({ sub: me, role: 'authenticated', aud: 'authenticated', session_id: sid })]);
     const t0 = performance.now();
     const r = await c.query(sql);
     const ms = performance.now() - t0;

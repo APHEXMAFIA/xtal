@@ -61,5 +61,6 @@ test('rejects bad windows, other seasons, signed-out callers and non-players', a
   await assert.rejects(chart(60, '999999'), /TICKER_UNAVAILABLE/);
   await assert.rejects(asUser(c, null, () => c.query('select public.get_chart($1, 60)', [seasonTickers[0]])), /permission denied/);
   const stranger = '00000000-0000-0000-0000-0000000000ab';
-  await assert.rejects(asUser(c, stranger, () => c.query('select public.get_chart($1, 60)', [seasonTickers[0]])), /NOT_A_PLAYER/);
+  // No account or no live session: the launch gate refuses before any player check.
+  await assert.rejects(asUser(c, stranger, () => c.query('select public.get_chart($1, 60)', [seasonTickers[0]])), /SEASON_CLOSED/);
 });

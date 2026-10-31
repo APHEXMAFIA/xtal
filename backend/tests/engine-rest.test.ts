@@ -6,7 +6,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type pg from 'pg';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { addCode, closeAll, connect, freshSeason, invariants, local } from './helpers.ts';
+import { addCode, admit, closeAll, connect, freshSeason, invariants, local } from './helpers.ts';
 
 let c: pg.Client;
 let tickers: string[];
@@ -20,6 +20,7 @@ async function player(name: string) {
   const created = await admin.auth.admin.createUser({ email: `${name}@xtal.local`, password: PW, email_confirm: true,
                                                       user_metadata: { username: name, invite_code: await addCode(c) } });
   assert.equal(created.error, null);
+  await admit(c, created.data.user!.id); // admitted from the launch queue, as after opening
   const api = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } });
   assert.equal((await api.auth.signInWithPassword({ email: `${name}@xtal.local`, password: PW })).error, null);
   return { id: created.data.user!.id, api };

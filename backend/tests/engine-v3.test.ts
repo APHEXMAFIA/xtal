@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
-import { addCode, addPlayer, asUser, closeAll, connect, freshSeason, invariants, local } from './helpers.ts';
+import { addCode, addPlayer, admit, asUser, closeAll, connect, freshSeason, invariants, local } from './helpers.ts';
 
 let c: pg.Client;
 before(async () => { c = await connect(); });
@@ -181,7 +181,8 @@ test('trending flags: warning before an event (direction hidden), active during 
   const { API_URL, ANON_KEY, SERVICE_ROLE_KEY } = local();
   const admin = createClient(API_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
   const code = await addCode(c);
-  await admin.auth.admin.createUser({ email: 'v3flags@xtal.local', password: 'v3-flags-pass', email_confirm: true, user_metadata: { username: 'v3flags', invite_code: code } });
+  const created = await admin.auth.admin.createUser({ email: 'v3flags@xtal.local', password: 'v3-flags-pass', email_confirm: true, user_metadata: { username: 'v3flags', invite_code: code } });
+  await admit(c, created.data.user!.id); // admitted from the launch queue, as after opening
   const api = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } });
   await api.auth.signInWithPassword({ email: 'v3flags@xtal.local', password: 'v3-flags-pass' });
   const first = await api.rpc('get_market', { p_since: null });

@@ -5,7 +5,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
-import { addCode, closeAll, connect, freshSeason, invariants } from './helpers.ts';
+import { addCode, admit, closeAll, connect, freshSeason, invariants } from './helpers.ts';
 
 const APP = process.env.XTAL_APP_URL ?? '';
 const skip = APP ? false : 'set XTAL_APP_URL to the local app to run route tests';
@@ -44,11 +44,15 @@ const joinBody = (username: string, code: string) => ({ username, password: PASS
 const used = async (code: string) => (await c.query('select used_by from public.invite_codes where code = $1', [code])).rows[0].used_by !== null;
 const users = async () => Number((await c.query('select count(*) n from auth.users')).rows[0].n);
 const GENERIC = '{"v":1,"error":{"code":"INVALID_OR_USED_CODE"}}';
+// A joined player waits in the launch queue; this is the state the admission job leaves after opening.
+const admitName = async (username: string) =>
+  admit(c, (await c.query('select user_id from public.profiles where username = $1', [username])).rows[0].user_id);
 
 test('join creates the account, signs in with HttpOnly cookies, and the session authorizes reads', { skip }, async () => {
   const code = await addCode(c);
   const r = await post('/api/xtal/join', joinBody('  Route_Kid ', code.toLowerCase()));
   assert.equal(r.status, 200);
+  await admitName('route_kid');
   assert.deepEqual(r.body, { v: 1, joined: true, signedIn: true, username: 'route_kid' });
   assert.equal(r.text.includes('xtal.local'), false, 'internal email never returned');
   const auth = r.cookies.filter((s) => s.startsWith('sb-'));
@@ -179,6 +183,7 @@ test('a database failure during join returns the generic response, creates nothi
 
 test('sign-in: wrong password and unknown username are indistinguishable; sign-out ends the session', { skip }, async () => {
   assert.equal((await post('/api/xtal/join', joinBody('signer', await addCode(c)))).status, 200);
+  await admitName('signer');
   const wrong = await post('/api/xtal/sign-in', { username: 'signer', password: 'not-the-password' });
   const unknown = await post('/api/xtal/sign-in', { username: `nobody_${randomUUID().slice(0, 6)}`, password: PASSWORD });
   assert.equal(wrong.status, 400);
@@ -190,16 +195,18 @@ test('sign-in: wrong password and unknown username are indistinguishable; sign-o
   const out = await post('/api/xtal/sign-out', {}, { cookie });
   assert.equal(out.status, 200);
   assert.equal((await get('/api/xtal/profile', jar(out.cookies))).status, 401);
-  // The old cookie can no longer refresh; report whether its access token is still accepted.
+  // The old cookie can no longer refresh, and its still-unexpired access token is refused too: sign-out deletes
+  // the Auth session and the launch gate requires a live one. The gate answers 409 SEASON_CLOSED, not 401.
   const reused = await get('/api/xtal/profile', cookie);
-  assert.ok([200, 401].includes(reused.status));
-  console.log(`# old access token after sign-out: ${reused.status}`);
+  assert.notEqual(reused.status, 200);
+  console.log(`# old access token after sign-out: ${reused.status} ${JSON.stringify(reused.body)}`);
 });
 
 test('sign-in keeps an HttpOnly browser token and records it; a suspended account gets 403 from /trade', { skip }, async () => {
   const code = await addCode(c);
   const joined = await post('/api/xtal/join', joinBody('flag_kid', code));
   assert.equal(joined.status, 200);
+  await admitName('flag_kid');
   const browser = joined.cookies.find((s) => s.startsWith('xtal_b='));
   assert.ok(browser, 'browser token set');
   assert.match(browser!, /HttpOnly/i);
@@ -223,6 +230,7 @@ test('/leaderboard sort: trades and return; invalid sort is 400', { skip }, asyn
   const code = await addCode(c);
   const joined = await post('/api/xtal/join', joinBody('sort_kid', code));
   assert.equal(joined.status, 200);
+  await admitName('sort_kid');
   const cookie = jar(joined.cookies);
   const t = (await c.query('select min(id)::text id from public.tickers')).rows[0].id;
   assert.equal((await post('/api/xtal/trade', { tickerId: t, side: 'buy', amount: '500' }, { cookie })).status, 200);

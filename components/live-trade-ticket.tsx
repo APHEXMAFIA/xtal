@@ -137,7 +137,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
         setError(e instanceof Error ? e.message : "Request failed.");
         if (
           e instanceof WireError &&
-          ["TICKER_UNAVAILABLE", "SEASON_CLOSED", "SLIPPAGE"].includes(e.code)
+          ["TICKER_UNAVAILABLE", "SEASON_CLOSED", "SLIPPAGE", "TICKER_PAUSED", "SELL_COOLDOWN", "TRADE_REJECTED"].includes(e.code)
         ) {
           setQuote(null);
           void session.refresh().catch(() => {});

@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createClient } from '@supabase/supabase-js';
-import { addCode, closeAll, connect, freshSeason, local } from '../tests/helpers.ts';
+import { addCode, admit, afterOpening, closeAll, connect, freshSeason, local } from '../tests/helpers.ts';
 
 const root = new URL('../..', import.meta.url).pathname;
 const DB = 'supabase_db_xtal-local';
@@ -26,18 +26,40 @@ const fingerprint = async (c: Awaited<ReturnType<typeof connect>>) => (await c.q
     select 'profiles', count(*), md5(string_agg(p::text, '' order by user_id)) from public.profiles p union all
     select 'invites', count(*), md5(string_agg(i::text, '' order by code)) from public.invite_codes i union all
     select 'ticks', count(*), md5(coalesce(string_agg(t::text, '' order by version), '')) from xtal_private.price_ticks t union all
-    select 'auth_users', count(*), md5(string_agg(u.id || u.email || u.encrypted_password, '' order by u.id)) from auth.users u) x`)).rows[0];
+    select 'auth_users', count(*), md5(string_agg(u.id || u.email || u.encrypted_password, '' order by u.id)) from auth.users u union all
+    select 'identities', count(*), md5(string_agg(i.id::text || i.user_id || i.provider, '' order by i.id)) from auth.identities i union all
+    select 'queue', count(*), md5(string_agg(q::text, '' order by queue_no)) from xtal_private.launch_queue q union all
+    select 'beta', count(*), md5(coalesce(string_agg(b::text, '' order by slot), '')) from xtal_private.beta_accounts b union all
+    select 'seasons', count(*), md5(string_agg(s::text, '' order by id)) from public.seasons s union all
+    select 'tickers', count(*), md5(string_agg(t::text, '' order by id)) from public.tickers t union all
+    select 'history', count(*), md5(coalesce(string_agg(h::text, '' order by season_id, user_id), '')) from public.leaderboard_history h union all
+    select 'config', count(*), md5(string_agg(key || '=' || value, ',' order by key)) from public.config union all
+    select 'engine_config', count(*), md5(string_agg(e::text, '')) from xtal_private.engine_config e union all
+    select 'market_state', count(*), md5(string_agg(m::text, '')) from xtal_private.market_state m union all
+    -- Sequences must resume after the restored maximum, or the next ledger row or queue number collides.
+    select 'sequences', count(*), md5(string_agg(schemaname || '.' || sequencename || '=' || coalesce(last_value, 0), ',' order by schemaname, sequencename))
+      from pg_sequences where schemaname in ('public', 'xtal_private')) x`)).rows[0];
 
 async function main() {
   const { API_URL, ANON_KEY, SERVICE_ROLE_KEY } = local();
   let c = await connect();
+  // Keep the real minute admission job from admitting the waiting player while the clock is past opening.
+  const pauseAdmission = () => c.query(`select cron.unschedule(jobname) from cron.job where jobname = 'xtal_launch_queue_admit'`);
+  await pauseAdmission();
   const { tickers } = await freshSeason(c, 3);
   const admin = createClient(API_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  // A changed setting, like production's hand-set join limit, must survive too.
+  await c.query(`update public.config set value = 60 where key = 'JOIN_RATE_LIMIT'`);
   const names = ['rehearse_a', 'rehearse_b', 'rehearse_c'];
+  // One more player who is still waiting in the launch queue (no trades): their position must survive.
+  const waiting = await admin.auth.admin.createUser({ email: 'rehearse_wait@xtal.local', password: PW, email_confirm: true,
+    user_metadata: { username: 'rehearse_wait', invite_code: await addCode(c) } });
+  if (waiting.error) throw waiting.error;
   for (const n of names) {
     const code = await addCode(c);
     const made = await admin.auth.admin.createUser({ email: `${n}@xtal.local`, password: PW, email_confirm: true, user_metadata: { username: n, invite_code: code } });
     if (made.error) throw made.error;
+    await admit(c, made.data.user.id);
     const api = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } });
     await api.auth.signInWithPassword({ email: `${n}@xtal.local`, password: PW });
     for (const [i, t] of tickers.entries()) {
@@ -82,6 +104,12 @@ async function main() {
   if (JSON.stringify(inv.rows[0].r) !== '[]') throw new Error('invariants violated after restore: ' + JSON.stringify(inv.rows[0].r));
   console.log('invariants: clean');
 
+  // Operational jobs are not data: migrations create the queue and beta-scrub jobs, admin_schedule_jobs the rest.
+  const jobs = (await c.query(`select jobname from cron.job order by jobname`)).rows.map((r) => r.jobname);
+  console.log('jobs after restore (before admin_schedule_jobs):', jobs.join(', '));
+  // The reset put the original launch functions back; after opening again, with the admission job paused.
+  await pauseAdmission();
+  await afterOpening(c);
   // Sequences continue after the restored maximum (a new trade must not collide with a restored ledger id).
   const api = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } });
   const s = await api.auth.signInWithPassword({ email: 'rehearse_a@xtal.local', password: PW });
@@ -92,8 +120,17 @@ async function main() {
   const t = await api.rpc('execute_trade', { p_ticker_id: tickers[0], p_side: 'sell', p_amount: '1000', p_min_out: null });
   if (t.error) throw new Error('post-restore trade failed: ' + t.error.message);
   console.log('sign-in with original password: ok; read: ok; new trade after restore: ok');
+  // Queue state survived: the waiting player signs in but is still held by the launch gate.
+  const w = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } });
+  if ((await w.auth.signInWithPassword({ email: 'rehearse_wait@xtal.local', password: PW })).error) throw new Error('waiting player cannot sign in');
+  const held = await w.rpc('get_snapshot');
+  if (!held.error) throw new Error('a waiting player was let in after restore');
+  const status = await w.rpc('launch_queue_status');
+  if (status.error) throw new Error('queue status unavailable after restore: ' + status.error.message);
+  console.log('waiting player still queued after restore:', JSON.stringify(status.data).replace(/"user_id":"[^"]+",?/g, ''));
   const inv2 = await c.query(`select xtal_private.check_invariants() r`);
   if (JSON.stringify(inv2.rows[0].r) !== '[]') throw new Error('invariants violated after post-restore trade');
+  await c.query(`select cron.schedule('xtal_launch_queue_admit', '* * * * *', 'select xtal_private.admit_launch_batch()')`);
   console.log('RESTORE REHEARSAL PASSED');
   rmSync(dir, { recursive: true, force: true });
   await closeAll();

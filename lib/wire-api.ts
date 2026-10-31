@@ -31,6 +31,7 @@ export const messages: Record<string, string> = {
   RATE_LIMITED: "Wait a moment before trading again.",
   TICKER_PAUSED: "Trading on this coin is paused for a few minutes because its price moved too fast.",
   SELL_COOLDOWN: "You can sell a coin 5 minutes after buying it.",
+  TRADE_REJECTED: "The order was not placed. Refresh and try again.",
   OUTCOME_UNKNOWN:
     "The order outcome is unconfirmed. Check receipts before placing another order.",
 };

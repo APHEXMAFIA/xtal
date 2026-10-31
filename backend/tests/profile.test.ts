@@ -76,20 +76,17 @@ test('previous seasons come from leaderboard history, newest first', async () =>
 test('no season yet: no current standing, no history', async () => {
   await wipe(c);
   const a = await addPlayer(c, 'early_a');
-  const p = await profile(a);
-  assert.equal(p.username, 'early_a');
-  assert.equal(p.current.season, null);
-  assert.equal(p.current.ranked, false);
-  assert.equal(p.current.rank, null);
-  assert.equal(p.current.pct_return_bps, null);
-  assert.equal(p.current.players, '0');
-  assert.deepEqual(p.history, []);
+  // Since the launch gate, every player read needs a fresh open season (launch_season_ready): with none,
+  // even the player's own profile is refused (fail closed), so a failed weekly reset hides the profile page too.
+  await assert.rejects(profile(a), /SEASON_CLOSED/);
+  assert.equal((await c.query('select count(*)::int n from public.seasons')).rows[0].n, 0);
 });
 
 test('missing profile is refused, never created; anon is denied', async () => {
   await freshSeason(c);
   const ghost = randomUUID();
-  await assert.rejects(profile(ghost), /NOT_A_PLAYER/);
+  // No account or no live session: the launch gate refuses before any player check.
+  await assert.rejects(profile(ghost), /SEASON_CLOSED/);
   assert.equal((await c.query('select count(*)::int n from public.profiles where user_id = $1', [ghost])).rows[0].n, 0);
   await assert.rejects(profile(null), /permission denied/);
   const { API_URL, ANON_KEY } = local();

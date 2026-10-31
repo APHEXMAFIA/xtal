@@ -81,6 +81,8 @@ before the engine WHERE fix. They would hide a real alert if left.
 **Stop the market moving:** `admin.ts engine off` / `engine on` (never replays a backlog).
 **Stop everything:** pause the Vercel project (`vercel` dashboard or `update_project`/`pause_project`); the database keeps its state.
 **Roll back the app:** promote the previous READY deployment in Vercel (instant; no database change). Releases are Git-source deployments of one tested commit.
+**A failed or blocked weekly reset:** `run_job('season_clock')` runs at minute 1 of every hour. If the reset throws, it sets `TRADING_HALTED = 1` and writes a `job_failed` alert; if it cannot open a season (no 2-10 approved coins) it leaves the old season open, writes `reset_blocked` and tries again next hour. Either way the public queue does not admit anyone, because admission needs a fresh post-cutoff season (`launch_season_ready()`). Recover: fix the cause, run `select xtal_private.run_job('season_clock');` once (a second run returns `NOT_DUE`, never a second reset), then, only if it had halted, `admin.ts season resume`. A reset that exceeds the job's 120 s statement timeout is cancelled without an alert (only `cron.job_run_details` shows it); check that table after 6:01 PM.
+**Do not run `admin_schedule_jobs` before the beta scrub has finished:** it unschedules every `xtal-%` job, which includes `xtal-beta-scrub`. If it was run, re-create the scrub with `select cron.schedule('xtal-beta-scrub', '* * * * *', 'select xtal_private.scrub_expired_beta()');` (the scrub removes its own job once it has run after the cutoff).
 **Roll back a migration:** migrations are forward-only. Prepare a reverse migration for the specific change and review it; never edit applied files. For data damage, restore from backup (below).
 **Auth, secrets and configuration are not in the database backup:** Auth *users* are (only if `auth.users` and `auth.identities` are dumped, which `scripts/backup.sh` does); Auth *settings*, API keys, Vercel environment variables (`SUPABASE_SECRET_KEY`, `JOIN_IP_HMAC_SECRET`, `CRON_SECRET`), domain and cron settings are not. Keep them in the owner's password manager.
 Changing `JOIN_IP_HMAC_SECRET` only resets pseudonymous rate-limit and shared-browser hashes.
@@ -92,8 +94,14 @@ export with `db dump` and keep off-site copies. Free projects are also paused af
 So today **there is no recovery copy of the database at all.**
 
 ```bash
-cd backend && XTAL_DATABASE_URL='postgresql://postgres:<password>@db.nabjcpynsvmafijknawd.supabase.co:5432/postgres' ./scripts/backup.sh
+cd backend && XTAL_DATABASE_URL='postgresql://postgres@db.nabjcpynsvmafijknawd.supabase.co:5432/postgres' ./scripts/backup.sh
 ```
+
+Leave the password out of the URL; the script asks for it without echoing it, so it never lands in shell history or the
+process list. The direct host is IPv6-only. On 2026-10-31 this Mac reached it over IPv6, but Docker Desktop could not, so
+`backup.sh`'s Docker fallback fails for the direct host: install `pg_dump` (`brew install libpq`, free) or use the
+session pooler URL from the dashboard's Connect panel (`postgres.nabjcpynsvmafijknawd@aws-N-us-east-2.pooler.supabase.com:5432`),
+which the script also accepts.
 
 Writes `~/XTAL-private/backups/xtal-<UTC time>.sql.gz` (mode 0600, refuses any other project). It contains password hashes:
 never commit it, copy it off this Mac. `backup.sh` itself has **not** been run (it needs the database password and
@@ -106,7 +114,8 @@ never commit it, copy it off this Mac. `backup.sh` itself has **not** been run (
 4. Run `select xtal_private.check_invariants();` (must be `[]`), sign in as a restored player with the original password, make one trade.
 5. Re-enter the Auth settings and Vercel variables by hand; re-run `admin_schedule_jobs(true)`; point `NEXT_PUBLIC_SUPABASE_URL` and the keys at the new project if it is new.
 What the rehearsal proved: counts and a checksum of wallets, holdings, ledger, pools, profiles, invites, ticks and Auth users (including password hashes) match after a rebuild from an empty database; invariants clean; original password works; the next trade succeeds (sequences continue). What it did **not** prove: a restore into the hosted project, and the Supabase-managed pieces listed above.
-The earlier rehearsal used two independent dumps and did not test concurrent signup. The revised script uses one dump with explicit table patterns; a full restore rehearsal of the revised script remains required.
+The earlier rehearsal used two independent dumps and did not test concurrent signup. The revised script uses one dump with explicit table patterns. On 2026-10-31 the rehearsal was extended to the launch tables and rerun; see the launch approval packet for its result. It now also checks the launch queue (positions and admission times), the beta registry, seasons, tickers, standings history, config (including a hand-changed value), engine config, market state, Auth identities and every sequence's position.
+**Not in the dump, re-create by hand after a restore:** `auth.sessions` (everyone signs in again; the launch gate needs a live session), the hourly/daily cron jobs (`admin_schedule_jobs(true)`, mindful of the beta-scrub note in section 4), Auth settings, API keys and the Vercel variables.
 
 ## 6. Data the privacy page can state (handoff)
 
@@ -123,4 +132,4 @@ Real names appear nowhere in the product. Players choose their username; the ope
 1. Backups: run `backup.sh` before Nov 2 and on a schedule you will keep (say, before each Sunday reset), or move to Pro (paid; includes daily backups and no pausing). Needs your approval to spend.
 2. Alert destination: pick one (an uptime monitor emailing you; your own phone via the Supabase/Vercel account emails). Needs your account.
 3. Apply the erasure migration and the header change in the next approved release.
-4. Dashboard changes (yours): turn off Auth public sign-up; rename the project (its name contains a personal email address); disable legacy API keys once confirmed unused; remove the Preview scope from the two public Supabase variables.
+4. Dashboard changes (yours): rename the project (its name contains a personal email address). Turn off Auth public sign-up: the repository's `supabase/config.toml` has it off and `join.test.ts` asserts it, but production has it on (checked 2026-10-31), so with a valid invite code someone could sign up through the Auth API directly and skip the join route's per-address rate limit (codes stay single-use). Every account the app makes uses the server's admin call, which this setting does not affect. Disable legacy API keys only after the dashboard shows them unused (the app reads the publishable and secret key variables, but the Vercel values were not inspected). Remove the Preview scope from the two public Supabase variables.

@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
-import { addCode, closeAll, connect, freshSeason, invariants, local } from './helpers.ts';
+import { addCode, admit, closeAll, connect, freshSeason, invariants, local } from './helpers.ts';
 
 let c: pg.Client;
 let tickers: string[];
@@ -19,6 +19,7 @@ async function signedIn(name: string) {
   const made = await admin.auth.admin.createUser({ email: `${name}@xtal.local`, password: PW, email_confirm: true,
                                                    user_metadata: { username: name, invite_code: code } });
   assert.equal(made.error, null);
+  await admit(c, made.data.user!.id); // admitted from the launch queue, as after opening
   const api = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } });
   const s = await api.auth.signInWithPassword({ email: `${name}@xtal.local`, password: PW });
   assert.equal(s.error, null);

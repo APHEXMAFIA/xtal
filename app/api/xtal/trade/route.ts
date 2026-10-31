@@ -1,7 +1,7 @@
 // POST /api/xtal/trade  { tickerId, side, amount, minOut? } — intent only; the database computes everything.
 // Never retried automatically. If the outcome is unknown the response says so (OUTCOME_UNKNOWN)
 // and the client must reconcile via /snapshot (player.last_receipt_id) or /trades before acting again.
-import { fail, fromDbError, ok, parsePositiveInt, readJson, sameOrigin, unauthenticated } from '@/lib/server/http';
+import { fail, ok, parsePositiveInt, readJson, sameOrigin, tradeFailure, unauthenticated } from '@/lib/server/http';
 import { currentUserId, userClient } from '@/lib/server/supabase';
 
 export async function POST(request: Request) {
@@ -25,10 +25,6 @@ export async function POST(request: Request) {
   } catch {
     return fail(503, 'OUTCOME_UNKNOWN');
   }
-  if (result.error) {
-    const mapped = fromDbError(result.error);
-    // Business rejections and auth failures are definite (nothing executed). Anything else is not.
-    return mapped.status === 503 ? fail(503, 'OUTCOME_UNKNOWN') : mapped;
-  }
+  if (result.error) return tradeFailure(result.error);
   return ok({ execution: result.data });
 }

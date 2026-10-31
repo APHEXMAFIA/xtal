@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type pg from 'pg';
 import { createClient } from '@supabase/supabase-js';
-import { addPlayer, asUser, closeAll, connect, freshSeason, local, trade } from './helpers.ts';
+import { addPlayer, admit, asUser, closeAll, connect, freshSeason, local, trade } from './helpers.ts';
 
 let c: pg.Client;
 let tickers: string[];
@@ -91,6 +91,7 @@ test('Data API: authenticated player end to end through PostgREST with a real se
   const code = (await c.query(`insert into public.invite_codes (code, batch) values ('APXQ2345', 'test') returning code`)).rows[0].code;
   const created = await admin.auth.admin.createUser({ email: 'carol_api@xtal.local', password: 'correct-horse-9', email_confirm: true, user_metadata: { username: 'carol_api', invite_code: code } });
   assert.equal(created.error, null);
+  await admit(c, created.data.user!.id); // admitted from the launch queue, as after opening
   const player = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } });
   const signIn = await player.auth.signInWithPassword({ email: 'carol_api@xtal.local', password: 'correct-horse-9' });
   assert.equal(signIn.error, null);

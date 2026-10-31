@@ -1,7 +1,7 @@
 import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type pg from 'pg';
-import { addPlayer, closeAll, connect, freshSeason, invariants, ref, trade, tradeError } from './helpers.ts';
+import { addPlayer, asUser, closeAll, connect, freshSeason, invariants, ref, trade, tradeError } from './helpers.ts';
 
 let c: pg.Client;
 let tickers: string[];
@@ -105,8 +105,9 @@ test('rejects malformed, unsupported and unauthorized input with no partial chan
   // spend down then overspend
   for (let i = 0; i < 2; i++) await trade(c, alice, tickers[i], 'buy', '5000');
   assert.equal(await tradeError(c, alice, tickers[2], 'buy', '100'), 'INSUFFICIENT_CASH');
+  // An identity with no account and no live session is refused by the launch gate before any player check.
   const nobody = '00000000-0000-0000-0000-00000000dead';
-  assert.equal(await tradeError(c, nobody, tickers[0], 'buy', '500'), 'NOT_A_PLAYER');
+  assert.equal(await tradeError(c, nobody, tickers[0], 'buy', '500'), 'SEASON_CLOSED');
   const after = await state(alice, tickers[3]);
   assert.equal(after.wallet, '0');
   assert.equal(before.ledger_rows, String(Number(after.ledger_rows) - 2));
@@ -126,14 +127,7 @@ test('unapproved ticker, halted trading and closed season are rejected', async (
 });
 
 test('quote equals execution for the same state and never writes', async () => {
-  const quote = await (async () => {
-    await c.query('begin');
-    await c.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: alice })]);
-    await c.query('set local role authenticated');
-    const r = (await c.query(`select public.quote_trade($1, 'buy', 2500) r`, [tickers[0]])).rows[0].r;
-    await c.query('commit');
-    return r;
-  })();
+  const quote = await asUser(c, alice, async () => (await c.query(`select public.quote_trade($1, 'buy', 2500) r`, [tickers[0]])).rows[0].r);
   const rows = (await c.query('select count(*) n from public.ledger')).rows[0].n;
   const exec = await trade(c, alice, tickers[0], 'buy', '2500');
   assert.equal(quote.ok, true);
@@ -145,12 +139,10 @@ test('snapshot and leaderboard use liquidation quotes, not spot price', async ()
   const b = await trade(c, alice, tickers[0], 'buy', '5000');
   const bob = await addPlayer(c, 'bob_t');
   void bob;
-  await c.query('begin');
-  await c.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: alice })]);
-  await c.query('set local role authenticated');
-  const snap = (await c.query('select public.get_snapshot() s')).rows[0].s;
-  const lb = (await c.query('select * from public.get_leaderboard()')).rows;
-  await c.query('commit');
+  const { snap, lb } = await asUser(c, alice, async () => ({
+    snap: (await c.query('select public.get_snapshot() s')).rows[0].s,
+    lb: (await c.query('select * from public.get_leaderboard()')).rows,
+  }));
   const liq = ref.sell(BigInt(b.pool_cash), BigInt(b.pool_coins), BigInt(b.coins)).cashOut;
   const nw = 5000n + liq;
   assert.equal(snap.player.net_worth, String(nw));

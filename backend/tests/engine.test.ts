@@ -64,7 +64,8 @@ test('2. 100,000 steps with trades in between: invariants (a)-(d) hold, pools st
           if s % 10 = 0 then
             select user_id into u from public.profiles order by random() limit 1;
             t := live[1 + floor(random() * array_length(live, 1))::int];
-            perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated')::text, true);
+            perform set_config('request.jwt.claims', json_build_object('sub', u, 'role', 'authenticated',
+              'session_id', (select id from auth.sessions where user_id = u limit 1))::text, true);
             select coins into h from public.holdings where user_id = u and ticker_id = t;
             begin
               if coalesce(h, 0) > 0 and random() < 0.5 then

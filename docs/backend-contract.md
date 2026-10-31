@@ -180,9 +180,24 @@ A worse fill is refused with `409 SLIPPAGE`. One trade per player every 2 s (`40
 Fields: `receipt_id, season_id, ticker_id, side, gross_cash, fee, net_cash, coins, wallet_cash,
 holding_coins, pool_cash, pool_coins, executed_at` — the authoritative post-trade state.
 
-Rejections (definite: nothing executed): 409 with one of the business codes; 401; 403 `NOT_A_PLAYER`.
+Rejections (definite: nothing executed): 409 with one of the business codes; 401; 403 `NOT_A_PLAYER` /
+`ACCOUNT_SUSPENDED`. A database rejection (SQLSTATE `XT400` from `xtal_private.raise_code`) rolls the whole
+call back, so it is always definite: a code this list does not know yet comes back as `409 TRADE_REJECTED`,
+never as `OUTCOME_UNKNOWN`. After `TICKER_PAUSED` or `SELL_COOLDOWN`, refetch `/snapshot` (or `/market`) for
+`paused_until` / `sellable_at` and show when trading is possible again; the order can be placed after that time.
 
-**503 `OUTCOME_UNKNOWN`** — the request may or may not have executed. Do not retry automatically.
+**Launch gate (since 2026-10-30):** every player function first checks `market_access_allowed()`: a live Auth
+session, then either a beta account before the beta cutoff, or after public opening an admitted queue member while a
+fresh post-cutoff season is open. Any refusal is `409 SEASON_CLOSED`. That covers not admitted yet, before opening, no
+fresh season (e.g. a failed weekly reset; then even `/profile` is refused), and a signed-out or revoked session whose
+access token has not expired yet. Only a missing or invalid token is `401`. The client cannot tell these apart from the
+code alone; `/queue` (`launch_queue_status`) says whether the player is waiting.
+
+**Ticker ids change every season:** the weekly reset copies the coins into new ticker rows. After a season change,
+refetch `/snapshot` and never send an id from the previous season (it gets `TICKER_UNAVAILABLE`).
+
+**503 `OUTCOME_UNKNOWN`** — the request may or may not have executed (timeout, lost connection, unexpected
+database error). Do not retry automatically.
 Reconcile: before submitting, remember `player.last_receipt_id`; after an unknown outcome, refetch
 `/snapshot` (or `/trades`) and compare. A newer receipt means a trade executed (show it).
 
@@ -193,7 +208,7 @@ Reconcile: before submitting, remember `player.last_receipt_id`; after an unknow
 | `INVALID_AMOUNT` | not a positive integer string in range |
 | `INVALID_SIDE` | side is not buy/sell |
 | `BELOW_MINIMUM` | below `min_trade_cash` (cash basis, see decisions) |
-| `ABOVE_MAXIMUM` | above the ticker's `max_trade_cash` (5% of pool cash) |
+| `ABOVE_MAXIMUM` | above the ticker's `max_trade_cash` (the larger of 5% of pool cash and the starting balance) |
 | `ZERO_OUTPUT` | would receive 0 coins / 0 cash |
 | `INSUFFICIENT_CASH` / `INSUFFICIENT_HOLDINGS` | not enough cash / coins |
 | `TICKER_UNAVAILABLE` | not approved, not in the open season, or unknown |
@@ -202,6 +217,9 @@ Reconcile: before submitting, remember `player.last_receipt_id`; after an unknow
 | `NOT_A_PLAYER` | signed in but no wallet this season |
 | `RATE_LIMITED` | another trade by this player within 2 s (`TRADE_MIN_INTERVAL_MS`) |
 | `SLIPPAGE` | the fill would be worse than `minOut` (price moved since the quote) |
+| `TICKER_PAUSED` | price-band pause on this coin (`PRICE_BAND_*` config); 409, definite; see `paused_until` |
+| `SELL_COOLDOWN` | sell within `SELL_COOLDOWN_SECONDS` of this player's latest buy of the coin; 409, definite; see `sellable_at` |
+| `TRADE_REJECTED` | 409 on `/trade`: a definite database rejection with a code not listed here; nothing executed |
 | `INVALID_VERSION` | 400: `since`/`after` is not a non-negative integer |
 | `INVALID_RANGE` | 400: `/chart` `minutes` is not one of 10, 30, 60, 1440, 10080 |
 | `INVALID_SORT` | 400: `/leaderboard` `sort` is not `return` or `trades` |

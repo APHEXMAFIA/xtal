@@ -62,7 +62,8 @@ test('get_market: version-only when unchanged; pools and ticks after a change; c
   const backfill = (await asPlayer<{ t: any[] }>(a, 'select public.get_ticks($1, 0, 2000) t', [tickers[0]])).t;
   assert.ok(backfill.length >= 2);
   assert.ok(backfill.every((t, i) => i === 0 || BigInt(t.version) > BigInt(backfill[i - 1].version)));
-  await assert.rejects(asPlayer(crypto.randomUUID(), 'select public.get_market(null) m'), /NOT_A_PLAYER/);
+  // No account or no live session: the launch gate refuses before any player check.
+  await assert.rejects(asPlayer(crypto.randomUUID(), 'select public.get_market(null) m'), /SEASON_CLOSED/);
 });
 
 test('min_out rejects a worse fill (SLIPPAGE); one trade per player every 2 seconds', async () => {

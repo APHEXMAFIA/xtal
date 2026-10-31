@@ -8,7 +8,11 @@ const BUSINESS_CODES = new Set([
   'INVALID_AMOUNT', 'INVALID_SIDE', 'BELOW_MINIMUM', 'ABOVE_MAXIMUM', 'ZERO_OUTPUT',
   'INSUFFICIENT_CASH', 'INSUFFICIENT_HOLDINGS', 'TICKER_UNAVAILABLE', 'SEASON_CLOSED',
   'TRADING_HALTED', 'NOT_A_PLAYER', 'RATE_LIMITED', 'SLIPPAGE', 'INVALID_RANGE', 'INVALID_SORT', 'ACCOUNT_SUSPENDED',
+  'TICKER_PAUSED', 'SELL_COOLDOWN',
 ]);
+
+// SQLSTATE of xtal_private.raise_code: a deliberate rejection. Raising aborts the RPC's transaction, so nothing committed.
+const REJECTED_SQLSTATE = 'XT400';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
@@ -32,6 +36,16 @@ export function fromDbError(error: { message?: string; code?: string } | null | 
   if (code === 'NOT_AUTHENTICATED' || JWT_REJECTED.has(error?.code ?? '')) return unauthenticated();
   if (BUSINESS_CODES.has(code)) return fail(code === 'NOT_A_PLAYER' || code === 'ACCOUNT_SUSPENDED' ? 403 : 409, code);
   return unavailable();
+}
+
+// /trade only. Business rejections and auth failures are definite (nothing executed). A raise_code rejection
+// with a code this list does not know yet is still definite: 409 TRADE_REJECTED, never OUTCOME_UNKNOWN.
+// Anything else (timeouts, connection loss, unexpected database errors) may have committed: OUTCOME_UNKNOWN.
+export function tradeFailure(error: { message?: string; code?: string } | null | undefined): Response {
+  const mapped = fromDbError(error);
+  if (mapped.status !== 503) return mapped;
+  if (error?.code === REJECTED_SQLSTATE) return fail(409, 'TRADE_REJECTED');
+  return fail(503, 'OUTCOME_UNKNOWN');
 }
 
 // Positive integer, at most 19 digits and within signed 64-bit range. Kept as a string end to end.

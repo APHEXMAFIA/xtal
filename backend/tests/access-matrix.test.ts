@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createHmac, randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { addCode, closeAll, connect, freshSeason, local } from './helpers.ts';
+import { addCode, admit, closeAll, connect, freshSeason, local } from './helpers.ts';
 
 let c: pg.Client;
 let tickers: string[];
@@ -23,6 +23,7 @@ async function player(name: string): Promise<{ id: string; api: SupabaseClient }
   const created = await admin.auth.admin.createUser({ email: `${name}@xtal.local`, password: PW, email_confirm: true,
                                                       user_metadata: { username: name, invite_code: code } });
   assert.equal(created.error, null);
+  await admit(c, created.data.user!.id); // admitted from the launch queue, as after opening
   const api = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } });
   assert.equal((await api.auth.signInWithPassword({ email: `${name}@xtal.local`, password: PW })).error, null);
   return { id: created.data.user!.id, api };
@@ -197,8 +198,9 @@ test('sessions: forged, expired and unknown-user tokens are refused', async () =
     return `${body}.${createHmac('sha256', secret).update(body).digest('base64url')}`;
   })());
   assert.deepEqual((await ghost.from('wallets').select('cash')).data, []);
-  assert.match((await ghost.rpc('get_snapshot')).error?.message ?? '', /NOT_A_PLAYER/);
-  assert.match((await ghost.rpc('execute_trade', { p_ticker_id: tickers[0], p_side: 'buy', p_amount: '500' })).error?.message ?? '', /NOT_A_PLAYER/);
+  // No account or no live session: the launch gate refuses before any player check.
+  assert.match((await ghost.rpc('get_snapshot')).error?.message ?? '', /SEASON_CLOSED/);
+  assert.match((await ghost.rpc('execute_trade', { p_ticker_id: tickers[0], p_side: 'buy', p_amount: '500' })).error?.message ?? '', /SEASON_CLOSED/);
 });
 
 test('Realtime and Storage expose nothing: no published tables, no buckets or storage policies', async () => {
