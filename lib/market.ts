@@ -10,6 +10,8 @@ export type MarketTicker = {
   /** Normalized illustrative chart coordinates, never financial inputs. */
   sampleTrend: readonly number[] | null;
   status: "open" | "halted" | "unavailable";
+  /** Live coins only: when player trading resumes after a price-band pause. */
+  pausedUntil?: string | null;
 };
 export type MarketFilter = "all" | "popular";
 export function direction(

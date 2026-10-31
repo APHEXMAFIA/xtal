@@ -455,6 +455,18 @@ button {
   font-weight: 650;
   white-space: nowrap;
 }
+.trend-label.paused {
+  color: var(--muted);
+  border-color: var(--line);
+}
+.trade-guard {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 12px;
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
 .change-period {
   color: var(--muted);
   font-size: 0.8em;

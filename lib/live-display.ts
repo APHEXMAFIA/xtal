@@ -30,6 +30,7 @@ export function liveTicker(t: WireTicker, status?: string): MarketTicker {
     price: price(t.price_e8),
     seasonChange: percentText(t.change_bps),
     sampleTrend: null,
+    pausedUntil: t.paused_until ?? null,
     status:
       status === "open"
         ? "open"

@@ -19,6 +19,8 @@ export type WireTicker = {
   seed_cash: string;
   seed_coins: string;
   change_bps: string;
+  /** Set while player trading on this coin is paused after a fast price move. */
+  paused_until?: string | null;
 };
 export type WirePlayer = {
   username: string;
@@ -35,6 +37,8 @@ export type WireHolding = {
   ticker_id: string;
   coins: string;
   liquidation_value: string;
+  /** Set while this holding is inside the sell cooldown after a buy. */
+  sellable_at?: string | null;
 };
 export type WireStanding = {
   trades?: string;
@@ -87,6 +91,8 @@ export type WireQuote = {
   pool_cash?: string;
   pool_coins?: string;
   quoted_at?: string;
+  paused_until?: string;
+  sellable_at?: string;
 };
 export type WireExecution = {
   receipt_id: string;
@@ -147,14 +153,14 @@ export type WireMarket = {
   version: string;
   changed: boolean;
   season: { id: string; status: SeasonStatus } | null;
-  pools?: { ticker_id: string; cash: string; coins: string }[];
+  pools?: { ticker_id: string; cash: string; coins: string; paused_until?: string | null }[];
   ticks?: WireTick[];
   ticks_truncated?: boolean;
   server_time?: string;
   poll_ms?: number;
   regime?: "active" | "after_hours" | "quiet";
   catchup?: WireCatchup | null;
-  me?: { cash: string; holdings: { ticker_id: string; coins: string }[]; last_receipt_id: string | null } | null;
+  me?: { cash: string; holdings: { ticker_id: string; coins: string; sellable_at?: string | null }[]; last_receipt_id: string | null } | null;
 };
 export type WireCatchup = { step_no: string; moves: { ticker_id: string; bps: number }[] };
 export type WireChartPoint = { t: string; version: string; price_e8: string; catchup?: boolean };

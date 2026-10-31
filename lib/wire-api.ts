@@ -29,6 +29,8 @@ export const messages: Record<string, string> = {
   TRADING_HALTED: "Trading is halted.",
   NOT_A_PLAYER: "You are not in this season.",
   RATE_LIMITED: "Wait a moment before trading again.",
+  TICKER_PAUSED: "Trading on this coin is paused for a few minutes because its price moved too fast.",
+  SELL_COOLDOWN: "You can sell a coin 5 minutes after buying it.",
   OUTCOME_UNKNOWN:
     "The order outcome is unconfirmed. Check receipts before placing another order.",
 };
@@ -127,6 +129,7 @@ export function validateSnapshot(v: unknown): SnapshotResponse {
     );
     ids.add(t.id);
     check(signed(t.change_bps));
+    if (t.paused_until != null) check(time(t.paused_until));
     for (const key of [
       "pool_cash",
       "pool_coins",
@@ -137,10 +140,12 @@ export function validateSnapshot(v: unknown): SnapshotResponse {
     ])
       check(integer(t[key]));
   }
-  for (const h of s.holdings)
+  for (const h of s.holdings) {
     check(
       integer(h.ticker_id) && integer(h.coins) && integer(h.liquidation_value),
     );
+    if (h.sellable_at != null) check(time(h.sellable_at));
+  }
   r.leaderboard.forEach(validateStanding);
   r.seasons.forEach(season);
   return r as SnapshotResponse;
@@ -161,12 +166,12 @@ export function validateMarket(v: unknown): WireMarket {
   if (r.regime !== undefined) check(["active", "after_hours", "quiet"].includes(r.regime));
   if (r.changed) {
     check(Array.isArray(r.pools) && Array.isArray(r.ticks) && typeof r.ticks_truncated === "boolean");
-    for (const p of r.pools) check(integer(p.ticker_id) && integer(p.cash) && BigInt(p.cash) > 0n && integer(p.coins) && BigInt(p.coins) > 0n);
+    for (const p of r.pools) check(integer(p.ticker_id) && integer(p.cash) && BigInt(p.cash) > 0n && integer(p.coins) && BigInt(p.coins) > 0n && (p.paused_until == null || time(p.paused_until)));
     for (const t of r.ticks) { validateTick(t); check(integer(t.ticker_id)); if (t.catchup !== undefined) check(typeof t.catchup === "boolean"); }
     if (r.me !== undefined && r.me !== null) {
       const me = record(r.me);
       check(integer(me.cash) && nullable(me.last_receipt_id, integer) && Array.isArray(me.holdings));
-      me.holdings.forEach((h: any) => check(integer(h.ticker_id) && integer(h.coins)));
+      me.holdings.forEach((h: any) => check(integer(h.ticker_id) && integer(h.coins) && (h.sellable_at == null || time(h.sellable_at))));
     }
   }
   if (r.catchup !== undefined && r.catchup !== null) {

@@ -9,6 +9,7 @@ import type { MarketTicker } from "@/lib/market";
 import type { WireQuote, WireExecution } from "@/lib/wire";
 import { localQuote, submitPreviewTrade } from "@/lib/trade-preview";
 import { atomsToInput, maxSellAtoms, tradeLimitMessage } from "@/lib/trade-ui";
+import { cooldownNote, pausedNote } from "@/lib/pump-guard";
 export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: MarketTicker; initialSide?: "buy" | "sell" }) {
   const session = useLiveMarket()!;
   const { preferences } = useInterfacePreferences();
@@ -32,7 +33,13 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
   const amount = amounts[side],
     atoms = toAtoms(amount, side === "buy" ? 2 : 6),
     { data } = session;
+  const now = session.data.snapshot.server_time;
+  const paused = pausedNote(ticker.symbol, rawTicker?.paused_until, now);
+  const cooldown = side === "sell"
+    ? cooldownNote(ticker.symbol, session.data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)?.sellable_at, now)
+    : null;
   const unavailable =
+    !!paused ||
     session.busy ||
     session.reviewOnly ||
     session.paused ||
@@ -220,6 +227,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
           </>
           : rawTicker && <span>Maximum per trade: {formatAmount(cash(rawTicker.max_trade_cash))} XT</span>}
         </div>
+        {(paused || cooldown) && <p className="trade-guard" role="status">{paused || cooldown}</p>}
         <p className="field-error" id="live-trade-error" role="alert">
           {error || limitIssue}
         </p>

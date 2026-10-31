@@ -77,7 +77,8 @@ export async function wipe(c: pg.Client) {
       when 'START_BALANCE' then 10000 when 'FEE_BPS' then 100 when 'MAX_TRADE_PCT_BPS' then 500
       when 'MIN_TRADE' then 100 when 'POOL_SEED_CASH' then 100000
       when 'TRADING_HALTED' then 0 when 'JOIN_RATE_LIMIT' then 10 when 'JOIN_RATE_WINDOW_SECONDS' then 900
-      when 'TRADE_MIN_INTERVAL_MS' then 0 end;
+      when 'TRADE_MIN_INTERVAL_MS' then 0 when 'SELL_COOLDOWN_SECONDS' then 0 when 'PRICE_BAND_BPS' then 0
+      when 'PRICE_BAND_WINDOW_SECONDS' then 300 when 'PRICE_BAND_PAUSE_SECONDS' then 180 end;
     -- Engine: launch defaults but OFF, so trade tests see exact pool numbers. engine.test.ts turns it on.
     delete from xtal_private.engine_config;
     insert into xtal_private.engine_config (id, engine_enabled) values (true, false);

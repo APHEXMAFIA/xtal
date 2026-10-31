@@ -5,6 +5,7 @@ import { priceObservations } from "@/lib/chart-display";
 import { percentText, tickPoints } from "@/lib/live-display";
 import { chartKey } from "@/lib/market-state";
 import { windowChangeBps, windowLabel } from "@/lib/window-change";
+import { stillAhead } from "@/lib/pump-guard";
 import { sampleChartWindow, type ChartRange } from "@/lib/chart";
 import { useId } from "react";
 import { Money } from "./brand";
@@ -154,6 +155,8 @@ export function TickerCard({
   onOpen: (ticker: MarketTicker, trigger: HTMLButtonElement) => void;
 }) {
   const { change } = useWindowChange(ticker, range);
+  const now = useLiveMarket()?.data.snapshot.server_time;
+  const paused = !!now && stillAhead(ticker.pausedUntil, now);
   return (
     <button
       className="ticker-card"
@@ -169,8 +172,10 @@ export function TickerCard({
           </span>
           <span className="card-return">
             <Change ticker={ticker} range={range} />
-            <span className={`trend-label ${direction(change)}`}>
-              {direction(change) === "positive"
+            <span className={`trend-label ${paused ? "paused" : direction(change)}`}>
+              {paused
+                ? "Paused"
+                : direction(change) === "positive"
                 ? "Rising"
                 : direction(change) === "negative"
                   ? "Falling"

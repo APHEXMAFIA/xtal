@@ -47,7 +47,7 @@ export function applyMarket(data: SnapshotResponse, market: WireMarket): Snapsho
         const p = pools.get(t.id);
         if (!p)
             return t;
-        return { ...t, pool_cash: p.cash, pool_coins: p.coins, price_e8: priceE8(BigInt(p.cash), BigInt(p.coins)).toString(), max_trade_cash: maxTradeCash(BigInt(p.cash), BigInt(old.rules.max_trade_pct_bps), BigInt(old.rules.max_trade_floor_cash ?? "0")).toString(), change_bps: changeBps(BigInt(p.cash), BigInt(p.coins), BigInt(t.seed_cash), BigInt(t.seed_coins)).toString() };
+        return { ...t, pool_cash: p.cash, pool_coins: p.coins, price_e8: priceE8(BigInt(p.cash), BigInt(p.coins)).toString(), max_trade_cash: maxTradeCash(BigInt(p.cash), BigInt(old.rules.max_trade_pct_bps), BigInt(old.rules.max_trade_floor_cash ?? "0")).toString(), change_bps: changeBps(BigInt(p.cash), BigInt(p.coins), BigInt(t.seed_cash), BigInt(t.seed_coins)).toString(), paused_until: p.paused_until ?? null };
     });
     const rawHoldings = market.me === undefined ? old.holdings : market.me?.holdings ?? [];
     const holdings = rawHoldings.map(h => {
