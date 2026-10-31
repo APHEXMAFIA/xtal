@@ -257,8 +257,8 @@ test('beta Auth deletion through the cleanup route: refused without the secret, 
   await stageTickers(c, 2);
   await c.query(`select xtal_private.admin_start_first_season($1)`, [betaEnd]);
   const ids = [await betaAccount(1, 'beta_tester_1', true), await betaAccount(2, 'beta_tester_2', true)];
-  // The local app's cron secret, read from its own env file; never printed.
-  const secret = /^CRON_SECRET=(.+)$/m.exec(readFileSync(new URL('../../.env.local', import.meta.url), 'utf8'))?.[1]?.trim();
+  // The local app's cron secret (its environment, else its env file); never printed.
+  const secret = process.env.CRON_SECRET ?? /^CRON_SECRET=(.+)$/m.exec(readFileSync(new URL('../../.env.local', import.meta.url), 'utf8'))?.[1]?.trim();
   assert.ok(secret);
   const run = (auth?: string) => fetch(APP + '/api/cron/beta-cleanup', { headers: auth ? { authorization: auth } : {} });
   assert.equal((await run()).status, 401);
