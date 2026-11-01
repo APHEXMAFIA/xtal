@@ -143,6 +143,7 @@ test("repeated confirmation during a slow rejection sends one order (mock transp
   await page.goto(BASE); await openTrade(page);
   await page.locator(".trade-button").click();
   await expect.poll(() => state.orders.length).toBe(1);
+  await expect(page.locator(".uncertain-order")).toHaveCount(0);
   await page.locator(".trade-area form").evaluate(form => {
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
