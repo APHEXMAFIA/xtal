@@ -58,7 +58,7 @@ export function OperatorWorkspace({ snapshot }: { snapshot: OperatorSnapshot }) 
       </section>
       <section className="operator-section" aria-labelledby="operator-players-title">
         <div className="operator-section-title"><div><p className="operator-eyebrow">ACCOUNTS</p><h2 id="operator-players-title">Players</h2></div><span>{players.length} shown</span></div>
-        <div className="operator-filters"><label className="operator-search">Search players<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search usernames" autoComplete="off" /></label>
+        <div className="operator-filters"><label className="operator-search">Filter this page<input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search usernames" autoComplete="off" /></label>
           <label className="operator-search">Status<select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{statuses.map((item) => <option key={item} value={item}>{item}</option>)}</select></label></div>
         {players.length ? <div className="operator-table-wrap"><table className="operator-table"><caption className="operator-sr-only">Player accounts and current season values</caption>
           <thead><tr><th scope="col">Player</th><th scope="col">Status</th><th scope="col">Cash</th><th scope="col">Portfolio value</th><th scope="col">Rank</th><th scope="col">Return</th></tr></thead>
