@@ -201,7 +201,7 @@ database error). Do not retry automatically.
 Reconcile: before submitting, remember `player.last_receipt_id`; after an unknown outcome, refetch
 `/snapshot` (or `/trades`) and compare. A newer receipt means a trade executed (show it).
 
-### Request identity (proposed 2026-10-31; migration `20261031120000_trade_request_identity.sql`; branch only, not released)
+### Request identity (2026-11-01; migration `20261101120000_trade_request_identity.sql`; prepared, not released until approved)
 
 Without it, a lost response after a committed trade can only be reconciled by comparing receipts, and nothing
 stops a retry from trading twice. With it, an order has an identity the client chooses, and the database keeps the
