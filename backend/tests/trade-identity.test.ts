@@ -213,7 +213,7 @@ test('abandon markers are bounded per player', async () => {
   assert.equal((await once(a, randomUUID(), tickers[0], 'buy', '1000')).error, null);
 });
 
-test('erasure still works for a player who has request records, and pruning removes only old ones', async () => {
+test('erasure still works for a player who has request records, and pruning drops old abandoned markers only', async () => {
   ({ tickers } = await freshSeason(c, 3));
   const a = await player('ident_erase');
   const id = randomUUID();
@@ -222,10 +222,17 @@ test('erasure still works for a player who has request records, and pruning remo
   assert.equal(erased.action, 'erased');
   assert.equal((await c.query(`select count(*)::int n from xtal_private.trade_requests where user_id = $1`, [a.id])).rows[0].n, 1);
   await c.query(`update xtal_private.trade_requests set created_at = now() - interval '20 days' where user_id = $1`, [a.id]);
+  await c.query(`insert into xtal_private.trade_requests (user_id, request_id, status, created_at)
+                 values ($1, $2, 'abandoned', now() - interval '20 days')`, [a.id, randomUUID()]);
   const b = await player('ident_keep');
-  assert.equal((await once(b, randomUUID(), tickers[0], 'buy', '1000')).error, null);
+  const kept = randomUUID();
+  assert.equal((await once(b, kept, tickers[0], 'buy', '1000')).error, null);
+  const trades = (await c.query(`select count(*)::int n from public.ledger where user_id = $1 and type = 'buy'`, [b.id])).rows[0].n;
+  // Abandoned markers age out. Executed ids do not: deleting one would let that id trade again.
   assert.equal(Number((await c.query(`select xtal_private.prune_trade_requests() n`)).rows[0].n), 1);
-  assert.equal((await c.query(`select count(*)::int n from xtal_private.trade_requests`)).rows[0].n, 1);
+  assert.equal((await c.query(`select count(*)::int n from xtal_private.trade_requests where status = 'executed'`)).rows[0].n, 2);
+  assert.equal((await once(b, kept, tickers[0], 'buy', '1000')).data.replayed, true);
+  assert.equal((await c.query(`select count(*)::int n from public.ledger where user_id = $1 and type = 'buy'`, [b.id])).rows[0].n, trades);
   assert.deepEqual(await invariants(c), []);
 });
 

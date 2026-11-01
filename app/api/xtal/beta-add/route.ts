@@ -56,14 +56,14 @@ export async function POST(request: Request) {
       if (info.error || !info.data?.user_id) return failure();
     }
   }
-  // Resumed after the user existed but before a login code was stored: make the Auth password the code being
-  // registered, so the stored digest and the real password cannot disagree.
-  if (info.data.login_set !== true) {
-    const aligned = await admin.auth.admin.updateUserById(info.data.user_id, { password });
-    if (aligned.error) return failure();
-  }
+  // Claim the digest before touching the Auth password. Two overlapping calls can both observe
+  // login_set=false; the row lock lets one digest win, and the loser must not overwrite the password
+  // that matches the winner. A retry after a stored digest still aligns the password, so a lost
+  // password update cannot leave the two disagreeing.
   const stored = await admin.rpc('server_beta_set_login_code', { p_slot: slot, p_username: username, p_digest: digest(password) });
   if (stored.error || stored.data !== true) return failure();
+  const aligned = await admin.auth.admin.updateUserById(info.data.user_id, { password });
+  if (aligned.error) return failure();
   const finish = await admin.rpc('server_beta_add_finish', { p_digest: tokenDigest });
   if (finish.error || finish.data !== true) return failure();
   return Response.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
