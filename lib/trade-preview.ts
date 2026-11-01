@@ -1,7 +1,7 @@
 import { evaluateTrade } from "./economy";
 import { quotedIntent } from "./live-display";
 import { stillAhead } from "./pump-guard";
-import type { Intent, WireQuote, WireSnapshot, WireExecution } from "./wire";
+import type { Intent, WireQuote, WireSnapshot, TradeReceipt } from "./wire";
 export function localQuote(snapshot: WireSnapshot, intent: Intent): WireQuote {
     const t = snapshot.tickers.find(t => t.id === intent.tickerId);
     if (!t || !snapshot.season)
@@ -21,11 +21,12 @@ export function localQuote(snapshot: WireSnapshot, intent: Intent): WireQuote {
 }
 /** One explicit trade, then at most one read-only re-quote. Never automatically re-execute. */
 export async function submitPreviewTrade(api: {
-    trade: (i: Intent) => Promise<WireExecution>;
+    trade: (i: Intent) => Promise<TradeReceipt>;
     quote: (i: Intent) => Promise<WireQuote>;
 }, intent: Intent, quote: WireQuote, season: string) {
     try {
-        return { kind: "executed" as const, execution: await api.trade(quotedIntent(intent, quote, season)) };
+        const receipt = await api.trade(quotedIntent(intent, quote, season));
+        return { kind: "executed" as const, execution: receipt.execution, replayed: receipt.replayed };
     }
     catch (error) {
         if (!(error && typeof error === "object" && "code" in error && error.code === "SLIPPAGE"))

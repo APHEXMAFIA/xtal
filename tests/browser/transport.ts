@@ -39,6 +39,7 @@ export async function mockMarket(context: BrowserContext) {
       points: [{ t: "2026-11-02T14:01:00Z", version: "0", price_e8: "140000" }, { t: at, version: "1", price_e8: "150000" }] } });
     if (name === "leaderboard") return send({ leaderboard: state.data.leaderboard });
     if (name === "trades") return send({ trades: state.trades });
+    if (name === "resolve") return send({ error: { code: "UNAVAILABLE" } }, 503);
     if (name === "trade") {
       state.orders.push(route.request().postDataJSON());
       if (state.hold) await new Promise<void>(resolve => { state.release = resolve; });

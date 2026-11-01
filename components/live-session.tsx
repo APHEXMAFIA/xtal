@@ -5,7 +5,8 @@ import { usePortfolioHistory } from "./use-portfolio-history";
 import { usePendingTrade } from "./use-pending-trade";
 import type { PortfolioObservation } from "@/lib/portfolio-observations";
 import { liveApi, handleSession, validateMarket } from "@/lib/wire-api";
-import type { SnapshotResponse, WireTick, WireChartPoint, Intent, WireMarket } from "@/lib/wire";
+import { browserPendingTrades, tradePostInFlight } from "@/lib/pending-trade";
+import type { SnapshotResponse, WireTick, WireChartPoint, Intent, WireMarket, TradeReceipt } from "@/lib/wire";
 import { MarketStore } from "@/lib/market-store";
 import { MarketPolling, MarketTabs } from "@/lib/market-polling";
 import { CatchupSeen } from "@/lib/market-state";
@@ -42,6 +43,8 @@ type MarketSession = {
     uncertain: UncertainOrder | null;
     orderBlocked?: boolean;
     orderWarning?: string;
+    settledReceipt?: TradeReceipt | null;
+    settledNote?: string;
     setUncertain: (value: UncertainOrder | null) => void;
 };
 export const Live = createContext<MarketSession | null>(null);
@@ -50,6 +53,7 @@ export function MarketStatus() {
     const session = useLiveMarket();
     return <>{session?.paused && <button type="button" className="market-pause" onClick={session.resume}>Paused, tap to resume</button>}
     {session?.orderWarning && <p className="catchup-banner" role="alert">{session.orderWarning} <Link href="/privacy">Support and recovery information</Link></p>}
+    {session?.settledNote && <p className="catchup-banner" role="status">{session.settledNote}</p>}
     {session?.catchupNotice && <p className="catchup-banner" role="status">{session.catchupNotice}</p>}</>;
 }
 export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
@@ -67,7 +71,9 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
         return () => document.documentElement.removeAttribute("data-after-hours");
     }, [afterHours]);
     const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState<UncertainOrder | null>(null);
+    const [settledReceipt, setSettledReceipt] = useState<TradeReceipt | null>(null), [settledNote, setSettledNote] = useState("");
     const recovery = usePendingTrade(data?.snapshot.player.username);
+    const resumeStarted = useRef(false);
     const restoredUncertain = recovery.record ? { baseline: recovery.record.baseline, intent: recovery.record.intent } : null;
     const storeRef = useRef<MarketStore | null>(null), pollRef = useRef<() => void>(() => { }), resumeRef = useRef<() => void>(() => { });
     const { series, warning, clear } = usePortfolioHistory(data?.snapshot ?? null);
@@ -79,6 +85,30 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
             throw new Error("Market unavailable");
         return storeRef.current.data;
     }, []);
+    const account = data?.snapshot.player.username;
+    useEffect(() => {
+        if (!account || !recovery.ready || resumeStarted.current) return;
+        const record = recovery.record;
+        if (!record?.requestId) {
+            resumeStarted.current = true;
+            return;
+        }
+        if (tradePostInFlight(record.id)) return;
+        resumeStarted.current = true;
+        void browserPendingTrades(account).resume(liveApi.resolveTrade).then((result) => {
+            if (!result) return;
+            if ("execution" in result) {
+                setSettledReceipt(result);
+                setSettledNote(`Receipt #${result.execution.receipt_id} confirmed.`);
+                setUncertain(null);
+                void refresh().catch(() => {});
+            } else {
+                setSettledReceipt(null);
+                setSettledNote("The earlier order was not placed.");
+                setUncertain(null);
+            }
+        }).catch((e) => { handleSession(e); });
+    }, [account, recovery.ready, recovery.record, refresh]);
     useEffect(() => {
         let active = true, frame: number | undefined, rankTimer: ReturnType<typeof setTimeout> | undefined;
         let poller: MarketPolling | undefined, tabs: MarketTabs | undefined;
@@ -239,7 +269,7 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
     if (!data)
         return <div className="profile-page"><header className="profile-topbar"><Brand /></header><main className="profile-main"><h1>Market</h1>{error ? <section className="empty-state"><h2>Market unavailable</h2><p role="alert">{error}</p><button className="button" onClick={() => window.location.reload()}>Retry</button><p><Link href="/sign-in">Sign in</Link></p></section> : <p role="status">Loading market…</p>}</main></div>;
     const tickers = data.snapshot.tickers.map(t => liveTicker(t, data.snapshot.season?.status));
-    return <Live.Provider value={{ data, error, histories: {}, historyErrors, charts, watchChart, retryChart, paused, resume: () => resumeRef.current(), catchupNotice: notice, afterHours, valuationEstimated: estimated, portfolioHistory: series.points, portfolioWarning: warning, clearPortfolioHistory: clear, refresh, busy, setBusy, uncertain: restoredUncertain ?? uncertain, setUncertain, orderBlocked: !recovery.ready || !!recovery.error || !!recovery.record, orderWarning: recovery.error || (recovery.record ? "An earlier order is pending or unresolved. New orders remain blocked in this browser, including after navigation or reload." : "") }}>
+    return <Live.Provider value={{ data, error, histories: {}, historyErrors, charts, watchChart, retryChart, paused, resume: () => resumeRef.current(), catchupNotice: notice, afterHours, valuationEstimated: estimated, portfolioHistory: series.points, portfolioWarning: warning, clearPortfolioHistory: clear, refresh, busy, setBusy, uncertain: restoredUncertain ?? uncertain, setUncertain, settledReceipt, settledNote, orderBlocked: !recovery.ready || !!recovery.error || !!recovery.record, orderWarning: recovery.error || (recovery.record ? "An earlier order is pending or unresolved. New orders remain blocked in this browser, including after navigation or reload." : "") }}>
     <PreferencesProvider key={data.snapshot.player.username} scope={`account:${data.snapshot.player.username}`}>
       {inspectId ? <LiveInspect id={inspectId} range={initialRange}/> : <TradingApp initialPage={initialPage} tickers={tickers} popularIds={[]} preview={false} accountUsername={data.snapshot.player.username}/>}
     </PreferencesProvider>

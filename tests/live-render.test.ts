@@ -91,6 +91,7 @@ test("live trade ticket needs an explicit quote and blocks execution while stale
   assert.ok(!html.includes("Confirm buy"));
   assert.ok(html.includes("No confirmed order"));
   assert.ok(render(child, { error: "stale" }).includes('disabled=""'));
+  assert.ok(render(child, { busy: true }).includes('disabled=""'));
   assert.ok(
     render(child, {
       uncertain: {
