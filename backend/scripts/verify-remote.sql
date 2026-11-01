@@ -7,13 +7,13 @@ expected_tables(schema_name, table_name) as (values
   ('public','ledger'),('public','leaderboard_history'),
   ('xtal_private','name_filter_terms'),('xtal_private','admin_alerts'),('xtal_private','join_attempts'),
   ('xtal_private','engine_config'),('xtal_private','engine_secret'),('xtal_private','engine_errors'),('xtal_private','browser_signins'),('xtal_private','market_state'),('xtal_private','price_ticks'),
-  ('xtal_private','price_candles'),('xtal_private','leaderboard_cache'),('xtal_private','job_heartbeat')),
+  ('xtal_private','price_candles'),('xtal_private','leaderboard_cache'),('xtal_private','job_heartbeat'),('xtal_private','trade_requests')),
 api_roles(r) as (values ('anon'),('authenticated'),('service_role')),
 player_fns(sig) as (values
   ('public.quote_trade(bigint,text,bigint)'),
   ('public.get_snapshot()'),('public.get_leaderboard(bigint,text)'),
   ('public.get_my_trades(bigint,integer)'),('public.get_seasons()'),('public.get_profile()'),
-  ('public.execute_trade(bigint,text,bigint,bigint)'),('public.get_market(bigint)'),('public.get_chart(bigint,integer)'),
+  ('public.execute_trade(bigint,text,bigint,bigint)'),('public.execute_trade_once(uuid,bigint,text,bigint,bigint)'),('public.resolve_trade_request(uuid)'),('public.get_market(bigint)'),('public.get_chart(bigint,integer)'),
   ('public.get_ticks(bigint,bigint,integer)'),('public.get_candles(bigint,bigint)')),
 server_fns(sig) as (values
   ('public.server_join_attempt(text)'),('public.server_weekly_reset()'),('public.server_invariant_check()'),

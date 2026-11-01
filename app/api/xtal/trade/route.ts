@@ -1,7 +1,9 @@
-// POST /api/xtal/trade  { tickerId, side, amount, minOut? } — intent only; the database computes everything.
-// Never retried automatically. If the outcome is unknown the response says so (OUTCOME_UNKNOWN)
-// and the client must reconcile via /snapshot (player.last_receipt_id) or /trades before acting again.
-import { fail, ok, parsePositiveInt, readJson, sameOrigin, tradeFailure, unauthenticated } from '@/lib/server/http';
+// POST /api/xtal/trade  { tickerId, side, amount, minOut?, requestId? } — intent only; the database computes everything.
+// Never retried automatically. With a requestId (UUID chosen by the client, one per order) the order has an identity:
+// sending the same id and intent again returns the stored receipt ({replayed:true}) instead of trading twice, and an
+// unknown outcome (OUTCOME_UNKNOWN) is settled for good with POST /api/xtal/trade/resolve. Without a requestId the
+// order behaves as before and an unknown outcome must be reconciled via /snapshot (player.last_receipt_id) or /trades.
+import { fail, ok, parsePositiveInt, parseRequestId, readJson, sameOrigin, tradeFailure, unauthenticated } from '@/lib/server/http';
 import { currentUserId, userClient } from '@/lib/server/supabase';
 
 export async function POST(request: Request) {
@@ -16,15 +18,19 @@ export async function POST(request: Request) {
   if (side !== 'buy' && side !== 'sell') return fail(400, 'INVALID_SIDE');
   if (!tickerId) return fail(400, 'TICKER_UNAVAILABLE');
   if (!amount) return fail(400, 'INVALID_AMOUNT');
+  const requestId = body?.requestId === undefined ? null : parseRequestId(body.requestId);
+  if (body?.requestId !== undefined && !requestId) return fail(400, 'INVALID_REQUEST_ID');
   const client = await userClient();
   if (!(await currentUserId(client))) return unauthenticated();
 
   let result;
   try {
-    result = await client.rpc('execute_trade', { p_ticker_id: tickerId, p_side: side, p_amount: amount, p_min_out: minOut });
+    result = requestId
+      ? await client.rpc('execute_trade_once', { p_request_id: requestId, p_ticker_id: tickerId, p_side: side, p_amount: amount, p_min_out: minOut })
+      : await client.rpc('execute_trade', { p_ticker_id: tickerId, p_side: side, p_amount: amount, p_min_out: minOut });
   } catch {
     return fail(503, 'OUTCOME_UNKNOWN');
   }
   if (result.error) return tradeFailure(result.error);
-  return ok({ execution: result.data });
+  return requestId ? ok({ execution: result.data.execution, replayed: result.data.replayed === true }) : ok({ execution: result.data });
 }
