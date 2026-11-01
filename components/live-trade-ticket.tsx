@@ -162,17 +162,20 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
     try {
       const unknown = session.uncertain;
       if (!unknown) return;
-      const rows = await liveApi.trades();
-      const newer = rows.filter(
-        (t) =>
-          unknown.baseline === null ||
-          BigInt(t.receipt_id) > BigInt(unknown.baseline),
-      );
-      setReconciliation(
-        newer.length
-          ? `New receipts found: ${newer.map((t) => "#" + t.receipt_id).join(", ")}. These do not identify the unresolved request. New orders remain blocked until its outcome can be verified.`
-          : "No newer receipts are visible yet. This does not prove the order failed. Wait and check again.",
-      );
+      const store = browserPendingTrades(data.snapshot.player.username);
+      const record = store.read();
+      if (record?.v !== 2) {
+        setReconciliation("This older order needs support to verify its outcome. New orders remain blocked.");
+        return;
+      }
+      const result = await store.resolve(liveApi.resolveTrade);
+      session.setUncertain(null);
+      if (result.status === "executed") {
+        if (result.execution.ticker_id === ticker.id && result.execution.side === side) setExecution(result.execution);
+        setReconciliation(`Order confirmed: receipt #${result.execution.receipt_id}.`);
+      } else {
+        setReconciliation("The order did not execute. You can make a new trade.");
+      }
       await session.refresh().catch(() => {});
     } catch (e) {
       handleSession(e);
@@ -295,11 +298,11 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
             disabled={pending}
             onClick={() => void reconcile()}
           >
-            Check receipts
+            Check order status
           </button>
-          <p role="status">{reconciliation}</p>
         </section>
       )}
+      {reconciliation && <p role="status">{reconciliation}</p>}
       {session.error && (
         <p role="status">Trading is paused until market data refreshes.</p>
       )}

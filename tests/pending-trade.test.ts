@@ -15,9 +15,11 @@ function world() {
 }
 test("durable intent exists before POST; direct confirmed success clears only that record", async () => {
   const w = world(), store = w.create();
-  assert.equal(await store.send("2", "6", intent, async sent => {
+  assert.equal(await store.send("2", "6", intent, async (sent, id) => {
     assert.deepEqual(w.create().read()?.intent, intent);
-    assert.deepEqual(sent, intent, "no invented idempotency field sent");
+    assert.deepEqual(sent, intent);
+    assert.equal(w.create().read()?.id, id);
+    assert.equal(w.create().read()?.v, 2);
     return execution;
   }), execution);
   assert.equal(store.read(), null);
@@ -59,4 +61,27 @@ test("blocked, corrupt or unwritable storage prevents POST", async () => {
     { ...w.storage, setItem: () => { throw Error("full"); } },
   ]) await assert.rejects(new PendingTradeStore("orbit_test", storage, w.lock).send("2", null, intent, post));
   assert.equal(posts, 0);
+});
+
+test("resolution clears only a matching new record and leaves legacy orders locked", async () => {
+  const w = world(), s = w.create();
+  await assert.rejects(s.send("2", "6", intent, async () => { throw Error("lost"); }));
+  const id = s.read()!.id;
+  await assert.rejects(s.resolve(async () => { throw Error("offline"); }));
+  assert.equal(s.read()?.id, id);
+  const resolved = await s.resolve(async received => { assert.equal(received, id); return { status: "not_executed" }; });
+  assert.equal(resolved.status, "not_executed");
+  assert.equal(s.read(), null);
+  w.storage.setItem(s.key, JSON.stringify({ v: 1, id, season: "2", baseline: "6", intent, createdAt: new Date().toISOString(), phase: "unknown" }));
+  await assert.rejects(s.resolve(async () => { throw Error("must not call server"); }));
+  assert.equal(s.read()?.v, 1);
+});
+
+test("executed recovery checks the receipt matches the order before unlocking", async () => {
+  const s = world().create();
+  await assert.rejects(s.send("2", "6", intent, async () => { throw Error("lost"); }));
+  await assert.rejects(s.resolve(async () => ({ status: "executed", execution: { ...execution, ticker_id: "2", side: "buy" } })));
+  assert.ok(s.read());
+  await s.resolve(async () => ({ status: "executed", execution: { ...execution, ticker_id: "1", side: "buy" } }));
+  assert.equal(s.read(), null);
 });

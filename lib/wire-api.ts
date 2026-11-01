@@ -354,8 +354,8 @@ export const liveApi = {
   },
   quote: async (intent: Intent, signal?: AbortSignal) =>
     validateQuote((await wireRequest("quote", intent, signal)).quote),
-  trade: async (intent: Intent) => {
-    const r = await wireRequest("trade", intent, undefined, true);
+  trade: async (intent: Intent, requestId?: string) => {
+    const r = await wireRequest("trade", requestId ? { ...intent, requestId } : intent, undefined, true);
     try {
       const execution = validateExecution(r.execution);
       if (
@@ -367,6 +367,14 @@ export const liveApi = {
     } catch {
       throw new WireError("OUTCOME_UNKNOWN");
     }
+  },
+  resolveTrade: async (requestId: string): Promise<{ status: "executed"; execution: WireExecution } | { status: "not_executed" }> => {
+    const r = await wireRequest("trade/resolve", { requestId });
+    const resolution = r.resolution as Record<string, unknown> | null;
+    check(resolution !== null && typeof resolution === "object");
+    if (resolution!.status === "not_executed") return { status: "not_executed" };
+    check(resolution!.status === "executed");
+    return { status: "executed", execution: validateExecution(resolution!.execution) };
   },
   signOut: async () => {
     const r = await wireRequest("sign-out", {});
