@@ -42,3 +42,36 @@ test('lost committed response resolves the exact order once', async ({ page }) =
   expect(await invariants(db)).toEqual([]);
   await expect(dialog.locator('.trade-button')).toBeEnabled();
 });
+
+test('invited player joins the queue, is admitted, buys and sells', async ({ page }) => {
+  const code = await addCode(db);
+  const username = 'journey_synthetic';
+  await page.goto(`/join#c=${code}`);
+  await page.locator('input[name=username]').fill(username);
+  await page.locator('input[name=password]').fill(password);
+  await page.getByRole('button', { name: /join|create/i }).first().click();
+  await expect(page.getByText('You’re in the queue.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('You’re in the queue.')).toBeVisible();
+  const uid = (await db.query('select user_id from public.profiles where username=$1', [username])).rows[0].user_id;
+  await admit(db, uid);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Market', exact: true })).toBeVisible();
+  await page.locator('.ticker-card').first().click();
+  const dialog = page.locator('dialog[open]');
+  await dialog.getByLabel('Cash to spend', { exact: true }).fill('10');
+  await dialog.locator('.trade-button').click();
+  await expect(dialog.locator('.trade-button')).toHaveText('Confirm buy');
+  await dialog.locator('.trade-button').click();
+  await expect(dialog.locator('.quote')).toContainText('Receipt #');
+  const buys = await db.query("select count(*)::int n from public.ledger where type='buy' and user_id=$1", [uid]);
+  expect(buys.rows[0].n).toBe(1);
+  await dialog.getByRole('button', { name: 'Sell', exact: true }).click();
+  const coins = (await db.query('select coins::text coins from public.holdings where user_id=$1 and coins > 0', [uid])).rows[0].coins;
+  await dialog.getByLabel('Coins to sell', { exact: true }).fill((Number(coins) / 1000000).toFixed(6));
+  await dialog.locator('.trade-button').click();
+  await expect(dialog.locator('.trade-button')).toHaveText('Confirm sell');
+  await dialog.locator('.trade-button').click();
+  await expect.poll(async () => (await db.query("select count(*)::int n from public.ledger where type='sell' and user_id=$1", [uid])).rows[0].n).toBe(1);
+  expect(await invariants(db)).toEqual([]);
+});
