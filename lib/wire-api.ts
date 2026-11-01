@@ -9,6 +9,8 @@ import type {
   WireExecution,
   Intent,
   WireChart,
+  TradeReceipt,
+  TradeResolution,
 } from "./wire";
 export class WireError extends Error {
   constructor(public code: string) {
@@ -34,6 +36,10 @@ export const messages: Record<string, string> = {
   TICKER_PAUSED: "Trading on this coin is paused for a few minutes because its price moved too fast.",
   SELL_COOLDOWN: "This holding is still in its sell cooldown. Refreshing its available time…",
   TRADE_REJECTED: "The order was not placed. Refresh and try again.",
+  INVALID_REQUEST_ID: "The order could not be sent. Refresh and try again.",
+  REQUEST_ID_REUSED: "That order id was already used for a different trade. Refresh and try again.",
+  REQUEST_ABANDONED: "That order was not placed. Submit a new one if you still want it.",
+  ORDER_NOT_EXECUTED: "The order was not placed. You can try again.",
   OUTCOME_UNKNOWN:
     "The order outcome is unconfirmed. Check receipts before placing another order.",
 };
@@ -354,7 +360,7 @@ export const liveApi = {
   },
   quote: async (intent: Intent, signal?: AbortSignal) =>
     validateQuote((await wireRequest("quote", intent, signal)).quote),
-  trade: async (intent: Intent) => {
+  trade: async (intent: Intent): Promise<TradeReceipt> => {
     const r = await wireRequest("trade", intent, undefined, true);
     try {
       const execution = validateExecution(r.execution);
@@ -363,10 +369,19 @@ export const liveApi = {
         execution.side !== intent.side
       )
         throw new WireError("OUTCOME_UNKNOWN");
-      return execution;
-    } catch {
+      return { execution, replayed: r.replayed === true };
+    } catch (e) {
+      if (e instanceof WireError && e.code === "OUTCOME_UNKNOWN") throw e;
       throw new WireError("OUTCOME_UNKNOWN");
     }
+  },
+  resolveTrade: async (requestId: string): Promise<TradeResolution> => {
+    const r = await wireRequest("trade/resolve", { requestId });
+    const resolution = record(r.resolution);
+    if (resolution.status === "not_executed") return { status: "not_executed" };
+    if (resolution.status === "executed")
+      return { status: "executed", execution: validateExecution(resolution.execution) };
+    throw new WireError("UNAVAILABLE");
   },
   signOut: async () => {
     const r = await wireRequest("sign-out", {});

@@ -15,11 +15,18 @@ function world() {
 }
 test("durable intent exists before POST; direct confirmed success clears only that record", async () => {
   const w = world(), store = w.create();
-  assert.equal(await store.send("2", "6", intent, async sent => {
-    assert.deepEqual(w.create().read()?.intent, intent);
-    assert.deepEqual(sent, intent, "no invented idempotency field sent");
+  const result = await store.send("2", "6", intent, async sent => {
+    const saved = w.create().read();
+    assert.equal(saved?.intent.tickerId, intent.tickerId);
+    assert.equal(saved?.intent.side, intent.side);
+    assert.equal(saved?.intent.amount, intent.amount);
+    assert.equal(saved?.intent.minOut, intent.minOut);
+    assert.equal(sent.requestId, saved?.requestId);
+    assert.match(sent.requestId ?? "", /^[0-9a-f-]{36}$/);
     return execution;
-  }), execution);
+  });
+  assert.equal(result.execution, execution);
+  assert.equal(result.replayed, false);
   assert.equal(store.read(), null);
 });
 test("independent instances serialize claims; unknown result survives reload and season change", async () => {

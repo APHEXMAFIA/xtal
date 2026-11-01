@@ -74,6 +74,8 @@ export type Intent = {
   side: Side;
   amount: string;
   minOut?: string;
+  /** One UUID per order attempt. Retries of that attempt send the same id. */
+  requestId?: string;
 };
 export type WireQuote = {
   ok: boolean;
@@ -109,6 +111,10 @@ export type WireExecution = {
   pool_coins: string;
   executed_at: string;
 };
+export type TradeReceipt = { execution: WireExecution; replayed: boolean };
+export type TradeResolution =
+  | { status: "executed"; execution: WireExecution }
+  | { status: "not_executed" };
 export type WireTrade = {
   receipt_id: string;
   ticker_id: string;

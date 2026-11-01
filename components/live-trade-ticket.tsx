@@ -11,6 +11,7 @@ import { localQuote, submitPreviewTrade } from "@/lib/trade-preview";
 import { atomsToInput, maxSellAtoms, sellInputDisplay, tradeLimitMessage } from "@/lib/trade-ui";
 import { cooldownNote, pausedNote } from "@/lib/pump-guard";
 import { browserPendingTrades } from "@/lib/pending-trade";
+import { applyOptimisticTrade, shownAmount, type OptimisticBooks } from "@/lib/trade-outcome";
 export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: MarketTicker; initialSide?: "buy" | "sell" }) {
   const session = useLiveMarket()!;
   const { preferences } = useInterfacePreferences();
@@ -23,6 +24,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
     })),
     [quote, setQuote] = useState<WireQuote | null>(null),
     [execution, setExecution] = useState<WireExecution | null>(null),
+    [books, setBooks] = useState<OptimisticBooks | null>(null),
     [pending, setPending] = useState(false),
     [error, setError] = useState(""),
     [reconciliation, setReconciliation] = useState("");
@@ -31,11 +33,33 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
   const locked = useRef(false),
     generation = useRef(0),
     request = useRef<AbortController | null>(null),
-    mounted = useRef(true);
+    mounted = useRef(true),
+    appliedRecovery = useRef<string | null>(null);
   const amount = amounts[side],
     atoms = toAtoms(amount, side === "buy" ? 2 : 6),
     { data } = session;
+  const recovered = session.settledReceipt?.execution.ticker_id === ticker.id ? session.settledReceipt : null;
+  useEffect(() => {
+    if (!recovered || appliedRecovery.current === recovered.execution.receipt_id) return;
+    appliedRecovery.current = recovered.execution.receipt_id;
+    const receipt = recovered;
+    setBooks((prev) => {
+      const base = prev ?? {
+        cash: data.snapshot.player.cash ?? "0",
+        holdingCoins: heldCoins,
+        tickerId: ticker.id,
+        receiptIds: [],
+      };
+      const next = applyOptimisticTrade(base, receipt.execution, receipt.replayed);
+      return next === base ? (prev ?? next) : next;
+    });
+    setExecution((prev) => prev?.receipt_id === receipt.execution.receipt_id ? prev : receipt.execution);
+  }, [recovered, ticker.id, heldCoins, data.snapshot.player.cash]);
   const sellDisplay = side === "sell" && !amountFocused ? sellInputDisplay(amount) : null;
+  const cashAtoms = shownAmount(data.snapshot.player.cash, data.snapshot.player.last_receipt_id, books);
+  const heldShown = books?.tickerId === ticker.id
+    ? shownAmount(heldCoins, data.snapshot.player.last_receipt_id, books, books.holdingCoins) ?? heldCoins
+    : heldCoins;
   const now = session.data.snapshot.server_time;
   const paused = pausedNote(ticker.symbol, rawTicker?.paused_until, now);
   const cooldown = side === "sell"
@@ -78,6 +102,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
       setAmounts((old) => ({ ...old, [nextSide]: value }));
     setQuote(null);
     setExecution(null);
+    setBooks(null);
     setError("");
   }
   async function submit(event: React.FormEvent) {
@@ -85,6 +110,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
     if (locked.current || unavailable || session.uncertain) return;
     // A prior receipt belongs to an earlier attempt, not this one.
     setExecution(null);
+    setBooks(null);
     if (!atoms) {
       setError(
         `Enter a positive amount with up to ${side === "buy" ? 2 : 6} decimal places.`,
@@ -120,12 +146,19 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
         setQuote(null);
         try {
           const result = await submitPreviewTrade({ quote: liveApi.quote,
-            trade: i => browserPendingTrades(data.snapshot.player.username).send(data.snapshot.season!.id, baseline, i, liveApi.trade),
+            trade: i => browserPendingTrades(data.snapshot.player.username).send(data.snapshot.season!.id, baseline, i, liveApi.trade, liveApi.resolveTrade),
           },intent,quote,data.snapshot.season!.id);
           if(result.kind==="moved"){
             if(mounted.current){setQuote(result.quote.ok?result.quote:null);setError("Price moved, check the new quote");}
-          }else{
-            if (mounted.current) setExecution(result.execution);
+          }else if (mounted.current) {
+            const receipt = result;
+            setBooks((prev) => {
+              const base = prev ?? { cash: data.snapshot.player.cash ?? "0", holdingCoins: heldCoins, tickerId: ticker.id, receiptIds: [] };
+              const next = applyOptimisticTrade(base, receipt.execution, receipt.replayed);
+              return next === base ? (prev ?? next) : next;
+            });
+            setExecution((prev) => prev?.receipt_id === receipt.execution.receipt_id ? prev : receipt.execution);
+            session.setUncertain(null);
           }
           await session.refresh().catch(() => {});
         } catch (e) {
@@ -226,15 +259,15 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
         </div>
         <p className="field-help" id="live-amount-help">
           {side === "buy"
-            ? `Available cash: ${data.snapshot.player.cash === null ? "unavailable" : formatAmount(cash(data.snapshot.player.cash)) + " XT"}`
-            : `Coins held: ${displayCoins(data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)?.coins || "0")}`}
+            ? `Available cash: ${cashAtoms === null ? "unavailable" : formatAmount(cash(cashAtoms)) + " XT"}`
+            : `Coins held: ${displayCoins(heldShown)}`}
         </p>
         {side === "sell" && <p className="field-help">The full coin amount is used for this trade; the display may be rounded.</p>}
         <div className="trade-amount-tools">
           <span>Minimum trade value: {formatAmount(cash(data.snapshot.rules.min_trade_cash))} XT</span>
           {side === "sell" && rawTicker && <span>Maximum trade value: {formatAmount(cash(rawTicker.max_trade_cash))} XT</span>}
           {side === "sell" ? <>
-            <button type="button" className="text-button" disabled={pending || session.busy || BigInt(heldCoins) === 0n} onClick={() => edit("sell", atomsToInput(heldCoins, 6))}>Use all {ticker.symbol}</button>
+            <button type="button" className="text-button" disabled={pending || session.busy || BigInt(heldShown) === 0n} onClick={() => edit("sell", atomsToInput(heldShown, 6))}>Use all {ticker.symbol}</button>
             <button type="button" className="text-button" disabled={pending || session.busy || BigInt(heldCoins) === 0n} onClick={() => edit("sell", atomsToInput(maxSellAtoms(data.snapshot,ticker.id), 6))}>Use trade limit</button>
           </>
           : rawTicker && <span>Maximum per trade: {formatAmount(cash(rawTicker.max_trade_cash))} XT</span>}

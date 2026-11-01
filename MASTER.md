@@ -1,24 +1,19 @@
 # XTAL — Master Project File
 
-Updated: 2026-10-27 (America/Los_Angeles)
+Updated: 2026-11-01 (America/Los_Angeles)
 
 This is the local coordination file for XTAL. It consolidates the user-provided project spec, implementation boundaries, current status, and pending decisions. Proposed contracts below are not backend agreements. Update this file when verified implementation or an explicit decision changes the project. Never record secrets or personal information here.
 
 ## Current status
 
-The local frontend polish request resumed implementation. The current Next.js application now follows the approved card-market design. No deployment is authorized.
+The launch client is `main`. `codex/frontend-v1` no longer exists. No deployment is authorized from this file. Paragraphs further down that still name that branch, or that say the backend is absent, are earlier notes.
 
-- Current application: Next.js files in `app/` and `components/` on `codex/frontend-v1`.
-- Reference prototype: `prototypes/card-market/index.html`, preserved as a reference. Port 4318 serves the older prototype; the latest application is at port 3000.
-- Development preview: `http://127.0.0.1:3000/?preview=1`.
-- Market cards with Rising/Falling labels, combined search/Popular filters, desktop/mobile navigation, accessible ticker dialog, separate Buy/Sell inputs, and amount validation work locally.
-- Locally loaded Nunito, white surfaces, 18px ticker corners, signed changes, and no monospaced product numbers follow the latest approved design.
-- Market tickers/charts and the explicitly labeled development Profile are fixtures. No live account, balances, holdings, or trade records are invented. Portfolio, leaderboard/history, and trade history show accurate unavailable states. Friends remains unfinished.
-- Normal mode and auth forms send no requests to guessed backend endpoints. Live integration is pending agreed contracts and verified XTAL resource ownership.
-- Authentication, invitation redemption, live quotes/execution, economy correctness, and deployment remain unverified.
-- Latest checks: 15 unit/render tests and 85 browser assertions passed. Required market widths were inspected. See `docs/VERIFICATION.md` for results and limits.
-- No external project/database/account was used. Profile work remains uncommitted; earlier frontend work is committed. Git configuration was not changed.
-- Handoff is documented in `docs/FRONTEND_HANDOFF.md`; it has not been delivered to or accepted by Claude.
+- Backend build steps 1–5 are committed on `main`: schema, RLS, and the append-only ledger; the trade function with invariant, rounding, and concurrency tests; auth and invitation redemption; trade UI and leaderboard integration; weekly reset and the nightly invariant check.
+- [PR #1](https://github.com/APHEXMAFIA/xtal/pull/1) (lockdown) is merged. Executed trade-request rows are kept, and the beta-add digest is claimed before the password update.
+- Trade idempotency is live. The hosted request-identity migrations are applied. `POST /api/xtal/trade` accepts an optional `requestId`. The same id and intent returns the stored receipt with `replayed: true`. After `503 OUTCOME_UNKNOWN`, a timeout, or a lost response, the client calls `POST /api/xtal/trade/resolve` and does not submit a second trade.
+- The trade client generates one UUID per attempt with `crypto.randomUUID`, stores it before the post, and reuses that id for retries of the same attempt. A replayed receipt is success and is applied once.
+- Soft launch: beta cutoff is Sunday Nov 1, 2026, 6:00 PM Pacific. Public opening is Monday Nov 2, 2026, 7:00 AM Pacific.
+- Normal mode does not fall back to fixtures. Development preview remains `http://127.0.0.1:3000/?preview=1`.
 
 ## Mandatory isolation and identity rules
 
@@ -48,13 +43,13 @@ XTAL is a fake-money meme-ticker trading game for roughly 100 players maximum. W
 
 | Area                                                                            | Owner                     | Status                                                         |
 | ------------------------------------------------------------------------------- | ------------------------- | -------------------------------------------------------------- |
-| Frontend routes, layouts, components, styling, accessibility, interactions      | Codex                     | Local polish implemented and checked; live integration pending |
-| Initial frontend scaffold, package manifest, lockfile, TypeScript configuration | Codex                     | Created locally; proposed ownership pending coordination       |
-| Schema, migrations, RLS, ledger enforcement, financial functions                | Claude                    | No implementation verified here                                |
-| Auth backend, invitation redemption, backend routes                             | Claude                    | Pending                                                        |
-| Season reset, invariant checks, administrative scripts, backend tests           | Claude                    | Pending                                                        |
-| Infrastructure configuration and deployment                                     | Claude                    | No external changes authorized by this file                    |
-| Wire types and integration sequence                                             | Shared agreement required | Proposal in `lib/contracts.ts`; not agreed                     |
+| Frontend routes, layouts, components, styling, accessibility, interactions      | Codex                     | Live client on `main`; trade attempts send one `requestId`     |
+| Initial frontend scaffold, package manifest, lockfile, TypeScript configuration | Codex                     | Committed on `main`                                            |
+| Schema, migrations, RLS, ledger enforcement, financial functions                | Claude                    | Steps 1–5 committed; trade idempotency is live                 |
+| Auth backend, invitation redemption, backend routes                             | Claude                    | Committed on `main`                                            |
+| Season reset, invariant checks, administrative scripts, backend tests           | Claude                    | Committed on `main`                                            |
+| Infrastructure configuration and deployment                                     | Claude                    | No deployment is authorized by this file                       |
+| Wire types and integration sequence                                             | Shared agreement required | `docs/backend-contract.md` is the live contract; `requestId` is on `Intent` |
 
 Inspect repository instructions and current changes before editing. `AGENTS.md` currently contains Next.js-generated guidance to consult the installed framework docs before writing code. Do not overwrite another agent's work, reset their changes, or apply database migrations. Establish separate branches/worktrees or another agreed isolated arrangement before simultaneous implementation. A branch in the same checkout alone does not isolate concurrent file edits.
 
@@ -173,7 +168,7 @@ Only leaderboard history carries over; cash and holdings do not. Vercel cron use
 
 ## Proposed frontend contracts — awaiting Claude
 
-The earlier, currently unwired adapter proposes same-origin `/api/xtal/` endpoints. These are proposals only; no corresponding backend routes exist here.
+Same-origin `/api/xtal/` routes are implemented. `lib/contracts.ts` remains the earlier adapter proposal. The live shapes are in `docs/backend-contract.md` and `lib/wire.ts`.
 
 | Method / path            | Purpose / request                                                                                                        |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
@@ -181,7 +176,8 @@ The earlier, currently unwired adapter proposes same-origin `/api/xtal/` endpoin
 | POST `/api/xtal/join`    | `{ username, password, code }`                                                                                           |
 | POST `/api/xtal/sign-in` | `{ username, password }`                                                                                                 |
 | POST `/api/xtal/quote`   | `{ tickerId, side, amount }`                                                                                             |
-| POST `/api/xtal/trade`   | `{ tickerId, side, amount }`                                                                                             |
+| POST `/api/xtal/trade`   | `{ tickerId, side, amount, minOut?, requestId? }`                                                                        |
+| POST `/api/xtal/trade/resolve` | `{ requestId }` → executed receipt or `not_executed`                                                               |
 
 See `lib/contracts.ts` for proposed response shapes. Financial values use `{ atoms: string, scale: number, unit: string }`; trade amount is a decimal string in the agreed input units. The spec requires integer cash and coins; current fixtures use scale zero for these. Display-price precision is separately explicit. Do not assume fixture scales or the label `CR` are approved production conventions.
 
@@ -192,7 +188,7 @@ Pending contract decisions:
 - Confirm endpoint paths, schemas, units, display-price scale, percent-return representation, and error codes.
 - Agree auth cookies, session expiration behavior, server-side protections, and input/rate limits.
 - Define freshness and season-change behavior between quote and execution. Current season-ID matching alone cannot prevent a rollover between those calls.
-- Define trade reconciliation or idempotency before allowing safe retries after uncertain outcomes. The polished frontend does not execute trades. Implement authoritative reconciliation before enabling execution; a browser-tab lock alone is insufficient.
+- Trade idempotency is live. One client `requestId` per attempt; uncertain outcomes call `/api/xtal/trade/resolve`. A browser-tab lock still blocks a second attempt in this browser until that attempt is settled. Do not auto-submit a fresh trade.
 - Confirm full-position valuation independent of executable cap, and history retention shape.
 - Define executed cash direction and receipt semantics unambiguously.
 - Review runtime response validation before integrating an actual backend.
@@ -249,7 +245,7 @@ See `docs/VERIFICATION.md` for tested interactions, discovered/fixed defects, ev
 3. Auth and invitation redemption.
 4. Trade UI and leaderboard integration.
 5. Weekly reset and nightly invariant check.
-6. Soft launch to 20–30 players through printed invite slips/QR links.
+6. Soft launch to 20–30 players through printed invite slips/QR links. Beta cutoff: Sunday Nov 1, 2026, 6:00 PM Pacific. Public opening: Monday Nov 2, 2026, 7:00 AM Pacific. Steps 1–5 above are committed on `main`.
 7. Consider ticker suggestions only after soft launch and explicit agreement.
 
 Before launch, decide production pool seed cash/coins and the season-retention success threshold. Success metric: share of season-one players who trade in season two. Threshold remains open.
