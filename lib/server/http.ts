@@ -62,9 +62,26 @@ export function parseRequestId(value: unknown): string | null {
 
 export async function readJson(request: Request): Promise<Record<string, unknown> | null> {
   if (!(request.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) return null;
-  const text = await request.text();
-  if (text.length > 4096) return null;
+  // Limit bytes while reading; checking only after request.text() buffers an unbounded body.
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
   try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 4096) {
+        void reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     const parsed: unknown = JSON.parse(text);
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
   } catch {

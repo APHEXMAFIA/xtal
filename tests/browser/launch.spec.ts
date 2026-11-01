@@ -72,13 +72,12 @@ for (const code of ["SELL_COOLDOWN", "TICKER_PAUSED"]) {
       await page.getByLabel("Coins to sell", { exact: true }).fill("0.5");
       await page.locator(".trade-button").click();
       await expect(page.locator(".trade-button")).toHaveText("Confirm sell");
-      state.data.snapshot.holdings[0].sellable_at = "2026-11-02T15:06:00Z";
-    } else state.data.snapshot.tickers[0].paused_until = "2026-11-02T15:04:00Z";
-    state.data.snapshot.version = "2";
+      state.onTrade = () => { state.data.snapshot.holdings[0].sellable_at = "2026-11-02T15:06:00Z"; state.data.snapshot.version = "2"; };
+    } else state.onTrade = () => { state.data.snapshot.tickers[0].paused_until = "2026-11-02T15:04:00Z"; state.data.snapshot.version = "2"; };
     await page.locator(".trade-button").click();
     await expect(page.locator(".trade-guard")).toContainText(code === "SELL_COOLDOWN" ? "sell cooldown ends" : "paused until");
     await expect(page.locator(".trade-button")).toBeDisabled();
-    await expect(page.getByRole("button", { name: "Check receipts", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Check order status", exact: true })).toHaveCount(0);
     await expect(page.locator(".quote")).toContainText("No confirmed order");
     expect(state.orders).toHaveLength(1);
     expect(state.data.snapshot.player.cash).toBe("5000"); // mock model only; not a DB mutation assertion
@@ -96,19 +95,20 @@ test("genuine uncertainty retains reconciliation and never retries automatically
   state.tradeCode = "OUTCOME_UNKNOWN"; state.tradeStatus = 503;
   await page.goto(BASE); await openTrade(page);
   await page.locator(".trade-button").click();
-  await expect(page.getByRole("button", { name: "Check receipts", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check order status", exact: true })).toBeVisible();
   await expect(page.locator(".trade-button")).toBeDisabled();
-  await page.getByRole("button", { name: "Check receipts", exact: true }).click();
-  await expect(page.locator(".uncertain-order")).toContainText("does not prove the order failed");
+  await page.getByRole("button", { name: "Check order status", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "The order did not execute" })).toBeVisible();
+  expect(state.orders[0].requestId).toMatch(/^[0-9a-f-]{36}$/);
   await expect(page.getByRole("button", { name: /enable new orders/ })).toHaveCount(0);
   expect(state.orders).toHaveLength(1);
 });
 
-test("unresolved order survives Inspect/Profile/Settings/reload and unrelated receipts (mock transport)", async ({ page, context }) => {
+test("unresolved order survives Inspect/Profile/Settings/reload and resolves with identity (mock transport)", async ({ page, context }) => {
   const state = await mockMarket(context);
   state.tradeCode = "OUTCOME_UNKNOWN"; state.tradeStatus = 503;
   await page.goto(BASE); await openTrade(page); await page.locator(".trade-button").click();
-  await expect(page.getByRole("button", { name: "Check receipts", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check order status", exact: true })).toBeVisible();
   const key = "xtal:pending-trade:v1:orbit_synthetic";
   const original = await page.evaluate(k => localStorage.getItem(k), key);
   expect(original).toBeTruthy();
@@ -121,12 +121,12 @@ test("unresolved order survives Inspect/Profile/Settings/reload and unrelated re
   await page.locator(".ticker-card").first().click();
   await expect(page.locator(".trade-button")).toBeDisabled();
   state.trades = [{ receipt_id: "99", ticker_id: "1", side: "buy", gross_cash: "123", fee: "2", net_cash: "121", coins: "9999", executed_at: "2026-11-02T15:02:00Z" }];
-  await page.getByRole("button", { name: "Check receipts", exact: true }).click();
-  await expect(page.locator(".uncertain-order")).toContainText("do not identify the unresolved request");
+  await page.getByRole("button", { name: "Check order status", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "The order did not execute" })).toBeVisible();
   await expect(page.getByRole("button", { name: /enable new orders/ })).toHaveCount(0);
   const other = await context.newPage(); await other.goto(BASE);
   await other.locator(".ticker-card").first().click();
-  await expect(other.locator(".trade-button")).toBeDisabled();
+  await expect(other.locator(".trade-button")).toBeEnabled();
   expect(state.orders).toHaveLength(1);
 });
 
@@ -165,7 +165,7 @@ test("new definite TRADE_REJECTED response refreshes without uncertainty (mock t
   await page.goto(BASE); await openTrade(page); await page.locator(".trade-button").click();
   await expect(page.locator("#live-trade-error")).toContainText("order was not placed");
   await expect(page.locator(".trade-button")).toHaveText("Buy");
-  await expect(page.getByRole("button", { name: "Check receipts", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Check order status", exact: true })).toHaveCount(0);
   expect(state.orders).toHaveLength(1);
 });
 

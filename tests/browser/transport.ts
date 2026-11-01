@@ -15,7 +15,7 @@ export function snapshot(): SnapshotResponse {
 }
 export async function mockMarket(context: BrowserContext) {
   const state = { data: snapshot(), trades: [] as Record<string, unknown>[], tradeCode: "SELL_COOLDOWN", tradeStatus: 409,
-    calls: [] as string[], ticks: [] as WireTick[], marketOwners: new Map<Page, number>(), orders: [] as Record<string, unknown>[], hold: false, release: () => {}, marketStatus: 200, marketDelay: 0, offline: false };
+    calls: [] as string[], ticks: [] as WireTick[], marketOwners: new Map<Page, number>(), orders: [] as Record<string, unknown>[], hold: false, release: () => {}, marketStatus: 200, marketDelay: 0, offline: false, onTrade: () => {} };
   await context.route("**/api/xtal/**", async route => {
     const url = new URL(route.request().url()), name = url.pathname.split("/").at(-1)!;
     state.calls.push(name);
@@ -39,8 +39,10 @@ export async function mockMarket(context: BrowserContext) {
       points: [{ t: "2026-11-02T14:01:00Z", version: "0", price_e8: "140000" }, { t: at, version: "1", price_e8: "150000" }] } });
     if (name === "leaderboard") return send({ leaderboard: state.data.leaderboard });
     if (name === "trades") return send({ trades: state.trades });
+    if (name === "resolve") return send({ resolution: { status: "not_executed" } });
     if (name === "trade") {
       state.orders.push(route.request().postDataJSON());
+      state.onTrade();
       if (state.hold) await new Promise<void>(resolve => { state.release = resolve; });
       return send({ error: { code: state.tradeCode } }, state.tradeStatus);
     }
