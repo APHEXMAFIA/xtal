@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { tradeFailure } from "../lib/server/http";
+import { parseRequestId, tradeFailure } from "../lib/server/http";
 import { WireError, messages, wireRequest } from "../lib/wire-api";
 
 // /trade error mapping: a definite rejection must never turn into OUTCOME_UNKNOWN (which locks the
@@ -79,5 +79,19 @@ test("client: 503, a lost response and an unreadable body still mean OUTCOME_UNK
   ];
   for (const transport of cases) {
     await assert.rejects(wireRequest("trade", {}, undefined, true, transport), (e: unknown) => e instanceof WireError && e.code === "OUTCOME_UNKNOWN");
+  }
+});
+
+test("request identity rejections are definite and keep their own codes", async () => {
+  for (const code of ["REQUEST_ID_REUSED", "REQUEST_ABANDONED", "INVALID_REQUEST_ID"]) {
+    assert.deepEqual(await body(tradeFailure(raised(code))), { status: 409, body: { v: 1, error: { code } } });
+  }
+});
+
+test("a request id is a UUID, normalised to lower case; anything else is refused", () => {
+  const id = "3F2504E0-4F89-41D3-9A0C-0305E82C3301";
+  assert.equal(parseRequestId(id), id.toLowerCase());
+  for (const bad of ["", "abc", 7, null, undefined, `${id} `, id.replace(/-/g, ""), "00000000-0000-0000-0000-00000000000g"]) {
+    assert.equal(parseRequestId(bad), null, String(bad));
   }
 });

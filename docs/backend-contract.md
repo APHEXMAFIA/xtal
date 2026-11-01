@@ -174,7 +174,7 @@ Never convert these strings to JavaScript `Number`. Requests send amounts as str
 `{ ticks: [ { version, cash, coins, at } ] }`. Closed seasons keep hourly candles
 (`get_candles(season, ticker)`: `hour, open_e8, high_e8, low_e8, close_e8`; no route yet).
 
-### POST /trade `{ tickerId, side, amount, minOut? }` → 200 `{ execution: { … } }`
+### POST /trade `{ tickerId, side, amount, minOut?, requestId? }` → 200 `{ execution: { … }, replayed? }`
 `minOut` (optional string): least coins (buy) or net cash (sell) accepted — send the quoted value.
 A worse fill is refused with `409 SLIPPAGE`. One trade per player every 2 s (`409 RATE_LIMITED`).
 Fields: `receipt_id, season_id, ticker_id, side, gross_cash, fee, net_cash, coins, wallet_cash,
@@ -201,6 +201,36 @@ database error). Do not retry automatically.
 Reconcile: before submitting, remember `player.last_receipt_id`; after an unknown outcome, refetch
 `/snapshot` (or `/trades`) and compare. A newer receipt means a trade executed (show it).
 
+### Request identity (proposed 2026-10-31; migration `20261031120000_trade_request_identity.sql`; branch only, not released)
+
+Without it, a lost response after a committed trade can only be reconciled by comparing receipts, and nothing
+stops a retry from trading twice. With it, an order has an identity the client chooses, and the database keeps the
+outcome. It is optional on the wire: a `/trade` without `requestId` behaves exactly as above.
+
+1. **Per order, make one `requestId`**: a random UUID (v4), stored with the order before it is sent (a retry sends the
+   same id and the same `tickerId, side, amount, minOut`). Upper and lower case are the same id. Ids belong to the
+   signed-in player; another player using the same id gets an independent order.
+2. **`POST /trade { …, requestId }`** returns `{ execution, replayed }`. `replayed:false` is the first and only
+   execution. `replayed:true` is the stored receipt of an order that already executed; nothing traded again.
+   Sending the same id with a different intent is `409 REQUEST_ID_REUSED` (nothing runs). A definite rejection
+   (any business code) is rolled back together with its record, so the same id may be sent again. A malformed id is
+   `400 INVALID_REQUEST_ID`.
+3. **On `503 OUTCOME_UNKNOWN`** (or a lost response, or a reload): call **`POST /trade/resolve { requestId }`**.
+   It answers `{ resolution: { status: 'executed', execution } }` (the order executed: show it) or
+   `{ resolution: { status: 'not_executed' } }`. The second answer is final: the id is sealed, so a copy of the order
+   still in flight is refused with `409 REQUEST_ABANDONED` and can never execute. A resolve that itself fails
+   (503 `UNAVAILABLE`) means ask again, not "not executed". Resolve is safe to repeat.
+4. After `not_executed`, a new attempt needs a **new** `requestId`.
+
+Guarantees (tested in `backend/tests/trade-identity.test.ts`): ten identical orders sent at once execute once; an
+order racing its own resolve is either executed and reported executed, or sealed and refused; ids are per player and
+the table is not readable through the API; replays and resolves pass the same launch gate as every player function
+(`SEASON_CLOSED`); at most 600 records per player per hour can be created without trading (`RATE_LIMITED`); erasure
+keeps working; records hold only a random id, the intent and the receipt, and `xtal_private.prune_trade_requests()`
+(not scheduled) removes old ones.
+What it does not do: it does not make a *different* order from another tab or device idempotent (different ids), and
+the client must keep the id durable across reloads to resolve it after one.
+
 ## Business codes
 
 | Code | Meaning (UI copy is Codex's) |
@@ -225,7 +255,10 @@ Reconcile: before submitting, remember `player.last_receipt_id`; after an unknow
 | `INVALID_SORT` | 400: `/leaderboard` `sort` is not `return` or `trades` |
 | `SESSION_EXPIRED` | 401 |
 | `UNAVAILABLE` | 503 on reads; safe to retry reads |
-| `OUTCOME_UNKNOWN` | 503 on `/trade` only; reconcile, never auto-retry |
+| `INVALID_REQUEST_ID` | 400 on `/trade` and `/trade/resolve`: `requestId` is not a UUID |
+| `REQUEST_ID_REUSED` | 409: this `requestId` already executed a different order; nothing ran |
+| `REQUEST_ABANDONED` | 409: this `requestId` was resolved as not executed; send a new id |
+| `OUTCOME_UNKNOWN` | 503 on `/trade` only; reconcile, never auto-retry (with a `requestId`: call `/trade/resolve`) |
 
 ## Differences from the frontend's proposed `lib/contracts.ts`
 
