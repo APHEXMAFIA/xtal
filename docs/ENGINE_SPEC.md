@@ -570,3 +570,41 @@ coins 4 minutes before an event (`phase: warning`, no direction) and during it (
 
 **Kill switches** (no code change): `events_enabled`, `moods_enabled`, `tempo_enabled` (each `false` gives v2 behaviour
 for that part), `engine off` for everything. `admin.ts engine set events_max 3` etc.
+
+## 16. Engine v4: swings (migration `20261101130000_engine_swings.sql`)
+
+Requested by the user on 2026-11-01: coins were going nowhere ("15% on a 20 dollar coin"); they should travel roughly
+0.4x to 2.3x of their start over hours or days, most legs up, variable, with the other coins paying for a coin's run,
+and crashes more common than spikes. Section 1's rules all still hold (zero-sum, ledgered, HMAC randomness, engine
+failure never breaks reads or trades). Four coins are a closed loop: a coin at 2.25x is paid for by the other three
+averaging about 0.58x, so two coins cannot both be high for long. Only player buying adds money to the loop.
+
+| Setting | v3 | v4 |
+|---|---|---|
+| drift band, down / up (of seed cash) | -65% / +65% | **-65% / +130%** (`band_bps`, new `band_up_bps`; `pools.rot_up_limit`) |
+| event ceiling (`event_max_total_bps`) | 3000 | **5000** |
+| event kinds | spike 4-10 min 8-18%, run 20-60 min 15-30%, 50/50 | **crash** 8-25 min 30-50% always down (weight 40), **spike** 8-20 min 30-50% always up (12), **run** 20-90 min 10-25% 45% up (48); sixth number = % up |
+| direction outside events | daily mood (max 55/45) | **toward the round's target** (swings) |
+| catch-up cap | 3% | **20%** (`swing_catchup_cap_bps`), drifting toward the targets |
+
+**Rounds.** Time is cut into blocks of `swing_block_minutes` (240). Each block starts a new round with probability
+`swing_new_round_pct` (50) or continues the previous one, so a round lasts 1-8 blocks (4-32 h, mean 8 h), cut at
+`swing_max_blocks`. `engine_swing_round(secret, season, step)` is a pure function of the season secret, so players
+cannot predict it and restarts do not matter.
+
+**Targets.** `engine_swing_targets(secret, season, round, live)`: each coin draws a lognormal multiple (sigma
+`swing_sigma`, 0.55), the multiples are rescaled so the seed-weighted targets add up to the seed cash (the high coins
+are paid for by the low ones), then clamped to 0.4x..2.25x (inside the band with a small margin).
+
+**Steps.** Outside an event the chance a move goes up is `0.5 + 0.45 * tanh(gain * ln(target / current))`, with
+`swing_gain_up` (1.5) above the target and `swing_gain_down` (3.5) below it: the pull up is gentle and the pull down
+steep, so coins spend most of their time creeping up and come down fast. A move toward the target is larger the
+further away the coin is (`swing_boost`). The edge pull near the band limits still applies, per side. During an event
+nothing changes except the event's direction odds.
+
+**Kill switches** (no code change): `swings_enabled = false` (v3 behaviour: daily moods, 3% catch-up, but the
+wider band), `events_enabled`, `tempo_enabled`, `engine_enabled`.
+
+**Known effects.** The player price-band pause (`PRICE_BAND_BPS` 2500 over 5 minutes) triggers readily on a
+crash or spike. Events and legs still only play out while someone is making calls; an absence ends in one catch-up
+capped at 20%.

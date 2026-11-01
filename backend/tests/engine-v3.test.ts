@@ -71,8 +71,10 @@ test('events: deterministic, 3-6 a day, at most one per coin, daytime only, 4-mi
       assert.ok(t.s >= '08:00' && t.e <= '21:00', `window ${t.s}-${t.e}`);
       assert.equal(BigInt(e.s) - BigInt(e.w), 16n, '4-minute warning');
       const minutes = Number(BigInt(e.e) - BigInt(e.s)) / 4;
-      if (e.kind === 0) assert.ok(minutes >= 4 && minutes <= 10 && e.total_bps >= 800 && e.total_bps <= 1800, JSON.stringify(e));
-      else assert.ok(minutes >= 20 && minutes <= 60 && e.total_bps >= 1500 && e.total_bps <= 3000, JSON.stringify(e));
+      // v4 kinds: crash (always down), spike (always up), run (either way)
+      if (e.kind === 0) assert.ok(minutes >= 8 && minutes <= 25 && e.total_bps >= 3000 && e.total_bps <= 5000 && e.up === false, JSON.stringify(e));
+      else if (e.kind === 1) assert.ok(minutes >= 8 && minutes <= 20 && e.total_bps >= 3000 && e.total_bps <= 5000 && e.up === true, JSON.stringify(e));
+      else assert.ok(minutes >= 20 && minutes <= 90 && e.total_bps >= 1000 && e.total_bps <= 2500, JSON.stringify(e));
     }
     total += ev.length;
   }
@@ -116,7 +118,7 @@ test('moods: bull days lean up, bear days lean down, chop follows the trend; the
   const mon = await MON();
   const lean = async (weights: string) => {
     const v = await world(8);
-    await cfg(`events_enabled = false, tempo_enabled = false, p_jump_bps = 5000, mood_weights = '${weights}', mood_bias_bps = 1500`);
+    await cfg(`swings_enabled = false, events_enabled = false, tempo_enabled = false, p_jump_bps = 5000, mood_weights = '${weights}', mood_bias_bps = 1500`);
     await run(v.seasonId, v.live, mon + 40n * 240n, mon + 40n * 240n + 1599n); // 10:00-16:40, about 6,400 moves
     const m = (await moverRows(v.seasonId)).rows;
     return m.filter((r) => BigInt(r.d) > 0n).length / m.length;

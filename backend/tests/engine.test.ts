@@ -91,7 +91,7 @@ test('2. 100,000 steps with trades in between: invariants (a)-(d) hold, pools st
   assert.equal(stats.positive, true);
 });
 
-test('3. every jump <= max_jump_bps (active tiers <= 350) and every catch-up <= quiet_cap_bps, from actual cash', async () => {
+test('3. every jump <= max_jump_bps (swing pull may lift a tier move to it) and every catch-up <= swing_catchup_cap_bps, from actual cash', async () => {
   const w = await world(4, 0);
   await runSteps(w.seasonId, w.live, 3000000n, 3005000n);          // active hours
   await runSteps(w.seasonId, w.live, 3010000n, 3012000n, true);    // after hours
@@ -110,9 +110,9 @@ test('3. every jump <= max_jump_bps (active tiers <= 350) and every catch-up <= 
            max(d * 10000.0 / before) filter (where type = 'engine' and step_no >= 3010000) ah_max,
            max(d * 10000.0 / before) filter (where type = 'engine_catchup') catchup_max,
            count(*) filter (where type = 'engine_catchup') catchup_rows from h`);
-  assert.ok(Number(r.active_max) <= 350, `active ${r.active_max}`);
+  assert.ok(Number(r.active_max) <= 400, `active ${r.active_max}`);
   assert.ok(Number(r.ah_max) <= 120, `after hours ${r.ah_max}`);
-  assert.ok(Number(r.catchup_max) <= 300, `catch-up ${r.catchup_max}`);
+  assert.ok(Number(r.catchup_max) <= 2000, `catch-up ${r.catchup_max}`);
   assert.ok(Number(r.catchup_rows) > 0);
 });
 
@@ -173,7 +173,7 @@ test('6. gaps: 30 s and 4 min replay steps; 5 min 30 s, 1 h and 3 days apply exa
       } else {
         assert.ok(cu.length >= 2 && cu.every((r) => BigInt(r.step_no) === cur), label);
         assert.equal(state.step_no, cur.toString(), label);
-        assert.ok(state.moves.every((x: any) => Math.abs(x.bps) <= 300), `${label} ${JSON.stringify(state.moves)}`);
+        assert.ok(state.moves.every((x: any) => Math.abs(x.bps) <= 2000), `${label} ${JSON.stringify(state.moves)}`);
       }
     }
     assert.equal((await q1('select last_step_no::text s from xtal_private.market_state')).s, cur.toString(), label);
@@ -411,7 +411,7 @@ test('18. catch-up is applied in at least 98% of random steps and gaps, and ever
         const moves = (await c.query(`select pool_cash_delta d, (select cash from public.pools p where p.ticker_id = l.ticker_id) after
                                         from public.ledger l where type = 'engine_catchup' and step_no = $1`, [String(base + i * 7)])).rows;
         assert.equal(moves.reduce((a: bigint, m: any) => a + BigInt(m.d), 0n), 0n, 'zero-sum');
-        for (const m of moves) assert.ok((BigInt(m.d) < 0n ? -BigInt(m.d) : BigInt(m.d)) <= ((BigInt(m.after) - BigInt(m.d)) * 300n) / 10000n, `within the 3% cap of the cash before the move: ${m.d} of ${m.after}`);   // the cap applies to cash BEFORE the move
+        for (const m of moves) assert.ok((BigInt(m.d) < 0n ? -BigInt(m.d) : BigInt(m.d)) <= ((BigInt(m.after) - BigInt(m.d)) * 2000n) / 10000n, `within the 20% cap of the cash before the move: ${m.d} of ${m.after}`);   // the cap applies to cash BEFORE the move
       }
       await c.query('rollback');
     }
