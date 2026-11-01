@@ -280,8 +280,8 @@ begin
                      else case when pk.rot_limit > 0 then greatest(-1, pk.rot_net::double precision / pk.rot_limit) else 0 end end;
       v_pup := greatest(0.05, least(0.95, v_pup - c.edge_pull * power(v_edge, 3)));
       v_up := xtal_private.rand_u(p_secret, p_season, p_step, k, 'dir') < v_pup;
-      -- the further a coin is from its target, the bigger its moves toward it
-      if v_gap is not null and v_up = (v_gap > 0) then
+      -- the further a coin is from its target, the bigger its daytime moves toward it (after hours stays gentle)
+      if v_gap is not null and not p_after_hours and v_up = (v_gap > 0) then
         g := least(c.max_jump_bps, round(g * (1 + c.swing_boost * least(abs(v_gap), 1.0)))::integer);
       end if;
     end if;

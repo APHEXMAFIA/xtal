@@ -201,7 +201,7 @@ test('a simulated busy day with everything on: conservation, band, cash > 0, and
   const mon = await MON();
   await run(w.seasonId, w.live, mon + 32n * 240n, mon + 32n * 240n + BigInt(4 * 60 * 14 - 1)); // 08:00-22:00 Monday
   assert.deepEqual(await invariants(c), []);
-  const band = await q1(`select max(abs(rot_net)::numeric / rot_limit) worst, min(cash) low from public.pools where season_id = $1`, [w.seasonId]);
+  const band = await q1(`select max(case when rot_net >= 0 then rot_net::numeric / rot_up_limit else -rot_net::numeric / rot_limit end) worst, min(cash) low from public.pools where season_id = $1`, [w.seasonId]);
   assert.ok(Number(band.worst) <= 1 && Number(band.low) > 0, JSON.stringify(band));
   const t0 = performance.now();
   await run(w.seasonId, w.live, mon + 32n * 240n + 4000n, mon + 32n * 240n + 4039n);
