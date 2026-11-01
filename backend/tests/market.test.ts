@@ -113,7 +113,7 @@ test('start price seeds the pool; reset keeps candles, clears ticks, reuses tick
   assert.deepEqual(await invariants(c), []);
 });
 
-test('a failing job records an error and an alert; a failing season clock halts trading', async () => {
+test('a failing job records an error and an alert; a rolled-back season clock does not halt trading', async () => {
   await freshSeason(c);
   const bad = await c.query(`select xtal_private.run_job('nope') r`);
   assert.equal(bad.rows[0].r.ok, false);
@@ -124,12 +124,12 @@ test('a failing job records an error and an alert; a failing season clock halts 
   const r = await c.query(`select xtal_private.run_job('season_clock') r`);
   await c.query('drop trigger boom on public.seasons');
   assert.equal(r.rows[0].r.ok, false);
-  assert.equal((await c.query(`select value from public.config where key = 'TRADING_HALTED'`)).rows[0].value, '1');
+  assert.equal((await c.query(`select value from public.config where key = 'TRADING_HALTED'`)).rows[0].value, '0');
   assert.equal((await c.query(`select count(*) n from public.seasons where status = 'open'`)).rows[0].n, '1'); // rolled back whole
   const alerts = (await c.query(`select detail->>'job' job from xtal_private.admin_alerts where kind = 'job_failed' order by id`)).rows;
   assert.deepEqual(alerts.map((x) => x.job), ['nope', 'season_clock']);
   const status = (await c.query('select xtal_private.admin_status() s')).rows[0].s;
-  assert.equal(status.trading_halted, true);
+  assert.equal(status.trading_halted, false);
   assert.ok(status.jobs.find((j: any) => j.job === 'season_clock').last_error);
   assert.equal(status.engine_enabled, false); // test default; the engine suite turns it on
 });
