@@ -1,0 +1,29 @@
+.operator-shell { max-width: 1160px; margin: 0 auto; padding: 48px 32px 80px; color: #111; background: #fff; }
+.operator-header, .operator-section-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.operator-header h1 { font-size: clamp(30px, 5vw, 42px); line-height: 1.15; margin: 8px 0; }
+.operator-header p, .operator-time, .operator-section > p, .operator-section-title span { color: #5b5b5b; }
+.operator-eyebrow { color: #545454; font-weight: 800; font-size: 11px; letter-spacing: .12em; }
+.operator-status { border: 1px solid #a5a5a5; border-radius: 999px; padding: 7px 12px; font-weight: 800; white-space: nowrap; }
+.operator-time { margin: 24px 0 0; font-size: 12px; }
+.operator-section { margin-top: 36px; }
+.operator-section h2 { margin: 5px 0 16px; font-size: 23px; }
+.operator-status-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.operator-card { border: 1px solid #c8c8c8; border-radius: 16px; padding: 17px; min-width: 0; }
+.operator-card dt { color: #5b5b5b; }
+.operator-card dd { margin-top: 8px; font-size: 17px; font-weight: 800; overflow-wrap: anywhere; }
+.operator-search { display: grid; gap: 6px; max-width: 320px; font-weight: 700; }
+.operator-filters { display: flex; flex-wrap: wrap; gap: 16px; }
+.operator-filters > :first-child { flex: 1 1 220px; }
+.operator-search input, .operator-search select { border: 1px solid #9a9a9a; border-radius: 8px; height: 44px; padding: 0 12px; background: #fff; }
+.operator-table-wrap { margin-top: 16px; overflow-x: auto; border: 1px solid #c8c8c8; border-radius: 16px; }
+.operator-table { border-collapse: collapse; width: 100%; min-width: 710px; text-align: left; }
+.operator-table th, .operator-table td { padding: 14px; border-bottom: 1px solid #e5e5e5; overflow-wrap: anywhere; }
+.operator-table thead th { color: #555; font-size: 12px; }
+.operator-table tbody tr:last-child > * { border-bottom: 0; }
+.operator-player-link { padding: 0; text-decoration: underline; text-underline-offset: 3px; font-weight: 800; background: transparent; }
+.operator-detail { border: 1px solid #c8c8c8; border-radius: 16px; padding: 20px; }
+.operator-detail h3 { margin: 20px 0 8px; }
+.operator-detail ul { padding-left: 20px; line-height: 1.8; }
+.operator-empty { padding: 24px 0; color: #555; }
+.operator-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+@media (max-width: 700px) { .operator-shell { padding: 28px 18px 56px; } .operator-status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
