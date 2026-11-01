@@ -1,7 +1,7 @@
-export type ChartRange = 10 | 30 | 60;
-export const chartRanges = [10, 30, 60] as const;
+export type ChartRange = 10 | 30 | 60 | 1440;
+export const chartRanges = [10, 30, 60, 1440] as const;
 export function parseChartRange(input?: string): ChartRange {
-  return input === "10" ? 10 : input === "30" ? 30 : 60;
+  return input === "10" ? 10 : input === "30" ? 30 : input === "1440" ? 1440 : 60;
 }
 /** Fixture coordinates model a sample hour; never actual timestamped prices. */
 export function sampleChartWindow(

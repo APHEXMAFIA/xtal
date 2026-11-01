@@ -54,7 +54,7 @@ export function MarketStatus() {
 }
 export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
     inspectId?: string;
-    initialRange?: 10 | 30 | 60;
+    initialRange?: 10 | 30 | 60 | 1440;
     initialPage?: Page;
 }) {
     const [data, setData] = useState<SnapshotResponse | null>(null), [error, setError] = useState("");
@@ -248,7 +248,7 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
 import { InspectTicker } from "./inspect-ticker";
 function LiveInspect({ id, range }: {
     id: string;
-    range: 10 | 30 | 60;
+    range: 10 | 30 | 60 | 1440;
 }) {
     const session = useLiveMarket()!;
     const raw = session.data.snapshot.tickers.find((t) => t.id === id);

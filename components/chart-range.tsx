@@ -12,11 +12,11 @@ export function ChartRangeControls({
         <button
           type="button"
           key={value}
-          aria-label={value === 60 ? "1 hour" : `${value} minutes`}
+          aria-label={value === 1440 ? "1 day" : value === 60 ? "1 hour" : `${value} minutes`}
           aria-pressed={range === value}
           onClick={() => onChange(value)}
         >
-          {value === 60 ? "1h" : `${value}m`}
+          {value === 1440 ? "1d" : value === 60 ? "1h" : `${value}m`}
         </button>
       ))}
     </div>
