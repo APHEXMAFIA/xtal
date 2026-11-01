@@ -11,8 +11,8 @@ its delivery tested. Every query is read-only; run it in the Supabase SQL editor
 | When (LA) | What should have happened | Check | Expected |
 |---|---|---|---|
 | Sun 5:45 PM | Nothing yet | **A** | season ends `2026-11-02 02:00:00+00`; jobs include `xtal-beta-scrub`, `xtal-season-clock`, `xtal_launch_queue_admit`; invariants `[]`; halted `0` |
-| Sun 6:05 PM | Beta scrub (every minute from 6:00) and weekly reset (6:01) | **B** | one open season starting at or after 02:00 UTC and ending `2026-11-09 02:00:00+00`; 4 beta rows scrubbed; no beta wallet in the new season; one wallet per real player; last `season_clock` run succeeded; invariants `[]`; halted `0` |
-| Sun 7:05 PM | Beta Auth deletion (Vercel cron, sometime 6:00–6:59 PM) | **C** | 4 beta rows with `auth_deleted_at`; if not, it retries the next evening (the database already refuses those accounts) |
+| Sun 6:05 PM | Beta scrub (every minute from 6:00) and weekly reset (6:01) | **B** | one open season starting at or after 02:00 UTC and ending `2026-11-09 02:00:00+00`; 5 beta rows scrubbed; no beta wallet in the new season; one wallet per real player; last `season_clock` run succeeded; invariants `[]`; halted `0` |
+| Sun 7:05 PM | Beta Auth deletion (Vercel cron, sometime 6:00–6:59 PM) | **C** | 5 beta rows with `auth_deleted_at`; if not, it retries the next evening (the database already refuses those accounts) |
 | Mon 6:45 AM | Overnight: no access, no admissions | **D** | `launch_season_ready` true; 0 admitted; the real players waiting |
 | Mon 7:02 AM | Admission (every minute from 7:00, up to 100 a minute) | **D** | everyone admitted (13 players fit in the first batch); invariants `[]` |
 | Mon 7:30 AM, 9 AM, noon | Trading | **E** | invariants `[]`; no new alerts or engine errors; halted `0` |
