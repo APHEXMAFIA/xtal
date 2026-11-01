@@ -150,7 +150,7 @@ export function TickerPreview({
           <Trend ticker={ticker} large range={range} />
           <div className="chart-axis">
             <span>
-              {range === 60 ? "1 hour" : `${range} minutes`} ·{" "}
+              {range === 1440 ? "1 day" : range === 60 ? "1 hour" : `${range} minutes`} ·{" "}
               {preview ? "sample window" : "history window"}
             </span>
             <span>{preview ? "Sample end" : "Latest snapshot"}</span>

@@ -110,7 +110,7 @@ export function MarketReview({
     "review",
   );
   const charts:Record<string,WireChartPoint[]>={};
-  for(const id of ["1","2"])for(const minutes of [10,30,60])charts[`${id}:${minutes}`]=histories[id].filter(t=>Date.parse(t.at)>=now-minutes*60000).map((t,i,all)=>({t:t.at,version:t.version,price_e8:((BigInt(t.cash)*100000000n)/BigInt(t.coins)).toString(),catchup:sampleCatchup && i===all.length-1}));
+  for(const id of ["1","2"])for(const minutes of [10,30,60,1440])charts[`${id}:${minutes}`]=histories[id].filter(t=>Date.parse(t.at)>=now-minutes*60000).map((t,i,all)=>({t:t.at,version:t.version,price_e8:((BigInt(t.cash)*100000000n)/BigInt(t.coins)).toString(),catchup:sampleCatchup && i===all.length-1}));
   return (
     <Live.Provider
       value={{

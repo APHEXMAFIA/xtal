@@ -23,7 +23,7 @@ export function windowChangeBps(
 }
 
 export const windowLabel = (minutes: number) =>
-  minutes === 60 ? "past hour" : `past ${minutes} min`;
+  minutes === 1440 ? "past day" : minutes === 60 ? "past hour" : `past ${minutes} min`;
 
 export type RangeView = {
   points: WireChartPoint[];
