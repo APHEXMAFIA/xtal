@@ -9,6 +9,7 @@ import { cash, displayCoins } from "@/lib/live-display";
 import { formatAmount } from "@/lib/format";
 import { formatReturn, formatRank } from "@/lib/profile";
 import type { WireStanding, WireTrade } from "@/lib/wire";
+import { recentTrades, nextTradeExpiry } from "@/lib/recent-trades";
 export function LivePortfolio({ onTrade }: { onTrade?: (tickerId: string, side: "buy" | "sell", trigger: HTMLButtonElement) => void } = {}) {
   const { data,valuationEstimated } = useLiveMarket()!;
   const { player, holdings, tickers } = data.snapshot;
@@ -124,7 +125,25 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
     ? selected
     : current;
   const requestKey = `${kind}:${chosen}:${sort}`;
-  const rows = result?.key === requestKey ? result.rows : null;
+  const rawRows = result?.key === requestKey ? result.rows : null;
+  const [now, setNow] = useState<number | null>(null);
+  useEffect(() => {
+    if (kind !== "trades") return;
+    const update = () => setNow(Date.now());
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, [kind]);
+  useEffect(() => {
+    if (kind !== "trades" || !rawRows || now === null) return;
+    const expiry = nextTradeExpiry(rawRows as WireTrade[], now);
+    if (expiry === null) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, expiry - Date.now()) + 1);
+    return () => window.clearTimeout(timer);
+  }, [kind, rawRows, now]);
+  const rows = kind === "trades" && rawRows && now !== null
+    ? recentTrades(rawRows as WireTrade[], now)
+    : kind === "trades" && now === null ? null : rawRows;
   useEffect(() => {
     if (reviewOnly) {
       setResult({key: requestKey, rows: kind === "leaderboard" ? [
@@ -156,6 +175,7 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
   }, [chosen, kind, retry, sort, requestKey, kind === "trades" ? data.snapshot.player.last_receipt_id : data.leaderboard, reviewOnly]);
   return (
     <>
+      {kind === "trades" && <p className="secondary">Showing trades from the past 24 hours. Older trade records are retained for account history.</p>}
       <div className="history-control">
         <label htmlFor={`${kind}-season`}>Season</label>
         <select
@@ -194,14 +214,14 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
         </p>
       ) : !rows.length ? (
         <section className="empty-state">
-          <h2>{kind === "trades" ? "No trades yet" : "No rankings yet"}</h2>
+          <h2>{kind === "trades" ? "No trades in the past 24 hours" : "No rankings yet"}</h2>
         </section>
       ) : (
         <div className="table-scroll">
           <table className={`live-table ${kind === "leaderboard" ? "rankings-table" : ""}`}>
             <caption>
               {kind === "trades"
-                ? "Your trades, newest first"
+                ? "Your trades from the past 24 hours, newest first"
                 : "Season rankings"}
             </caption>
             {kind === "leaderboard" ? (
