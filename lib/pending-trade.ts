@@ -1,9 +1,9 @@
 import type { Intent, WireExecution } from "./wire";
 import { WireError } from "./wire-api";
 
-// Write-ahead guard, NOT server idempotency. Records never expire automatically.
-// An unrelated receipt cannot clear one. No new field is sent to the server.
-export type PendingTrade = { v: 1; id: string; season: string; baseline: string | null;
+// Version 1 records predate server request identities and must remain locked for manual review.
+// Version 2 records are persisted before posting and resolved by their server request identity.
+export type PendingTrade = { v: 1 | 2; id: string; season: string; baseline: string | null;
   intent: Intent; createdAt: string; phase: "pending" | "unknown" };
 export type TradeLock = <T>(name: string, action: () => Promise<T>) => Promise<T>;
 const definite = new Set(["SESSION_EXPIRED", "ACCOUNT_SUSPENDED", "NOT_A_PLAYER", "INVALID_AMOUNT", "INVALID_SIDE",
@@ -24,7 +24,7 @@ export class PendingTradeStore {
       if (raw === null) return null;
       if (raw.length > 4096) throw Error();
       const p = JSON.parse(raw);
-      if (p.v !== 1 || typeof p.id !== "string" || !p.id || !atoms(p.season) ||
+      if (![1, 2].includes(p.v) || typeof p.id !== "string" || !p.id || !atoms(p.season) ||
         !(p.baseline === null || atoms(p.baseline)) || !["pending", "unknown"].includes(p.phase) ||
         typeof p.createdAt !== "string" || !Number.isFinite(Date.parse(p.createdAt)) || !p.intent ||
         !atoms(p.intent.tickerId) || !atoms(p.intent.amount) || !["buy", "sell"].includes(p.intent.side) ||
@@ -46,19 +46,19 @@ export class PendingTradeStore {
     });
   }
   async send(season: string, baseline: string | null, intent: Intent,
-    post: (intent: Intent) => Promise<WireExecution>): Promise<WireExecution> {
+    post: (intent: Intent, requestId: string) => Promise<WireExecution>): Promise<WireExecution> {
     let record: PendingTrade;
     try {
       record = await this.lock(this.key, async () => {
         if (this.read()) throw new WireError("ORDER_BLOCKED");
-        const p: PendingTrade = { v: 1, id: this.id(), season, baseline, intent: { ...intent },
+        const p: PendingTrade = { v: 2, id: this.id(), season, baseline, intent: { ...intent },
           createdAt: new Date().toISOString(), phase: "pending" };
         this.save(p);
         return p;
       });
     } catch (e) { this.changed(); throw e instanceof WireError ? e : new WireError("ORDER_STORAGE_UNAVAILABLE"); }
     try {
-      const result = await post(intent);
+      const result = await post(intent, record.id);
       await this.settle(record.id);
       return result;
     } catch (e) {
@@ -74,6 +74,16 @@ export class PendingTradeStore {
       throw new WireError("OUTCOME_UNKNOWN");
     }
   }
+  async resolve(resolve: (requestId: string) => Promise<{ status: "executed"; execution: WireExecution } | { status: "not_executed" }>) {
+    const record = this.read();
+    if (!record || record.v !== 2) throw new WireError("ORDER_BLOCKED");
+    const result = await resolve(record.id);
+    if (result.status === "executed" && (result.execution.ticker_id !== record.intent.tickerId || result.execution.side !== record.intent.side))
+      throw new WireError("OUTCOME_UNKNOWN");
+    await this.settle(record.id);
+    return result;
+  }
+
 }
 
 export function browserPendingTrades(account: string) {
