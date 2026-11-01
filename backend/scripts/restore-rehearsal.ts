@@ -7,12 +7,14 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { addCode, admit, afterOpening, closeAll, connect, freshSeason, local } from '../tests/helpers.ts';
 
 // The disposable stack named by XTAL_DISPOSABLE_DB (helpers.local refuses anything else).
 const DB = `supabase_db_${local().PROJECT_ID}`;
 const PW = 'rehearsal-pass-123';
+let seededOrder: { requestId: string; ticker: string; amount: string; execution: unknown } | undefined;
 // One dump provides a single snapshot for authentication and game data.
 const BASE = ['--data-only', '--no-owner', '--no-privileges'];
 const DUMPS = [['-t', 'auth.users', '-t', 'auth.identities', '-t', 'public.*', '-t', 'xtal_private.*']];
@@ -29,6 +31,7 @@ const fingerprint = async (c: Awaited<ReturnType<typeof connect>>) => (await c.q
     select 'auth_users', count(*), md5(string_agg(u.id || u.email || u.encrypted_password, '' order by u.id)) from auth.users u union all
     select 'identities', count(*), md5(string_agg(i.id::text || i.user_id || i.provider, '' order by i.id)) from auth.identities i union all
     select 'queue', count(*), md5(string_agg(q::text, '' order by queue_no)) from xtal_private.launch_queue q union all
+    select 'trade_requests', count(*), md5(coalesce(string_agg(r::text, '' order by user_id, request_id), '')) from xtal_private.trade_requests r union all
     select 'beta', count(*), md5(coalesce(string_agg(b::text, '' order by slot), '')) from xtal_private.beta_accounts b union all
     select 'seasons', count(*), md5(string_agg(s::text, '' order by id)) from public.seasons s union all
     select 'tickers', count(*), md5(string_agg(t::text, '' order by id)) from public.tickers t union all
@@ -63,8 +66,10 @@ async function main() {
     const api = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } });
     await api.auth.signInWithPassword({ email: `${n}@xtal.local`, password: PW });
     for (const [i, t] of tickers.entries()) {
-      const r = await api.rpc('execute_trade', { p_ticker_id: t, p_side: 'buy', p_amount: String(1000 + i * 100), p_min_out: null });
+      const requestId = randomUUID();
+      const r = await api.rpc('execute_trade_once', { p_request_id: requestId, p_ticker_id: t, p_side: 'buy', p_amount: String(1000 + i * 100), p_min_out: null });
       if (r.error) throw new Error(`seed trade failed: ${r.error.message}`);
+      if (n === 'rehearse_a' && i === 0) seededOrder = { requestId, ticker: t, amount: String(1000), execution: r.data.execution };
       await new Promise((ok) => setTimeout(ok, 2100)); // per-player trade spacing
     }
   }
@@ -120,6 +125,12 @@ async function main() {
   const t = await api.rpc('execute_trade', { p_ticker_id: tickers[0], p_side: 'sell', p_amount: '1000', p_min_out: null });
   if (t.error) throw new Error('post-restore trade failed: ' + t.error.message);
   console.log('sign-in with original password: ok; read: ok; new trade after restore: ok');
+  // The order identity survived: resending a pre-backup order replays its receipt instead of trading again.
+  if (!seededOrder) throw new Error('rehearsal did not record a seeded order');
+  const replay = await api.rpc('execute_trade_once', { p_request_id: seededOrder.requestId, p_ticker_id: seededOrder.ticker, p_side: 'buy', p_amount: seededOrder.amount, p_min_out: null });
+  if (replay.error || replay.data.replayed !== true || JSON.stringify(replay.data.execution) !== JSON.stringify(seededOrder.execution))
+    throw new Error('a restored order identity did not replay its receipt: ' + (replay.error?.message ?? JSON.stringify(replay.data)));
+  console.log('restored order id replays its original receipt: ok');
   // Queue state survived: the waiting player signs in but is still held by the launch gate.
   const w = createClient(API_URL, ANON_KEY, { auth: { persistSession: false } });
   if ((await w.auth.signInWithPassword({ email: 'rehearse_wait@xtal.local', password: PW })).error) throw new Error('waiting player cannot sign in');

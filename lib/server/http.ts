@@ -8,7 +8,7 @@ const BUSINESS_CODES = new Set([
   'INVALID_AMOUNT', 'INVALID_SIDE', 'BELOW_MINIMUM', 'ABOVE_MAXIMUM', 'ZERO_OUTPUT',
   'INSUFFICIENT_CASH', 'INSUFFICIENT_HOLDINGS', 'TICKER_UNAVAILABLE', 'SEASON_CLOSED',
   'TRADING_HALTED', 'NOT_A_PLAYER', 'RATE_LIMITED', 'SLIPPAGE', 'INVALID_RANGE', 'INVALID_SORT', 'ACCOUNT_SUSPENDED',
-  'TICKER_PAUSED', 'SELL_COOLDOWN',
+  'TICKER_PAUSED', 'SELL_COOLDOWN', 'INVALID_REQUEST_ID', 'REQUEST_ID_REUSED', 'REQUEST_ABANDONED',
 ]);
 
 // SQLSTATE of xtal_private.raise_code: a deliberate rejection. Raising aborts the RPC's transaction, so nothing committed.
@@ -53,6 +53,11 @@ const MAX_INT64 = BigInt('9223372036854775807');
 export function parsePositiveInt(value: unknown): string | null {
   if (typeof value !== 'string' || !/^[1-9][0-9]{0,18}$/.test(value)) return null;
   return BigInt(value) <= MAX_INT64 ? value : null;
+}
+
+// A caller-chosen request identity: a UUID, lower-cased so one id has one spelling.
+export function parseRequestId(value: unknown): string | null {
+  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value) ? value.toLowerCase() : null;
 }
 
 export async function readJson(request: Request): Promise<Record<string, unknown> | null> {
