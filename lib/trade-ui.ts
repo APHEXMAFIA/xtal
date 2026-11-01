@@ -1,5 +1,5 @@
-import { formatAmount } from "./format";
-import { cash } from "./live-display";
+import { formatAmount, formatRoundedAmount } from "./format";
+import { cash, coins, toAtoms } from "./live-display";
 import type { Side, WireQuote, WireSnapshot } from "./wire";
 import { calcSell } from "./economy";
 
@@ -9,6 +9,16 @@ export function atomsToInput(atoms: string, scale: number): string {
   if (!scale) return digits;
   const fraction = digits.slice(-scale).replace(/0+$/, "");
   return digits.slice(0, -scale) + (fraction ? `.${fraction}` : "");
+}
+
+/** Short display for a sell input. The original decimal text remains the order amount. */
+export function sellInputDisplay(text: string): { text: string; rounded: boolean } {
+  const atoms = toAtoms(text, 6);
+  if (!atoms) return { text, rounded: false };
+  const quantity = BigInt(atoms);
+  if (quantity < 10000n) return { text: "<0.01", rounded: true };
+  const display = formatRoundedAmount(coins(atoms, "")).replaceAll(",", "");
+  return { text: display, rounded: toAtoms(display, 6) !== atoms };
 }
 
 export function tradeLimitMessage(quote: WireQuote | null, side: Side): string | null {

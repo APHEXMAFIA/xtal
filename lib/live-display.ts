@@ -1,4 +1,5 @@
 import type { Amount, WireTicker, WireTick } from "./wire";
+import { formatRoundedAmount } from "./format";
 import type { MarketTicker } from "./market";
 export const cash = (atoms: string): Amount => ({
   atoms,
@@ -10,6 +11,13 @@ export const coins = (atoms: string, symbol: string): Amount => ({
   scale: 6,
   unit: symbol,
 });
+/** Display coin quantities to two places without presenting a small holding as zero. */
+export function displayCoins(atoms: string): string {
+  const amount = BigInt(atoms);
+  if (amount > 0n && amount < 10000n) return "<0.01";
+  const rounded = formatRoundedAmount(coins(atoms, ""));
+  return amount % 10000n === 0n ? rounded : `≈${rounded}`;
+}
 export const price = (atoms: string): Amount => ({
   atoms,
   scale: 4,

@@ -2,13 +2,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useLiveMarket } from "./live-session";
 import { useInterfacePreferences } from "./preferences-provider";
-import { cash, coins, toAtoms } from "@/lib/live-display";
-import { formatAmount, formatRoundedAmount } from "@/lib/format";
+import { cash, displayCoins, toAtoms } from "@/lib/live-display";
+import { formatAmount } from "@/lib/format";
 import { liveApi, WireError, handleSession, messages } from "@/lib/wire-api";
 import type { MarketTicker } from "@/lib/market";
 import type { WireQuote, WireExecution } from "@/lib/wire";
 import { localQuote, submitPreviewTrade } from "@/lib/trade-preview";
-import { atomsToInput, maxSellAtoms, tradeLimitMessage } from "@/lib/trade-ui";
+import { atomsToInput, maxSellAtoms, sellInputDisplay, tradeLimitMessage } from "@/lib/trade-ui";
 import { cooldownNote, pausedNote } from "@/lib/pump-guard";
 import { browserPendingTrades } from "@/lib/pending-trade";
 export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: MarketTicker; initialSide?: "buy" | "sell" }) {
@@ -27,6 +27,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
     [error, setError] = useState(""),
     [reconciliation, setReconciliation] = useState("");
   const [suspended,setSuspended]=useState(false);
+  const [amountFocused, setAmountFocused] = useState(false);
   const locked = useRef(false),
     generation = useRef(0),
     request = useRef<AbortController | null>(null),
@@ -34,6 +35,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
   const amount = amounts[side],
     atoms = toAtoms(amount, side === "buy" ? 2 : 6),
     { data } = session;
+  const sellDisplay = side === "sell" && !amountFocused ? sellInputDisplay(amount) : null;
   const now = session.data.snapshot.server_time;
   const paused = pausedNote(ticker.symbol, rawTicker?.paused_until, now);
   const cooldown = side === "sell"
@@ -205,7 +207,9 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
         <div className="amount-field">
           <input
             id="trade-amount"
-            value={amount}
+            value={sellDisplay?.text ?? amount}
+            onFocus={() => setAmountFocused(true)}
+            onBlur={() => setAmountFocused(false)}
             disabled={pending || session.busy}
             onChange={(e) => {
               if (/^\d*(?:\.\d*)?$/.test(e.target.value))
@@ -223,8 +227,9 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
         <p className="field-help" id="live-amount-help">
           {side === "buy"
             ? `Available cash: ${data.snapshot.player.cash === null ? "unavailable" : formatAmount(cash(data.snapshot.player.cash)) + " XT"}`
-            : `Coins held: ${formatRoundedAmount(coins(data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)?.coins || "0", ticker.symbol))}`}
+            : `Coins held: ${displayCoins(data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)?.coins || "0")}`}
         </p>
+        {side === "sell" && <p className="field-help">The full coin amount is used for this trade; the display may be rounded.</p>}
         <div className="trade-amount-tools">
           <span>Minimum trade value: {formatAmount(cash(data.snapshot.rules.min_trade_cash))} XT</span>
           {side === "sell" && rawTicker && <span>Maximum trade value: {formatAmount(cash(rawTicker.max_trade_cash))} XT</span>}
@@ -250,7 +255,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
             <dd>
               {displayQuote
                 ? side === "buy"
-                  ? formatRoundedAmount(coins(displayQuote.coins!, ticker.symbol))
+                  ? displayCoins(displayQuote.coins!)
                   : `${formatAmount(cash(displayQuote.net_cash!))} XT`
                 : "—"}
             </dd>
@@ -259,7 +264,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
             <dt>Executed result</dt>
             <dd>
               {execution
-                ? `Receipt #${execution.receipt_id}: ${side === "buy" ? formatRoundedAmount(coins(execution.coins, ticker.symbol)) + " coins" : formatAmount(cash(execution.net_cash)) + " XT"}`
+                ? `Receipt #${execution.receipt_id}: ${side === "buy" ? displayCoins(execution.coins) + " coins" : formatAmount(cash(execution.net_cash)) + " XT"}`
                 : "No confirmed order"}
             </dd>
           </div>

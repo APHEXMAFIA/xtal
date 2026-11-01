@@ -5,8 +5,8 @@ import { Trend } from "./ticker-card";
 import { liveTicker } from "@/lib/live-display";
 import { useLiveMarket } from "./live-session";
 import { liveApi, handleSession } from "@/lib/wire-api";
-import { cash, coins } from "@/lib/live-display";
-import { formatAmount, formatRoundedAmount } from "@/lib/format";
+import { cash, displayCoins } from "@/lib/live-display";
+import { formatAmount } from "@/lib/format";
 import { formatReturn, formatRank } from "@/lib/profile";
 import type { WireStanding, WireTrade } from "@/lib/wire";
 export function LivePortfolio({ onTrade }: { onTrade?: (tickerId: string, side: "buy" | "sell", trigger: HTMLButtonElement) => void } = {}) {
@@ -65,7 +65,7 @@ export function LivePortfolio({ onTrade }: { onTrade?: (tickerId: string, side: 
                 return (
                   <tr key={h.ticker_id}>
                     <th scope="row">{symbol}</th>
-                    <td>{formatRoundedAmount(coins(h.coins, symbol))}</td>
+                    <td>{displayCoins(h.coins)}</td>
                     <td>{formatAmount(cash(h.liquidation_value))} XT</td>
                     {onTrade && <td><div className="holding-actions">
                       <button type="button" className="holding-buy" aria-label={`Buy ${symbol}`} onClick={e => onTrade(h.ticker_id, "buy", e.currentTarget)}>Buy</button>
@@ -250,7 +250,7 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
                           ?.symbol || `Ticker ${t.ticker_id}`}
                       </td>
                       <td>{t.side === "buy" ? "Buy" : "Sell"}</td>
-                      <td>{formatRoundedAmount(coins(t.coins, ""))}</td>
+                      <td>{displayCoins(t.coins)}</td>
                       <td>
                         {t.side === "buy" ? "−" : "+"}
                         {formatAmount(

@@ -12,7 +12,7 @@ test("built UI: navigation, history, exact Portfolio sell, chart keyboard and di
   await page.reload();
   await expect(page.getByRole("heading", { name: "Portfolio", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Sell MOON", exact: true }).click();
-  await expect(page.getByLabel("Coins to sell", { exact: true })).toHaveValue("1");
+  await expect(page.getByLabel("Coins to sell", { exact: true })).toHaveValue("1.00");
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Sell MOON", exact: true })).toBeFocused();
@@ -38,6 +38,27 @@ test("built UI: navigation, history, exact Portfolio sell, chart keyboard and di
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(errors).toEqual([]);
   await page.screenshot({ path: info.outputPath("market.png"), fullPage: true, animations: "disabled", timeout: 10000 });
+});
+
+test("sell all displays a short amount but submits the exact holding (mock transport)", async ({ page, context }) => {
+  const state = await mockMarket(context);
+  state.data.snapshot.holdings[0].coins = "1234567";
+  await page.goto(BASE);
+  await expect(page.getByRole("heading", { name: "Market", exact: true })).toBeVisible();
+  if (page.viewportSize()!.width === 390) await expect(page.getByRole("button", { name: "Open navigation", exact: true })).toBeVisible();
+  await nav(page, "Portfolio");
+  await expect(page.getByRole("row", { name: /MOON/ })).toContainText("≈1.23");
+  await page.getByRole("button", { name: "Sell MOON", exact: true }).click();
+  const input = page.getByLabel("Coins to sell", { exact: true });
+  await expect(input).toHaveValue("1.23");
+  await expect(page.getByText("The full coin amount is used for this trade; the display may be rounded.")).toBeVisible();
+  await input.focus();
+  await expect(input).toHaveValue("1.234567");
+  await page.locator(".trade-button").click();
+  await expect(page.locator(".trade-button")).toHaveText("Confirm sell");
+  await page.locator(".trade-button").click();
+  await expect.poll(() => state.orders.length).toBe(1);
+  expect(state.orders[0].amount).toBe("1234567");
 });
 
 for (const code of ["SELL_COOLDOWN", "TICKER_PAUSED"]) {

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { formatRoundedAmount } from "../lib/format";
-import { coins } from "../lib/live-display";
+import { coins, displayCoins } from "../lib/live-display";
 
 // Coins are stored in millionths; the screen shows two decimals, the stored amount is untouched.
 test("coin amounts display with two decimals and keep the exact stored atoms", () => {
@@ -12,4 +12,11 @@ test("coin amounts display with two decimals and keep the exact stored atoms", (
   assert.equal(formatRoundedAmount(coins("1000000", "")), "1.00");
   assert.equal(formatRoundedAmount(coins("4", "")), "0.00"); // dust is hidden, not lost
   assert.equal(formatRoundedAmount(coins("1234567890123", "")), "1,234,567.89");
+});
+
+test("small and rounded holdings remain visible and labelled", () => {
+  assert.equal(displayCoins("4"), "<0.01");
+  assert.equal(displayCoins("334829"), "≈0.33");
+  assert.equal(displayCoins("1000000"), "1.00");
+  assert.equal(displayCoins("0"), "0.00");
 });
