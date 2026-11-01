@@ -1,4 +1,4 @@
-export const pages = ["Market", "Portfolio", "Leaderboard", "Trades", "Friends"] as const;
+export const pages = ["Market", "Portfolio", "Leaderboard"] as const;
 export type Page = (typeof pages)[number];
 export function pageFromView(view: string | null | undefined): Page {
   return pages.find(page => page.toLowerCase() === view) ?? "Market";

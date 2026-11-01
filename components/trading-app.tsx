@@ -16,7 +16,6 @@ import { AfterHoursBadge } from "./after-hours-badge";
 import { Icon } from "./icons";
 import { TickerCard } from "./ticker-card";
 import { TickerPreview } from "./ticker-preview";
-import { GlobalTrades } from "./global-trades";
 import {
   filterTickers,
   type MarketFilter,
@@ -421,15 +420,8 @@ export function TradingApp({
                 </p>
               </>
             ))}
-          {page === "Trades" && <GlobalTrades />}
-          {page === "Friends" && (
-            <EmptyState
-              title="Friends is not available yet"
-              description="This destination is unfinished. Friends is not available in this version."
-            />
-          )}
           {notice && <p role="status">{notice}</p>}
-          {!preview && !live && page !== "Friends" && (
+          {!preview && !live && (
             <button
               className="text-button connection-note"
               onClick={() =>

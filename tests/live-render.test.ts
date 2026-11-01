@@ -8,6 +8,7 @@ import { AuthForm } from "../components/auth-form";
 import { LiveTrend } from "../components/live-trend";
 import { LiveTradeTicket } from "../components/live-trade-ticket";
 import { liveTicker } from "../lib/live-display";
+import { Change } from "../components/ticker-card";
 import type { SnapshotResponse } from "../lib/wire";
 const data: SnapshotResponse = {
   snapshot: {
@@ -102,16 +103,33 @@ test("live trade ticket needs an explicit quote and blocks execution while stale
 
 test("one recorded price is explained instead of showing a blank chart", () => {
   const ticker = liveTicker(data.snapshot.tickers[0], "open");
-  const point = { t: data.snapshot.server_time, version: "1", price_e8: "234500" };
+  const point = { t: new Date(Date.parse(data.snapshot.server_time) - 3600000).toISOString(), version: "1", price_e8: "234500" };
   const child = React.createElement(LiveTrend, { ticker, range: 60, large: true });
   const single = render(child, { charts: { "1:60": [point] }, watchChart: () => () => {} });
   assert.match(single, /One recorded price/);
   assert.doesNotMatch(single, /role="slider"/);
   const empty = render(child, { charts: { "1:60": [] }, watchChart: () => () => {} });
-  assert.match(empty, /No price history in this window/);
+  assert.match(empty, /Not enough price history for this window/);
 });
 
 test("join shows the minimum age without changing sign-in copy", () => {
-  assert.match(renderToStaticMarkup(React.createElement(AuthForm, { join: true })), /at least 13/);
-  assert.doesNotMatch(renderToStaticMarkup(React.createElement(AuthForm, { join: false })), /at least 13/);
+  assert.match(renderToStaticMarkup(React.createElement(AuthForm, { join: true })), /aged 13 and over in the United States/);
+  assert.doesNotMatch(renderToStaticMarkup(React.createElement(AuthForm, { join: false })), /aged 13/);
+});
+
+test("Portfolio season return remains a server value distinct from the ticker window return", () => {
+  const next = structuredClone(data);
+  next.snapshot.tickers[0].price_e8 = "1040000";
+  next.snapshot.tickers[0].change_bps = "-4800";
+  const base = new Date(Date.parse(next.snapshot.server_time) - 3600000).toISOString();
+  const ticker = liveTicker(next.snapshot.tickers[0], "open");
+  const html = render(React.createElement(React.Fragment, null, React.createElement(LivePortfolio), React.createElement(Change, { ticker, range: 60 })), {
+    data: next, valuationEstimated: true, charts: { "1:60": [
+      { t: base, version: "0", price_e8: "1000000" },
+      { t: next.snapshot.server_time, version: "1", price_e8: "1040000" },
+    ] },
+  });
+  assert.match(html, /Season return \(last snapshot\)/);
+  assert.match(html, /\+1\.23%/);
+  assert.match(html, /class="change positive"[^>]*>\+4\.00%/);
 });

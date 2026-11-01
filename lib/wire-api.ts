@@ -16,6 +16,8 @@ export class WireError extends Error {
   }
 }
 export const messages: Record<string, string> = {
+  ORDER_BLOCKED: "An earlier order is unresolved in this browser. New orders are blocked. Contact Support; do not submit it again.",
+  ORDER_STORAGE_UNAVAILABLE: "Order recovery storage or browser locking is unavailable. Trading is blocked before sending a new order.",
   ACCOUNT_SUSPENDED: "This account can't trade. Ask the season admin.",
   SESSION_EXPIRED: "Your session has expired. Sign in again.",
   SLIPPAGE: "The price moved. Get a new quote.",
@@ -30,7 +32,7 @@ export const messages: Record<string, string> = {
   NOT_A_PLAYER: "You are not in this season.",
   RATE_LIMITED: "Wait a moment before trading again.",
   TICKER_PAUSED: "Trading on this coin is paused for a few minutes because its price moved too fast.",
-  SELL_COOLDOWN: "You can sell a coin 5 minutes after buying it.",
+  SELL_COOLDOWN: "This holding is still in its sell cooldown. Refreshing its available time…",
   TRADE_REJECTED: "The order was not placed. Refresh and try again.",
   OUTCOME_UNKNOWN:
     "The order outcome is unconfirmed. Check receipts before placing another order.",
@@ -152,7 +154,7 @@ export function validateSnapshot(v: unknown): SnapshotResponse {
   return r as SnapshotResponse;
 }
 export function validateMarket(v: unknown): WireMarket {
-  const r = record(v);
+  const r = { ...record(v) };
   check(integer(r.version) && typeof r.changed === "boolean");
   if (r.season !== null) {
     const s = record(r.season);
@@ -163,8 +165,10 @@ export function validateMarket(v: unknown): WireMarket {
   }
   if (r.server_time !== undefined) check(time(r.server_time));
   // The server tunes these in its config; accept its whole allowed range rather than a fixed list.
-  if (r.poll_ms !== undefined) check(Number.isInteger(r.poll_ms) && r.poll_ms >= 3000 && r.poll_ms <= 120000);
-  if (r.regime !== undefined) check(["active", "after_hours", "quiet"].includes(r.regime));
+  // Optional presentation/cadence metadata must not discard valid balances or prices.
+  // Keep financial fields and restriction timestamps strict below.
+  if (r.poll_ms !== undefined && !(Number.isInteger(r.poll_ms) && r.poll_ms >= 3000 && r.poll_ms <= 120000)) r.poll_ms = 60000;
+  if (r.regime !== undefined && !["active", "after_hours", "quiet"].includes(r.regime)) delete r.regime;
   if (r.changed) {
     check(Array.isArray(r.pools) && Array.isArray(r.ticks) && typeof r.ticks_truncated === "boolean");
     for (const p of r.pools) check(integer(p.ticker_id) && integer(p.cash) && BigInt(p.cash) > 0n && integer(p.coins) && BigInt(p.coins) > 0n && (p.paused_until == null || time(p.paused_until)));
@@ -176,9 +180,9 @@ export function validateMarket(v: unknown): WireMarket {
     }
   }
   if (r.catchup !== undefined && r.catchup !== null) {
-    const c = record(r.catchup);
-    check(integer(c.step_no) && Array.isArray(c.moves));
-    c.moves.forEach((m: any) => check(integer(m.ticker_id) && Number.isInteger(m.bps) && m.bps > -10000 && m.bps <= 1000000));
+    const c = r.catchup;
+    if (!c || typeof c !== "object" || !integer(c.step_no) || !Array.isArray(c.moves) ||
+      !c.moves.every((m: any) => m && integer(m.ticker_id) && Number.isInteger(m.bps) && m.bps > -10000 && m.bps <= 1000000)) delete r.catchup;
   }
   return r as WireMarket;
 }

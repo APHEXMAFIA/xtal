@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import { SUPPORT_HREF } from "@/lib/support";
 export function AccountControl({
   preview = false,
   username,
@@ -84,6 +85,9 @@ export function AccountControl({
           >
             Settings
           </Link>
+          <Link href="/rules" onClick={() => setOpen(false)}>Rules</Link>
+          <Link href="/privacy" onClick={() => setOpen(false)}>Privacy</Link>
+          <a href={SUPPORT_HREF} onClick={() => setOpen(false)}>Support</a>
         </nav>
       )}
     </div>

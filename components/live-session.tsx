@@ -2,6 +2,7 @@
 import type { Page } from "@/lib/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { usePortfolioHistory } from "./use-portfolio-history";
+import { usePendingTrade } from "./use-pending-trade";
 import type { PortfolioObservation } from "@/lib/portfolio-observations";
 import { liveApi, handleSession, validateMarket } from "@/lib/wire-api";
 import type { SnapshotResponse, WireTick, WireChartPoint, Intent, WireMarket } from "@/lib/wire";
@@ -39,6 +40,8 @@ type MarketSession = {
     busy: boolean;
     setBusy: (value: boolean) => void;
     uncertain: UncertainOrder | null;
+    orderBlocked?: boolean;
+    orderWarning?: string;
     setUncertain: (value: UncertainOrder | null) => void;
 };
 export const Live = createContext<MarketSession | null>(null);
@@ -46,6 +49,7 @@ export const useLiveMarket = () => useContext(Live);
 export function MarketStatus() {
     const session = useLiveMarket();
     return <>{session?.paused && <button type="button" className="market-pause" onClick={session.resume}>Paused, tap to resume</button>}
+    {session?.orderWarning && <p className="catchup-banner" role="alert">{session.orderWarning} <Link href="/privacy">Support and recovery information</Link></p>}
     {session?.catchupNotice && <p className="catchup-banner" role="status">{session.catchupNotice}</p>}</>;
 }
 export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
@@ -63,6 +67,8 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
         return () => document.documentElement.removeAttribute("data-after-hours");
     }, [afterHours]);
     const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState<UncertainOrder | null>(null);
+    const recovery = usePendingTrade(data?.snapshot.player.username);
+    const restoredUncertain = recovery.record ? { baseline: recovery.record.baseline, intent: recovery.record.intent } : null;
     const storeRef = useRef<MarketStore | null>(null), pollRef = useRef<() => void>(() => { }), resumeRef = useRef<() => void>(() => { });
     const { series, warning, clear } = usePortfolioHistory(data?.snapshot ?? null);
     const watchChart = useCallback((id: string, minutes: number) => storeRef.current?.watch(id, minutes) ?? (() => { }), []);
@@ -104,7 +110,7 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
                 setHistoryErrors(store.errors);
                 setEstimated(store.estimated);
             });
-        }, liveApi, Date.now, e => failure(e));
+        }, liveApi, Date.now, e => failure(e), () => tabs?.request());
         storeRef.current = store;
         const failure = (e: unknown) => {
             if (!active)
@@ -161,6 +167,7 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
                 tabs?.request();
         }
         const focus = () => poller?.focus(document.hasFocus());
+        const online = () => { if (!document.hidden) { activity(); tabs?.request(); } };
         function rank() {
             if (!active)
                 return;
@@ -201,6 +208,7 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
             document.addEventListener("visibilitychange", visibility);
             window.addEventListener("focus", focus);
             window.addEventListener("blur", focus);
+            window.addEventListener("online", online);
             window.addEventListener("pointerdown", activity, { passive: true });
             window.addEventListener("pointermove", activity, { passive: true });
             window.addEventListener("keydown", activity);
@@ -221,6 +229,7 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
             document.removeEventListener("visibilitychange", visibility);
             window.removeEventListener("focus", focus);
             window.removeEventListener("blur", focus);
+            window.removeEventListener("online", online);
             window.removeEventListener("pointerdown", activity);
             window.removeEventListener("pointermove", activity);
             window.removeEventListener("keydown", activity);
@@ -230,7 +239,7 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
     if (!data)
         return <div className="profile-page"><header className="profile-topbar"><Brand /></header><main className="profile-main"><h1>Market</h1>{error ? <section className="empty-state"><h2>Market unavailable</h2><p role="alert">{error}</p><button className="button" onClick={() => window.location.reload()}>Retry</button><p><Link href="/sign-in">Sign in</Link></p></section> : <p role="status">Loading market…</p>}</main></div>;
     const tickers = data.snapshot.tickers.map(t => liveTicker(t, data.snapshot.season?.status));
-    return <Live.Provider value={{ data, error, histories: {}, historyErrors, charts, watchChart, retryChart, paused, resume: () => resumeRef.current(), catchupNotice: notice, afterHours, valuationEstimated: estimated, portfolioHistory: series.points, portfolioWarning: warning, clearPortfolioHistory: clear, refresh, busy, setBusy, uncertain, setUncertain }}>
+    return <Live.Provider value={{ data, error, histories: {}, historyErrors, charts, watchChart, retryChart, paused, resume: () => resumeRef.current(), catchupNotice: notice, afterHours, valuationEstimated: estimated, portfolioHistory: series.points, portfolioWarning: warning, clearPortfolioHistory: clear, refresh, busy, setBusy, uncertain: restoredUncertain ?? uncertain, setUncertain, orderBlocked: !recovery.ready || !!recovery.error || !!recovery.record, orderWarning: recovery.error || (recovery.record ? "An earlier order is pending or unresolved. New orders remain blocked in this browser, including after navigation or reload." : "") }}>
     <PreferencesProvider key={data.snapshot.player.username} scope={`account:${data.snapshot.player.username}`}>
       {inspectId ? <LiveInspect id={inspectId} range={initialRange}/> : <TradingApp initialPage={initialPage} tickers={tickers} popularIds={[]} preview={false} accountUsername={data.snapshot.player.username}/>}
     </PreferencesProvider>

@@ -10,6 +10,7 @@ import {
 import Link from "next/link";
 import { Brand } from "./brand";
 import { SignInVideo } from "./sign-in-video";
+import { SUPPORT_HREF } from "@/lib/support";
 export function AuthForm({
   join = false,
   next,
@@ -78,7 +79,7 @@ export function AuthForm({
       if (beta) {
         const response = await fetch("/api/xtal/beta-sign-in", {
           method: "POST", headers: { "content-type": "application/json" },
-          credentials: "same-origin", body: JSON.stringify({ code: betaCode }),
+          credentials: "same-origin", body: JSON.stringify({ code: betaCode }), signal: AbortSignal.timeout(15000),
         });
         if (!response.ok || (await response.json())?.signedIn !== true) throw new Error("Beta sign-in failed");
         window.location.replace("/");
@@ -100,7 +101,7 @@ export function AuthForm({
           <h1>{join ? "Join XTAL" : beta ? "Beta log in" : "Sign in"}</h1>
           <p>
             {join
-              ? "Use your invite code. Your username is your public identity. You must be at least 13 to use XTAL."
+              ? "Use your invite code. Choose a public username that isn’t your real name. XTAL is for players aged 13 and over in the United States."
               : beta ? "Enter your private beta code." : "Use your username and password."}
           </p>
           <form onSubmit={submit} noValidate aria-busy={pending}>
@@ -183,6 +184,7 @@ export function AuthForm({
           </p>
           {onBeta && !beta && <button type="button" className="beta-login-button" onClick={onBeta}>Beta log in</button>}
           <div className="auth-note">
+            <p><Link href="/rules">Rules</Link> · <Link href="/privacy">Privacy</Link> · <a href={SUPPORT_HREF}>Support</a></p>
             For password resets, ask the season admin. There is no self-service
             reset. No real money.
           </div>

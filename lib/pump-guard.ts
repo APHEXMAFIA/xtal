@@ -14,6 +14,6 @@ export function pausedNote(symbol: string, pausedUntil: string | null | undefine
 
 export function cooldownNote(symbol: string, sellableAt: string | null | undefined, now: string) {
   return stillAhead(sellableAt, now)
-    ? `You can sell ${symbol} at ${clockTime(sellableAt)}, 5 minutes after your last buy.`
+    ? `You can sell ${symbol} at ${clockTime(sellableAt)}, when your sell cooldown ends.`
     : null;
 }

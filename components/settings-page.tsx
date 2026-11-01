@@ -168,7 +168,7 @@ export function SettingsPage({
                           }
                           aria-describedby="default-buy-help default-buy-error"
                         />
-                        <span>CR</span>
+                        <span>XT</span>
                       </div>
                       <p
                         className="field-error"

@@ -13,9 +13,10 @@ export class MarketStore {
     private lastRank = 0;
     private marketCursor: string | null = null;
     private chartVersions: Record<string, string> = {};
+    private repairVersions: Record<string, string> = {};
     private highestVersion() { return Object.values(this.chartVersions).reduce((v, n) => BigInt(n) > BigInt(v) ? n : v, this.data?.snapshot.version ?? "0"); }
     private stopped = false;
-    constructor(private notify: () => void, private api: Api = liveApi, private now: () => number = Date.now, private failure?: (error: unknown) => void) { }
+    constructor(private notify: () => void, private api: Api = liveApi, private now: () => number = Date.now, private failure?: (error: unknown) => void, private requestMarket?: () => void) { }
     async snapshot() {
         if (this.snapshotJob)
             return this.snapshotJob;
@@ -34,6 +35,7 @@ export class MarketStore {
                 if (prior?.snapshot.season?.id !== next.snapshot.season?.id) {
                     this.charts = {};
                     this.chartVersions = {};
+                    this.repairVersions = {};
                     this.errors = {};
                     for (const [key, c] of this.requests)
                         if (key !== "snapshot")
@@ -87,6 +89,14 @@ export class MarketStore {
             }
             else
                 this.charts = { ...this.charts, [key]: appendTicks(this.charts[key] ?? [], market.ticks ?? [], id, Number(minutes), now) };
+            const ticker = next.snapshot.tickers.find(t => t.id === id);
+            const last = this.charts[key]?.at(-1);
+            // Recover a missing delta without inventing a historical point or refetching financial snapshots.
+            if (!market.ticks_truncated && ticker && last &&
+                BigInt(last.price_e8) !== BigInt(ticker.price_e8) && this.repairVersions[key] !== market.version) {
+                this.repairVersions[key] = market.version;
+                void this.chart(id, Number(minutes), true).catch(() => {});
+            }
         }
         this.notify();
         return true;
@@ -138,6 +148,19 @@ export class MarketStore {
             this.charts = { ...this.charts, [key]: trimPoints([...response.points.map(p => ({ ...p, catchup: p.catchup === true || flags.has(p.version) })), ...newer], minutes, Date.parse(this.data?.snapshot.server_time ?? response.to)) };
             this.errors = { ...this.errors, [key]: "" };
             this.notify();
+            if (this.data) {
+                const snapshotTime = Date.parse(this.data.snapshot.server_time);
+                const chartFrom = Date.parse(response.from);
+                const firstTime = Date.parse(response.points[0]?.t ?? "");
+                // The chart may be generated after the snapshot at the same version.
+                // Its held-price anchor then starts after the snapshot's range boundary.
+                // Ask the existing leader for a fresh server time instead of waiting
+                // for the regular cadence or inventing an earlier reference.
+                const newerWindow = Number.isFinite(firstTime) && firstTime === chartFrom &&
+                    chartFrom > snapshotTime - minutes * 60000;
+                if (BigInt(response.market_version) > BigInt(this.data.snapshot.version) || newerWindow)
+                    this.requestMarket?.();
+            }
         }
         catch (e) {
             if (!controller.signal.aborted && !this.stopped) {
