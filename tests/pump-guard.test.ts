@@ -32,7 +32,7 @@ test("selling inside the cooldown is refused with the time it opens; buying is n
   s.snapshot.holdings[0].sellable_at = later;
   assert.equal(localQuote(s.snapshot, sell).code, "SELL_COOLDOWN");
   assert.equal(localQuote(s.snapshot, buy).code, "OK");
-  assert.match(cooldownNote("MOON", later, at)!, /^You can sell MOON at .+, 5 minutes after your last buy\.$/);
+  assert.match(cooldownNote("MOON", later, at)!, /^You can sell MOON at .+, when your sell cooldown ends\.$/);
   assert.equal(cooldownNote("MOON", later, later), null);
   assert.equal(pausedNote("MOON", null, at), null);
 });

@@ -10,6 +10,7 @@ import type { WireQuote, WireExecution } from "@/lib/wire";
 import { localQuote, submitPreviewTrade } from "@/lib/trade-preview";
 import { atomsToInput, maxSellAtoms, tradeLimitMessage } from "@/lib/trade-ui";
 import { cooldownNote, pausedNote } from "@/lib/pump-guard";
+import { browserPendingTrades } from "@/lib/pending-trade";
 export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: MarketTicker; initialSide?: "buy" | "sell" }) {
   const session = useLiveMarket()!;
   const { preferences } = useInterfacePreferences();
@@ -39,7 +40,9 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
     ? cooldownNote(ticker.symbol, session.data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)?.sellable_at, now)
     : null;
   const unavailable =
+    session.orderBlocked ||
     !!paused ||
+    !!cooldown ||
     session.busy ||
     session.reviewOnly ||
     session.paused ||
@@ -114,7 +117,9 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
         const baseline = data.snapshot.player.last_receipt_id;
         setQuote(null);
         try {
-          const result = await submitPreviewTrade(liveApi,intent,quote,data.snapshot.season!.id);
+          const result = await submitPreviewTrade({ quote: liveApi.quote,
+            trade: i => browserPendingTrades(data.snapshot.player.username).send(data.snapshot.season!.id, baseline, i, liveApi.trade),
+          },intent,quote,data.snapshot.season!.id);
           if(result.kind==="moved"){
             if(mounted.current){setQuote(result.quote.ok?result.quote:null);setError("Price moved, check the new quote");}
           }else{
@@ -137,7 +142,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
         setError(e instanceof Error ? e.message : "Request failed.");
         if (
           e instanceof WireError &&
-          ["TICKER_UNAVAILABLE", "SEASON_CLOSED", "SLIPPAGE"].includes(e.code)
+          ["TICKER_UNAVAILABLE", "SEASON_CLOSED", "SLIPPAGE", "SELL_COOLDOWN", "TICKER_PAUSED", "TRADE_REJECTED"].includes(e.code)
         ) {
           setQuote(null);
           void session.refresh().catch(() => {});
@@ -163,7 +168,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
       );
       setReconciliation(
         newer.length
-          ? `New receipts found: ${newer.map((t) => "#" + t.receipt_id).join(", ")}. Review Your trades in Portfolio before another order.`
+          ? `New receipts found: ${newer.map((t) => "#" + t.receipt_id).join(", ")}. These do not identify the unresolved request. New orders remain blocked until its outcome can be verified.`
           : "No newer receipts are visible yet. This does not prove the order failed. Wait and check again.",
       );
       await session.refresh().catch(() => {});
@@ -221,6 +226,8 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
             : `Coins held: ${formatRoundedAmount(coins(data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)?.coins || "0", ticker.symbol))}`}
         </p>
         <div className="trade-amount-tools">
+          <span>Minimum trade value: {formatAmount(cash(data.snapshot.rules.min_trade_cash))} XT</span>
+          {side === "sell" && rawTicker && <span>Maximum trade value: {formatAmount(cash(rawTicker.max_trade_cash))} XT</span>}
           {side === "sell" ? <>
             <button type="button" className="text-button" disabled={pending || session.busy || BigInt(heldCoins) === 0n} onClick={() => edit("sell", atomsToInput(heldCoins, 6))}>Use all {ticker.symbol}</button>
             <button type="button" className="text-button" disabled={pending || session.busy || BigInt(heldCoins) === 0n} onClick={() => edit("sell", atomsToInput(maxSellAtoms(data.snapshot,ticker.id), 6))}>Use trade limit</button>
@@ -286,19 +293,6 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
             Check receipts
           </button>
           <p role="status">{reconciliation}</p>
-          {reconciliation.startsWith("New receipts") && (
-            <button
-              className="text-button"
-              disabled={pending}
-              onClick={() => {
-                session.setUncertain(null);
-                setError("");
-                setReconciliation("");
-              }}
-            >
-              I reviewed my trades; enable new orders
-            </button>
-          )}
         </section>
       )}
       {session.error && (

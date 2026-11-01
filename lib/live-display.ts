@@ -100,7 +100,7 @@ export function quotedIntent(
   return { ...intent, minOut: ((BigInt(minimum) * 98n) / 100n).toString() };
 }
 
-/** Format only: change is calculated by Postgres and arrives as signed basis points. */
+/** Format integer basis points from the backend or the recorded-price window presentation. */
 export function percentText(bps: string): string {
   const value = BigInt(bps),
     abs = value < 0n ? -value : value;

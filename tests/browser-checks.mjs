@@ -32,8 +32,6 @@ export async function runBrowserChecks(tab, viewport, baseURL = "http://127.0.0.
         "MarketMarket",
         "PortfolioPortfolio",
         "LeaderboardLeaderboard",
-        "TradesTrades",
-        "FriendsFriends",
       ]),
   );
   for (const width of [1440, 1024, 768, 390]) {
@@ -141,7 +139,7 @@ export async function runBrowserChecks(tab, viewport, baseURL = "http://127.0.0.
   );
   await viewport.set({ width: 390, height: 844 });
   await button("Open navigation").press("Enter");
-  await button("Friends").press("Tab");
+  await button("Leaderboard").press("Tab");
   verify(
     "mobile menu traps focus",
     await tab.playwright.evaluate(
@@ -158,8 +156,6 @@ export async function runBrowserChecks(tab, viewport, baseURL = "http://127.0.0.
   for (const page of [
     "Portfolio",
     "Leaderboard",
-    "Trades",
-    "Friends",
     "Market",
   ]) {
     await button("Open navigation").press("Enter");

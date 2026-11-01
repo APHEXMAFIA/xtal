@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { SUPPORT_HREF } from "@/lib/support";
 import { AuthForm } from "./auth-form";
 import { Brand } from "./brand";
 import { SignInVideo } from "./sign-in-video";
@@ -55,16 +57,17 @@ export function PrelaunchPreview({ serverTime }: { serverTime: number }) {
     };
   }, [clockBase, launchTime, router]);
   useEffect(() => {
-    let stopped = false, busy = false, failures = 0;
+    let stopped = false, busy = false, failures = 0, resumeRequested = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | undefined;
     const schedule = (ms: number) => { if (!stopped && !document.hidden) timer = setTimeout(poll, ms); };
     async function poll() {
       if (stopped || document.hidden || busy) return;
+      if (timer) clearTimeout(timer);
       busy = true;
       controller = new AbortController();
       try {
-        const response = await fetch("/api/xtal/queue", { method: "POST", credentials: "same-origin", cache: "no-store", signal: controller.signal });
+        const response = await fetch("/api/xtal/queue", { method: "POST", credentials: "same-origin", cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]) });
         if (stopped) return;
         if (response.status === 401) { setQueue("guest"); return; }
         if (!response.ok) throw new Error("Queue unavailable");
@@ -84,11 +87,18 @@ export function PrelaunchPreview({ serverTime }: { serverTime: number }) {
         schedule(15000);
       } catch {
         if (!stopped && !document.hidden) { setQueue("error"); failures += 1; schedule(Math.min(60000, 15000 * 2 ** Math.min(failures, 2))); }
-      } finally { busy = false; }
+      } finally {
+        busy = false;
+        if (resumeRequested && !stopped && !document.hidden) {
+          resumeRequested = false;
+          if (timer) clearTimeout(timer);
+          schedule(0);
+        }
+      }
     }
     const visibility = () => {
-      if (document.hidden) { if (timer) clearTimeout(timer); controller?.abort(); }
-      else { if (timer) clearTimeout(timer); void poll(); }
+      if (document.hidden) { resumeRequested = false; if (timer) clearTimeout(timer); controller?.abort(); }
+      else { if (timer) clearTimeout(timer); if (busy) resumeRequested = true; else void poll(); }
     };
     void poll();
     document.addEventListener("visibilitychange", visibility);
@@ -125,6 +135,8 @@ export function PrelaunchPreview({ serverTime }: { serverTime: number }) {
           <AuthForm embedded beta={onBetaScreen} switchLabel={onBetaScreen && typeof queue === "object" ? "your place in line" : undefined} onSwitch={() => setScreen(onBetaScreen && typeof queue !== "object" ? "sign-in" : "join")} onBeta={betaOpen ? () => setScreen("beta") : undefined} />
         </div>
       </div>}
+      {(typeof queue === "object" || queue === "error" || queue === "beta-ended") &&
+        <p className="auth-note"><Link href="/rules">Rules</Link> · <Link href="/privacy">Privacy</Link> · <a href={SUPPORT_HREF}>Support</a></p>}
     </main>
   );
 }

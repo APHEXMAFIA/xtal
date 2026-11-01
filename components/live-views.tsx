@@ -29,8 +29,8 @@ export function LivePortfolio({ onTrade }: { onTrade?: (tickerId: string, side: 
                 ? "Unavailable"
                 : `${formatAmount(cash(player.cash))} XT`,
             ],
-            ["Season return", formatReturn(player.pct_return_bps)],
-            ["Your ranking", formatRank(player.rank)],
+            [valuationEstimated ? "Season return (last snapshot)" : "Season return", formatReturn(player.pct_return_bps)],
+            [valuationEstimated ? "Your ranking (last snapshot)" : "Your ranking", formatRank(player.rank)],
           ].map(([label, value]) => (
             <div key={label}>
               <h2>{label}</h2>
@@ -94,7 +94,7 @@ export function LivePortfolio({ onTrade }: { onTrade?: (tickerId: string, side: 
             const raw = tickers.find((t) => t.id === holding.ticker_id);
             return raw ? (
               <section className="holding-chart" key={raw.id}>
-                <h2>{raw.symbol}</h2>
+                <h2>{raw.symbol} · past hour</h2>
                 <Trend
                   ticker={liveTicker(raw, data.snapshot.season?.status)}
                   large

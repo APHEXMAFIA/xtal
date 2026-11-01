@@ -1,0 +1,168 @@
+{
+  "base": "02f0d6e0243302428bf7ff242eb1b6ea247b63ad",
+  "branch": "codex/frontend-launch-verification",
+  "scope": "uncommitted frontend/test/review changes; release packet and manifest excluded from self-hash",
+  "fingerprint_sha256": "c64124996d5be805005fcbf6a7f5db08bf32d6261b61e206521fbbe1f5f971c8",
+  "files": [
+    {
+      "path": "app/privacy/page.tsx",
+      "sha256": "ef6dfb7b6de24a287f73006a52a47389b031cb23dd6e7a512fd4956a6e5d27e4"
+    },
+    {
+      "path": "app/rules/page.tsx",
+      "sha256": "5be9028343c0616c977cbc75a259568909431459dcac5f472c94ae12b0fa131e"
+    },
+    {
+      "path": "components/account-control.tsx",
+      "sha256": "5cc7e836c3c7b6e2f1e75ad432b5ce0a7b87b1b0c78a6360068b19427aad71c2"
+    },
+    {
+      "path": "components/auth-form.tsx",
+      "sha256": "7fa7e6e5bfd7633ce72f02b2915b850e3467bcf17fc766919d52a87dcda28a96"
+    },
+    {
+      "path": "components/live-session.tsx",
+      "sha256": "cea333bc5fa8d94e631f3871bc80bb3b2f80071dc28f6a509a91304747b58b88"
+    },
+    {
+      "path": "components/live-trade-ticket.tsx",
+      "sha256": "490d7e7380e92d0457a42a7657ca6b37ee8c14ee00faca45a9b8732ce59cdf90"
+    },
+    {
+      "path": "components/live-trend.tsx",
+      "sha256": "92dbe61a3201f9ad4d234d9049f498bb3c15030ceff251fe27bc8b0d12fa364b"
+    },
+    {
+      "path": "components/live-views.tsx",
+      "sha256": "2cbdea97b3933a9c89a5e7bd35ca8bf0968dcaa8c1674ad964866a1be878b4fb"
+    },
+    {
+      "path": "components/prelaunch-preview.tsx",
+      "sha256": "3fdfda712177f98e7e442d388501bf1a6e1609d63e5048d8641ce552d050738a"
+    },
+    {
+      "path": "components/price-graphic.tsx",
+      "sha256": "9adb4987f835d5fe80042add19bd0bf2ce2469ba2b5c15672e2f5373b527f1d4"
+    },
+    {
+      "path": "components/settings-page.tsx",
+      "sha256": "38270e6683a2db1b5c2e7c64ab5af4d4b590c2997259c4ffc853b6db9d1956ff"
+    },
+    {
+      "path": "components/ticker-card.tsx",
+      "sha256": "61e4c9284b14d359fdeabc803016c58c8adcc54f336491a7af6a86a436d36457"
+    },
+    {
+      "path": "components/trading-app.tsx",
+      "sha256": "acbfaa33f562f81e9ab6748babddf1e44957f6612218edb2350c08ba5f7df7dd"
+    },
+    {
+      "path": "components/use-pending-trade.ts",
+      "sha256": "5452a1ecf7fd32ba4d59af2b777447e0b103c091051bd700e075f36a154ea446"
+    },
+    {
+      "path": "components/use-ticker-range.ts",
+      "sha256": "5e1f8c58571670ba1777a5b09e21cba92000ff322674bddb167151b0e9c2f8c0"
+    },
+    {
+      "path": "docs/BETA_LAUNCH_DESIGN.md",
+      "sha256": "5ee466385c7e874a3308f0fe67d9a226f953247dd7692a02b53bc5a222d3a3ad"
+    },
+    {
+      "path": "docs/INTEGRATION_VERIFICATION_2026-10-31.md",
+      "sha256": "8c23a46e54e46437fbd99f5da1c11e00af45fe73d695d39bbae6ea46bc687609"
+    },
+    {
+      "path": "docs/MARKET_REPRESENTATION_REVIEW.md",
+      "sha256": "d0061715dd4869e3d4b9b4fbfc933a2892af66f543a48eceab80de3af83d9d12"
+    },
+    {
+      "path": "docs/OLD_TREE_REVIEW_RECONCILIATION.md",
+      "sha256": "661b00c177c714ffc83a3bfccd51e8f2a80937d92c2f6f70241598f6e2ccd93f"
+    },
+    {
+      "path": "lib/live-display.ts",
+      "sha256": "743c4bda799f3d0718623bc60624388db13686b89b5bc57209321456f28b6b3f"
+    },
+    {
+      "path": "lib/market-store.ts",
+      "sha256": "1235ffaadacd1b01c314f1359649b738dab5e1b4acdfda79fb8fc81dabe67e50"
+    },
+    {
+      "path": "lib/navigation.ts",
+      "sha256": "6223f91e27ab7aa71b0408321b956008f6d635a3dddea4907418e15613f94980"
+    },
+    {
+      "path": "lib/pending-trade.ts",
+      "sha256": "a48ee539038c7e5c38215333da628a27b488a0c08e9132a7d3d7a4ab970d289b"
+    },
+    {
+      "path": "lib/pump-guard.ts",
+      "sha256": "af56446e1c7fa406e08e7b8445b6d5ef0b0e4a57a07c4ef0332b29ba765b8374"
+    },
+    {
+      "path": "lib/support.ts",
+      "sha256": "bdc01ec2cbe24600ed505e9860070b047688c74acf9fad5c0c53fe9ade0c7132"
+    },
+    {
+      "path": "lib/window-change.ts",
+      "sha256": "3648f95a6f3782e4aa4aef4616f6c9910436a7fa5686dd2c945e6f83cfcf2bd8"
+    },
+    {
+      "path": "lib/wire-api.ts",
+      "sha256": "0ca6717624a5be240ed0e109b7a44d938ca5d5f39601a05cc66dd9577715ab51"
+    },
+    {
+      "path": "tests/browser-checks.mjs",
+      "sha256": "dc27a3f53856ba68cdf43b56da3978739fbc58db2bf352d7dc85f8eb778ba5e0"
+    },
+    {
+      "path": "tests/browser/integrity.spec.ts",
+      "sha256": "666f823bab79d56928d407544a3d5bdbcaf5656ea4dcfebdfb844cca24aa6c53"
+    },
+    {
+      "path": "tests/browser/launch.spec.ts",
+      "sha256": "91bb799415413be93f7b040503973da7931a36addc96402c77ba75b7c9e628e1"
+    },
+    {
+      "path": "tests/browser/playwright.config.ts",
+      "sha256": "eaf2f6b21fbab070ded3e2b2db5b61e18ecc374f6d220aa52b9012ec0a02422f"
+    },
+    {
+      "path": "tests/browser/server-clock.cjs",
+      "sha256": "26acfd798ee793aef5e49370c37a3bfef5c9da5ffbdf0716d82923c66f5c52f0"
+    },
+    {
+      "path": "tests/browser/transport.ts",
+      "sha256": "a9ceb6215359a3ae79b48aec8bc5aaeaae04996ebbb897a23e626ff007b96fc3"
+    },
+    {
+      "path": "tests/engine-client.test.ts",
+      "sha256": "46fd375f7b26c8d434d1f8b3ac403ed84dffeeff64fa2a57fc636887004c80c0"
+    },
+    {
+      "path": "tests/launch-recovery.test.ts",
+      "sha256": "33d47636d04e65092d06c6c4eae7a4bb751c017b7a7501906562ae3c4e51030a"
+    },
+    {
+      "path": "tests/live-render.test.ts",
+      "sha256": "7b92f702dbf85f2cf63d88d0a2db55b4b8457e23dcc8815b065145431f7df72c"
+    },
+    {
+      "path": "tests/market-integrity.test.ts",
+      "sha256": "3698f94c8fd0cddbfe66d376439266d59f31732fae4ae57637f00e097f5de662"
+    },
+    {
+      "path": "tests/pending-trade.test.ts",
+      "sha256": "3500ff43b9d34c22de06bbdfebe400a0a7ed567e2a9db4f3b15b5105caf40160"
+    },
+    {
+      "path": "tests/pump-guard.test.ts",
+      "sha256": "655895acca9629474c2d08075f77acd31340d41ef1a17369e9a85d726dad161a"
+    },
+    {
+      "path": "tests/window-change.test.ts",
+      "sha256": "6fde492fba5dd6627ade58b3bbd8121f3a3da7f959d178f8c25cd1ce9f09e029"
+    }
+  ]
+}

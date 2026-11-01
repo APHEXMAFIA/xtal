@@ -1,10 +1,6 @@
 import { useLiveMarket } from "./live-session";
-import { InteractiveChart } from "./interactive-chart";
 import { LiveTrend } from "./live-trend";
-import { priceObservations } from "@/lib/chart-display";
-import { percentText, tickPoints } from "@/lib/live-display";
-import { chartKey } from "@/lib/market-state";
-import { windowChangeBps, windowLabel } from "@/lib/window-change";
+import { useTickerRange } from "./use-ticker-range";
 import { stillAhead } from "@/lib/pump-guard";
 import { sampleChartWindow, type ChartRange } from "@/lib/chart";
 import { useId } from "react";
@@ -18,26 +14,15 @@ export function Price({ ticker }: { ticker: MarketTicker }) {
     <span className="missing-value">Price unavailable</span>
   );
 }
-/** Change over the chart window shown beside it; season change until that history loads. */
+/** Return and graph share one selected-window model. Missing live history has no fallback metric. */
 export function useWindowChange(ticker: MarketTicker, range: ChartRange) {
-  const live = useLiveMarket();
-  const bps = live?.charts
-    ? windowChangeBps(
-        live.charts[chartKey(ticker.id, range)],
-        range,
-        Date.parse(live.data.snapshot.server_time),
-        ticker.price?.atoms,
-      )
-    : null;
-  return bps === null
-    ? { change: ticker.seasonChange, period: "since season start" }
-    : { change: percentText(bps), period: windowLabel(range) };
+  return useTickerRange(ticker, range);
 }
 export function Change({ ticker, range = 60 }: { ticker: MarketTicker; range?: ChartRange }) {
-  const { change, period } = useWindowChange(ticker, range);
+  const { change, period, status } = useWindowChange(ticker, range);
   return (
     <span className={`change ${direction(change)}`}>
-      {change === null ? "Change unavailable" : <>{change}%</>}
+      {change === null ? status === "updating" ? "Updating history…" : "Change unavailable" : <>{change}%</>}
       <span className="change-period"> {period}</span>
     </span>
   );
@@ -79,39 +64,17 @@ export function Trend({
 }) {
   const id = useId().replace(/:/g, "");
   const live = useLiveMarket();
-  if(live?.watchChart)return <LiveTrend ticker={ticker} range={range} large={large}/>;
+  if(live)return <LiveTrend ticker={ticker} range={range} large={large}/>;
   const samples = sampleChartWindow(ticker.sampleTrend, range);
-  const history = live?.histories[ticker.id];
-  const livePoints =
-    live && history
-      ? tickPoints(history, range, Date.parse(live.data.snapshot.server_time))
-      : null;
-  if (live ? !livePoints || live.historyErrors[ticker.id] : !samples)
+  if (!samples)
     return (
       <span className={large ? "chart-empty large" : "chart-empty"}>
-        {live && !live.historyErrors[ticker.id]
-          ? "Not enough price history in this window"
-          : "Price history unavailable"}
+        Price history unavailable
       </span>
     );
-  if (large && live && history) {
-    return (
-      <InteractiveChart
-        key={`${ticker.id}:${range}`}
-        points={priceObservations(
-          history,
-          range,
-          Date.parse(live.data.snapshot.server_time),
-        )}
-        label={`Explore ${ticker.symbol} price history`}
-        direction={direction(ticker.seasonChange)}
-      />
-    );
-  }
   // These are fixture chart coordinates, not prices or financial arithmetic.
   const points =
-    livePoints ||
-    samples!
+    samples
       .map((y, i) => `${(i * 320) / (samples!.length - 1)},${y + 7}`)
       .join(" ");
   return (
@@ -121,9 +84,7 @@ export function Trend({
       preserveAspectRatio="none"
       role="img"
       aria-label={
-        live
-          ? `${ticker.symbol} ${range}-minute price history`
-          : `Illustrative ${ticker.symbol} ${range}-minute trend; sample data, not live prices`
+        `Illustrative ${ticker.symbol} ${range}-minute trend; sample data, not live prices`
       }
     >
       <defs>
