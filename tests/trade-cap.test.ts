@@ -19,3 +19,14 @@ test("the pool share still caps players richer than the floor in a deep pool", (
 test("without a floor from the server the old 5% rule applies", () => {
   assert.equal(maxTradeCash(20594n, 500n), 1029n);
 });
+
+test("selling an entire holding under the cash minimum is allowed, and a partial sale is not", () => {
+  // LOSI seed: 1,500.00 XT and 28,846,153 coin atoms. A 1.00 XT buy leaves 19,025 atoms,
+  // whose sell gross is under 1.00 XT.
+  const poolCash = 150000n;
+  const poolCoins = 28846153n;
+  const held = 19025n;
+  assert.equal(evaluateTrade("sell", held, poolCash, poolCoins, 4900n, held, rules).code, "OK");
+  assert.equal(evaluateTrade("sell", held - 1n, poolCash, poolCoins, 4900n, held, rules).code, "BELOW_MINIMUM");
+  assert.equal(evaluateTrade("sell", 1n, poolCash, poolCoins, 4900n, held, rules).code, "BELOW_MINIMUM");
+});
