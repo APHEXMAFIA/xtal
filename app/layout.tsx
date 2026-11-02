@@ -1,16 +1,21 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
+import { readSitePause } from "@/lib/server/site-pause";
+import { SitePause } from "@/components/site-pause";
 import "./globals.css";
 export const metadata: Metadata = {
   title: "XTAL",
   description:
     "A closed-economy, fake-money ticker trading game. No real money, ever.",
 };
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  await connection();
+  const paused = await readSitePause();
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body><SitePause initialPaused={paused}>{paused ? null : children}</SitePause></body>
     </html>
   );
 }
