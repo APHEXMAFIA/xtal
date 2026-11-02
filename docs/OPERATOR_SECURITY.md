@@ -23,11 +23,31 @@ Inspection returns at most 25 players per page, 20 current-season receipts per p
 
 Sensitive details clear when the tab hides or after local inactivity. There is no background keep-alive. The backend remains authoritative even if browser code is modified. An in-flight response cannot restore hidden-tab details.
 
-## Disabled capabilities and remaining gates
+## Owner controls
 
-There are no account, financial, inventory, invitation, market, ticker, season or security mutation endpoints. Action-bound fresh step-up, operation idempotency/persisted mutation outcomes, stale preview checks, reversals and financial reconciliation extensions are NOT IMPLEMENTED. The recent initial MFA session check is not presented as an action-bound step-up mechanism. Do not add a control by merely enabling a button or reusing AAL2.
+These controls are present and default off. The page and its routes return 404 unless `XTAL_OPERATOR_ENABLED=true`. The database also refuses every call unless the protected operator identity is enabled and the live session passes the existing operator check. A normal player session cannot call them successfully. The service role is not granted execute.
 
-Before later stages, implement and test exact-action/target/parameters/reason-bound verification and one-time consumption, persisted operation identities, live authorization at execution, atomically committed audit and ledger entries, recovery of lost responses, concurrency and rollback. Preserve automatic schedules and economic rules. Manual system-event visibility and adjustment accounting need explicit reviewed rules. Do not enable unverified controls near launch.
+The operator reviews an action, the database stores that exact action for five minutes, and a second call applies it only when the action, target, and reason still match. The screen asks the operator to type CONFIRM before that second call. Cancelling does not apply it. Each accepted, refused, and replayed call writes `xtal_private.operator_audit`.
+
+- **Pause trading** sets `TRADING_HALTED` so new trades are rejected. **Resume trading** clears it only when `check_invariants()` is empty. A broken economy stays paused.
+- **Players** are the existing read-only list. Suspend and unsuspend change that player's suspension flag. A suspended player still cannot trade.
+- **Invites** can be generated in a new batch of at most 20, or an unused code can be revoked. Generated codes are shown once after confirmation. The audit row stores the batch and a fingerprint, not the raw code.
+- **Alerts** from `xtal_private.admin_alerts` can be marked acknowledged. The screen shows the kind and a short summary, not player identifiers buried in the stored detail.
+- **Move cash** transfers a positive integer amount from one player's open-season wallet to another's. Both sides are ledger rows of type `transfer` sharing one id, and the pair must sum to zero. The action is refused when the sender lacks the cash or the accounting checks are already failing. It does not create cash, grants, or pool reserves.
+
+No control bypasses row level security from the browser. The browser calls the operator's own authenticated API, which calls `operator_prepare` / `operator_commit`. Those functions are the only path that mutates these rows for this screen.
+
+Enable this only after the migration below has been reviewed for the exact XTAL database. Do not apply it to the Supabase organizations or projects named `scatter` or `My Project`, and do not turn the flag on during that review.
+
+1. Keep `XTAL_OPERATOR_ENABLED` unset and the operator identity disabled.
+2. Apply `supabase/migrations/20261102120000_operator_actions.sql` only to a database whose ownership is verified as XTAL.
+3. Provision the operator with the existing bootstrap, password, and pinned TOTP steps. Do not convert a player.
+4. Set the server-only `XTAL_OPERATOR_LOGIN` and `XTAL_OPERATOR_ORIGIN`. Set `XTAL_OPERATOR_ENABLED=true` last, after a denied-player check on that target.
+5. To stop it immediately, set `xtal_private.operator_identity.enabled` false and revoke the operator's Auth sessions. Turning off the app flag hides the page, but direct RPC access also stops when the identity is disabled.
+
+Lost responses for the same confirmation return the stored result and do not apply a transfer twice. Reversal of a transfer is another confirmed transfer in the other direction. Hosted MFA settings, backups, and production rollout remain unverified.
+
+Ticker approval, season reset, password reset, and engine switches are still not on this screen. Hosted MFA settings, backups, and a production rollout have not been verified. Do not enable the flag near launch until those gates are accepted. Preserve automatic schedules and the economic rules.
 
 ## Provisioning and recovery packet — prepared, not executed in production
 

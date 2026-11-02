@@ -35,3 +35,12 @@
 .operator-access-bar { display: flex; gap: .5rem; flex-wrap: wrap; padding: 1rem 2rem 0; }
 .operator-access-bar form { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .operator-access-bar input { border: 1px solid #999; border-radius: 8px; padding: .6rem; max-width: 180px; }
+.operator-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 16px; }
+.operator-controls button, .operator-dialog button, .operator-alert-list button { border: 1px solid #111; border-radius: 12px; background: #fff; color: #111; padding: .7rem 1rem; font: inherit; font-weight: 700; cursor: pointer; }
+.operator-controls button:focus-visible, .operator-dialog button:focus-visible, .operator-alert-list button:focus-visible, .operator-search input:focus-visible, .operator-search textarea:focus-visible, .operator-search select:focus-visible { outline: 2px solid #111; outline-offset: 3px; }
+.operator-controls button:disabled, .operator-dialog button:disabled, .operator-alert-list button:disabled { opacity: .45; cursor: default; }
+.operator-search textarea { border: 1px solid #9a9a9a; border-radius: 8px; padding: 8px 12px; background: #fff; font: inherit; resize: vertical; }
+.operator-search span { color: #5b5b5b; font-weight: 500; }
+.operator-dialog { border: 2px solid #111; border-radius: 16px; padding: 20px; }
+.operator-alert-list { list-style: none; padding: 0; display: grid; gap: 12px; }
+.operator-alert-list li { border: 1px solid #c8c8c8; border-radius: 16px; padding: 16px; }

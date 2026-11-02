@@ -3,6 +3,13 @@ import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import { env } from './env';
 import { fail, ok, readJson } from './http';
+import { parseCommit, parsePrepare, plainChecks, sanitizeCodes, sanitizePreview } from '../operator-actions';
+
+const ACTION_ERRORS = new Set([
+  'INVARIANTS_BLOCK','INSUFFICIENT_CASH','PLAYER_NOT_FOUND','NO_OPEN_SEASON','NO_WALLET',
+  'ALREADY_ACKNOWLEDGED','ALERT_NOT_FOUND','CODE_USED','CODE_NOT_FOUND','ALREADY_REVOKED',
+  'BATCH_EXISTS','NOT_SUSPENDED','ALREADY_SUSPENDED','EXPIRED','MISMATCH','NOT_FOUND','TRY_LATER',
+]);
 
 export const operatorEnabled = () => process.env.XTAL_OPERATOR_ENABLED === 'true';
 const operatorFetch: typeof fetch = (input, init) => fetch(input, {...init,
@@ -38,10 +45,37 @@ export function operatorOrigin(request: Request): boolean {
 export async function operatorRequest(request: Request, operation: string): Promise<Response> {
   if (!operatorEnabled()) return fail(404,'NOT_FOUND');
   if (!operatorOrigin(request)) return fail(403,'OPERATOR_DENIED');
-  if (!['sign-in','verify','inspect','sign-out'].includes(operation)) return fail(404,'NOT_FOUND');
+  if (!['sign-in','verify','inspect','sign-out','prepare','commit'].includes(operation)) return fail(404,'NOT_FOUND');
   try {
     const body=await readJson(request);
     if (!body) return fail(400,'INVALID_REQUEST');
+    if (operation === 'prepare' || operation === 'commit') {
+      const parsed = operation === 'prepare' ? parsePrepare(body) : parseCommit(body);
+      if (!parsed) return fail(400,'INVALID_REQUEST');
+      const client=await operatorClient();
+      const identity=await client.auth.getUser();
+      if(identity.error||!identity.data.user) return fail(403,'OPERATOR_DENIED');
+      const result = operation === 'prepare'
+        ? await client.rpc('operator_prepare',{p_action:parsed.action,p_payload:parsed.payload,p_reason:parsed.reason})
+        : await client.rpc('operator_commit',{p_operation_id:'operationId' in parsed ? parsed.operationId : '',p_action:parsed.action,p_payload:parsed.payload,p_reason:parsed.reason});
+      if(result.error) return fail(503,'UNAVAILABLE');
+      const data = result.data;
+      if(!data || typeof data !== 'object' || Array.isArray(data)) return fail(503,'UNAVAILABLE');
+      const record = data as Record<string, unknown>;
+      if(typeof record.error === 'string') {
+        if(record.error === 'OPERATOR_DENIED') return fail(403,'OPERATOR_DENIED');
+        if(record.error === 'INVALID_REQUEST') return fail(400,'INVALID_REQUEST');
+        if(!ACTION_ERRORS.has(record.error)) return fail(400,'INVALID_REQUEST');
+        return Response.json({v:1,error:{code:record.error,checks:plainChecks(record.checks)}},{status:409,headers:{'cache-control':'no-store'}});
+      }
+      if(operation === 'prepare') {
+        if(typeof record.operation_id !== 'string' || typeof record.action !== 'string' || typeof record.expires_at !== 'string') return fail(503,'UNAVAILABLE');
+        return ok({prepared:{operationId:record.operation_id,action:record.action,payload:record.payload,reason:record.reason,preview:sanitizePreview(record.preview),expiresAt:record.expires_at}});
+      }
+      const committed = {...record};
+      delete committed.codes;
+      return ok({committed:{...sanitizePreview(committed),codes:sanitizeCodes(record.codes),replayed:record.replayed===true}});
+    }
     const client=await operatorClient();
     if (operation==='sign-out') {
       const {error}=await client.auth.signOut({scope:'local'});
