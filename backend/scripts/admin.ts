@@ -1,4 +1,5 @@
-// XTAL admin CLI. No admin UI exists by design.
+// XTAL admin CLI. The operator screen can perform a smaller confirmed set when
+// XTAL_OPERATOR_ENABLED=true. This CLI remains a direct database tool.
 //
 //   npx tsx scripts/admin.ts <command> [args]
 //
