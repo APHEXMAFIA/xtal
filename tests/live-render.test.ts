@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Live } from "../components/live-session";
-import { LivePortfolio } from "../components/live-views";
+import { LiveHistory, LivePortfolio } from "../components/live-views";
+import { profileDisplay } from "../components/live-account";
 import { AuthForm } from "../components/auth-form";
 import { LiveTrend } from "../components/live-trend";
 import { LiveTradeTicket } from "../components/live-trade-ticket";
@@ -115,6 +116,87 @@ test("one recorded price is explained instead of showing a blank chart", () => {
 test("join shows the minimum age without changing sign-in copy", () => {
   assert.match(renderToStaticMarkup(React.createElement(AuthForm, { join: true })), /aged 13 and over in the United States/);
   assert.doesNotMatch(renderToStaticMarkup(React.createElement(AuthForm, { join: false })), /aged 13/);
+});
+
+test("season controls show the display number and still submit the id", () => {
+  const next = structuredClone(data);
+  next.snapshot.season = { ...next.snapshot.season!, id: "2", number: 1 };
+  next.seasons = [
+    {
+      id: "2",
+      starts_at: "2026-10-27T20:00:00Z",
+      ends_at: "2026-11-02T02:00:00Z",
+      status: "open",
+      number: 1,
+    },
+    {
+      id: "1",
+      starts_at: "2026-10-20T20:00:00Z",
+      ends_at: "2026-10-27T20:00:00Z",
+      status: "closed",
+      number: null,
+    },
+  ];
+  const html = render(React.createElement(LiveHistory, { kind: "leaderboard" }), {
+    data: next,
+    reviewOnly: true,
+  });
+  assert.match(html, /<option value="2"[^>]*>Season 1 \(current\)<\/option>/);
+  assert.match(html, /<option value="1">Beta<\/option>/);
+  assert.doesNotMatch(html, /Season 2/);
+  assert.doesNotMatch(html, />Season 1<\/option>/);
+  const seasons = [
+    ...next.seasons,
+    {
+      id: "4",
+      starts_at: "2026-10-13T20:00:00Z",
+      ends_at: "2026-10-20T20:00:00Z",
+      status: "closed" as const,
+      number: 3,
+    },
+  ];
+  const profile = profileDisplay({
+    username: "orbit_test",
+    current: {
+      season: { ...next.snapshot.season!, number: 1 },
+      ranked: true,
+      rank: "1",
+      pct_return_bps: "20",
+      players: "4",
+    },
+    history: [
+      {
+        season_id: "1",
+        starts_at: "2026-10-20T20:00:00Z",
+        ends_at: "2026-10-27T20:00:00Z",
+        rank: "1",
+        pct_return_bps: "141",
+        players: "3",
+      },
+      {
+        season_id: "4",
+        starts_at: "2026-10-13T20:00:00Z",
+        ends_at: "2026-10-20T20:00:00Z",
+        rank: "2",
+        pct_return_bps: "40",
+        players: "3",
+      },
+      {
+        season_id: "9",
+        starts_at: "2026-10-06T20:00:00Z",
+        ends_at: "2026-10-13T20:00:00Z",
+        rank: "3",
+        pct_return_bps: "-10",
+        players: "3",
+      },
+    ],
+  }, seasons);
+  assert.equal(profile.currentSeason?.id, "2");
+  assert.equal(profile.currentSeason?.label, "Season 1");
+  assert.equal(profile.history[0]?.id, "1");
+  assert.equal(profile.history[0]?.label, "Beta");
+  assert.equal(profile.history[1]?.label, "Season 3");
+  assert.equal(profile.history[2]?.label, "Season 9");
 });
 
 test("Portfolio season return remains a server value distinct from the ticker window return", () => {

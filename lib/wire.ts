@@ -1,4 +1,5 @@
-// Backend wire contract v1 (docs/backend-contract.md). All integers are decimal strings.
+// Backend wire contract v1 (docs/backend-contract.md). Money and ids are decimal strings.
+// Season `number` is a small JSON integer or null, not a money amount.
 export type Amount = { atoms: string; scale: number; unit: string };
 
 export type SeasonStatus = "open" | "closed" | "halted" | "pending" | "none";
@@ -7,7 +8,23 @@ export type WireSeason = {
   starts_at: string;
   ends_at: string;
   status: SeasonStatus;
+  /** Public label. Null is the beta season. Requests still use `id`. */
+  number?: number | null;
 };
+/** Visible season name. Null is Beta. An omitted number falls back to the identity id. */
+export function seasonLabel(s: { id: string; number?: number | null }) {
+  if (s.number === null) return "Beta";
+  return `Season ${s.number ?? s.id}`;
+}
+/** Label a season id from get_seasons when the row itself has no display number. */
+export function seasonLabelFor(
+  id: string,
+  seasons: { id: string; number?: number | null }[],
+  number?: number | null,
+) {
+  if (number !== undefined) return seasonLabel({ id, number });
+  return seasonLabel(seasons.find((s) => s.id === id) ?? { id });
+}
 export type WireTicker = {
   id: string;
   symbol: string;
@@ -52,6 +69,8 @@ export type WireSeasonSummary = {
   starts_at: string;
   ends_at: string;
   status: "open" | "closed";
+  /** Public label from get_seasons(). Null is the beta season. */
+  number?: number | null;
 };
 export type WireSnapshot = {
   server_time: string;
@@ -126,6 +145,8 @@ export type WireProfileSeason = {
   starts_at: string;
   ends_at: string;
   status: SeasonStatus;
+  /** Present only when the profile payload includes the display number. */
+  number?: number | null;
 };
 export type WirePastResult = {
   season_id: string;
@@ -152,7 +173,7 @@ export type ProfileResponse = { profile: WireProfile };
 export type WireMarket = {
   version: string;
   changed: boolean;
-  season: { id: string; status: SeasonStatus } | null;
+  season: { id: string; status: SeasonStatus; number?: number | null } | null;
   pools?: { ticker_id: string; cash: string; coins: string; paused_until?: string | null }[];
   ticks?: WireTick[];
   ticks_truncated?: boolean;

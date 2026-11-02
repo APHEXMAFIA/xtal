@@ -8,7 +8,7 @@ import { liveApi, handleSession } from "@/lib/wire-api";
 import { cash, displayCoins } from "@/lib/live-display";
 import { formatAmount } from "@/lib/format";
 import { formatReturn, formatRank } from "@/lib/profile";
-import type { WireStanding, WireTrade } from "@/lib/wire";
+import { seasonLabel, type WireStanding, type WireTrade } from "@/lib/wire";
 import { recentTrades, nextTradeExpiry } from "@/lib/recent-trades";
 export function LivePortfolio({ onTrade }: { onTrade?: (tickerId: string, side: "buy" | "sell", trigger: HTMLButtonElement) => void } = {}) {
   const { data,valuationEstimated } = useLiveMarket()!;
@@ -187,7 +187,7 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
           {!data.seasons.length && <option value="">No seasons yet</option>}
           {data.seasons.map((s) => (
             <option key={s.id} value={s.id}>
-              Season {s.id}
+              {seasonLabel(s)}
               {s.id === current ? " (current)" : ""}
             </option>
           ))}
