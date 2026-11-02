@@ -1,7 +1,6 @@
 // Security regression through the real app and the real Data API, with real player sessions (never the service role
 // as a player). LOCAL stack only.
 import { expect, test } from '@playwright/test';
-import fs from 'node:fs';
 import { local } from '../tests/helpers.ts';
 import { BASE, apiTrade, closeAll, joinPlayer, q, q1, seedWorld, tickerId, waitForTradeSpacing, type Player } from './support.ts';
 
@@ -110,8 +109,10 @@ test('with a real player token, the Data API refuses table writes and other play
 
 test('no privileged credential or server secret appears in anything the browser downloads; cookies are HttpOnly', async () => {
   const { SERVICE_ROLE_KEY } = local();
-  const env = Object.fromEntries(fs.readFileSync(new URL('../../.env.local', import.meta.url), 'utf8').split('\n').filter((l: string) => l.includes('=')).map((l: string) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1).trim()]));
-  const secrets = [SERVICE_ROLE_KEY, env.SUPABASE_SECRET_KEY, env.JOIN_IP_HMAC_SECRET, env.CRON_SECRET].filter(Boolean);
+  const env = process.env;
+  expect(env.JOIN_IP_HMAC_SECRET, 'set the local browser server JOIN_IP_HMAC_SECRET for this scan').toBeTruthy();
+  expect(env.CRON_SECRET, 'set the local browser server CRON_SECRET for this scan').toBeTruthy();
+  const secrets = [...new Set([SERVICE_ROLE_KEY, env.SUPABASE_SECRET_KEY, env.JOIN_IP_HMAC_SECRET, env.CRON_SECRET].filter((v): v is string => !!v))];
   const pages = ['/', '/sign-in', '/join', '/profile', '/settings', '/rules'];
   const files = new Set<string>();
   const seen: string[] = [];

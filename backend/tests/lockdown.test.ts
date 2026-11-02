@@ -229,8 +229,8 @@ test('one invite cannot be redeemed twice, and a failed join does not consume it
     const id = randomUUID();
     try {
       await k.query(
-        `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
-         values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, $3, now(), now())`,
+        `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at, email_confirmed_at)
+         values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, $3, now(), now(), now())`,
         [id, `${username}@xtal.local`, JSON.stringify({ username, invite_code: code })]);
       return true;
     } catch { return false; }
@@ -244,8 +244,8 @@ test('one invite cannot be redeemed twice, and a failed join does not consume it
   const bad = await more();
   const badId = randomUUID();
   await assert.rejects(bad.query(
-    `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
-     values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, $3, now(), now())`,
+    `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at, email_confirmed_at)
+     values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, $3, now(), now(), now())`,
     [badId, 'xtal_admin@xtal.local', JSON.stringify({ username: 'xtal_admin', invite_code: spare })]));
   assert.equal((await c.query('select used_by from public.invite_codes where code = $1', [spare])).rows[0].used_by, null);
   assert.deepEqual(await invariants(c), []);

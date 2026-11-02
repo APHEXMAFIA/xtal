@@ -8,11 +8,18 @@ test.describe.configure({ mode: 'serial' });
 test.afterAll(closeAll);
 
 let A: Player, B: Player;
+// Bound asynchronous UI assertions by the verified server configuration, including
+// its after-hours cadence and the approved x2 unfocused-tab multiplier.
+async function serverPollingAllowance() {
+  const { ms } = await q1(`select greatest(poll_peak_ms,poll_normal_ms,poll_after_hours_ms,poll_quiet_ms)::int ms from xtal_private.engine_config`);
+  expect(Number.isInteger(ms) && ms > 0 && ms <= 120_000).toBe(true);
+  return ms * 2 + 10_000;
+}
 
-test.describe('engine on, 30 s steps (production timing)', () => {
+test.describe('engine on, server-configured steps (15 s in this release)', () => {
   test('setup: two players on the Market page', async ({ browser }) => {
     await seedWorld({ engine: true });
-    // 50% jump odds both day and night so moves are certain to occur inside a short test; the 30 s step is unchanged
+    // 50% jump odds both day and night so moves are certain to occur inside a short test; the configured step duration is unchanged
     await q('update xtal_private.engine_config set p_jump_bps = 5000, ah_p_jump_bps = 5000, ah_every_steps = 1');
     A = await joinPlayer(browser, 'qa_mk_a');
     B = await joinPlayer(browser, 'qa_mk_b');
@@ -44,12 +51,14 @@ test.describe('engine on, 30 s steps (production timing)', () => {
     await B.page.reload(); await B.page.reload();
     const t0 = Date.now();
     const m0 = await engineMoves();
+    const s0 = (await q1(`select count(distinct step_no)::int n from public.ledger where type='engine'`)).n;
+    const stepMs = (await q1(`select step_seconds * 1000 ms from xtal_private.engine_config`)).ms;
     await eventually(async () => (await engineMoves()) > m0 + 2, 'engine moves to be applied by the polling tabs', 75_000);
     const secs = (Date.now() - t0) / 1000;
     const dup = await q1(`select count(*)::int n from (select step_no, jump_idx, ticker_id from public.ledger where type = 'engine' group by 1, 2, 3 having count(*) > 1) x`);
     expect(dup.n, 'no step applied twice').toBe(0);
     const steps = (await q1(`select count(distinct step_no)::int n from public.ledger where type = 'engine'`)).n;
-    expect(steps, `distinct steps in ~${Math.round(secs)} s with 5 tabs + refreshes`).toBeLessThanOrEqual(Math.ceil((Date.now() - t0) / 30_000) + 3);
+    expect(steps - s0, `new distinct steps in ~${Math.round(secs)} s with 5 tabs + refreshes`).toBeLessThanOrEqual(Math.ceil((Date.now() - t0) / stepMs) + 1);
     expect((await q1('select count(*)::int n from xtal_private.engine_errors')).n).toBe(0);
     // system moves never appear in a player's own trade list, and are distinguishable in the ledger
     const mine = await (await A.page.request.get('/api/xtal/trades')).json();
@@ -84,6 +93,7 @@ test.describe('engine on, 30 s steps (production timing)', () => {
 });
 
 test.describe('engine on, 5 s steps (fast, for chart integrity)', () => {
+  test.setTimeout(300_000);
   test('setup', async ({ browser }) => {
     await A?.ctx.close().catch(() => {}); await B?.ctx.close().catch(() => {});
     await seedWorld({ engine: true });
@@ -121,7 +131,9 @@ test.describe('engine on, 5 s steps (fast, for chart integrity)', () => {
   });
 
   test('the dialog chart and card agree with the live price; an update does not remount the chart', async () => {
+    test.setTimeout(180_000);
     const { page } = A;
+    await page.bringToFront();
     await openTicker(page, 'MOON');
     const d = dialog(page);
     const slider = d.getByRole('slider');
@@ -133,7 +145,11 @@ test.describe('engine on, 5 s steps (fast, for chart integrity)', () => {
     await d.locator('.interactive-chart').evaluate((el) => { (el as any).__qaMarker = 1; });
     await eventually(async () => (await slider.getAttribute('aria-valuemax')) !== null && Number(await slider.getAttribute('aria-valuemax')) > Number(await slider.getAttribute('aria-valuenow') ?? 0) - 1, 'chart state', 5000);
     const max0 = Number(await slider.getAttribute('aria-valuemax'));
-    await eventually(async () => Number(await slider.getAttribute('aria-valuemax')) > max0, 'new points to arrive through polling', 40_000);
+    // At 22:00 Pacific the real server switches to 45-second polling. The
+    // unfocused-tab multiplier can double it; do not assert a hardcoded 40 s.
+    const cadence = (await (await page.request.get('/api/xtal/market')).json()).market.poll_ms;
+    expect(Number.isInteger(cadence) && cadence > 0 && cadence <= 60_000).toBe(true);
+    await eventually(async () => Number(await slider.getAttribute('aria-valuemax')) > max0, 'new points to arrive through server-paced polling', cadence * 2 + 10_000);
     expect(await d.locator('.interactive-chart').evaluate((el) => (el as any).__qaMarker), 'same chart element after live updates').toBe(1);
     await d.getByRole('button', { name: /close/i }).click();
   });
@@ -184,7 +200,7 @@ test.describe('engine on, 5 s steps (fast, for chart integrity)', () => {
     const old = await (await page.request.get('/api/xtal/market')).json();            // a full, valid answer from right now (as sent on the wire)
     const oldPrice = (() => { const p = (old.market ?? old).pools.find((x: any) => x.ticker_id === moon); const v = (2n * BigInt(p.cash) * 1_000_000n + BigInt(p.coins)) / (2n * BigInt(p.coins)); const t = v.toString().padStart(3, '0'); return `${t.slice(0, -2)}.${t.slice(-2)}`; })();
     // wait until the page has moved on past that answer (a different MOON price on the card)
-    await eventually(async () => { const c = await cardPrice(page, 'MOON'); return c !== '' && c.replace(',', '') !== oldPrice; }, 'the page to show a newer MOON price', 60_000);
+    await eventually(async () => { const c = await cardPrice(page, 'MOON'); return c !== '' && c.replace(',', '') !== oldPrice; }, 'the page to show a newer MOON price', await serverPollingAllowance());
     const newer = await cardPrice(page, 'MOON');
     // the next poll is answered with the OLD body instead (a slow or reordered response)
     let served = 0;
@@ -192,7 +208,7 @@ test.describe('engine on, 5 s steps (fast, for chart integrity)', () => {
       if (served++ === 0) await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(old) });
       else await route.continue();
     });
-    await eventually(async () => served > 0, 'a poll to receive the old answer', 30_000);
+    await eventually(async () => served > 0, 'a poll to receive the old answer', await serverPollingAllowance());
     await page.waitForTimeout(1500);
     expect(await cardPrice(page, 'MOON'), 'the card did not go back to the older price').not.toBe(oldPrice);
     await page.unroute('**/api/xtal/market*');
@@ -220,7 +236,7 @@ test.describe('engine on, 5 s steps (fast, for chart integrity)', () => {
     await new Promise((r) => setTimeout(r, 14_000));
     expect(await engineMoves(), 'no engine moves while halted').toBe(m0);
     await q(`update public.config set value = 0 where key = 'TRADING_HALTED'`);
-    await eventually(async () => (await engineMoves()) > m0, 'engine to resume', 40_000);
+    await eventually(async () => (await engineMoves()) > m0, 'engine to resume', await serverPollingAllowance());
     const burst = await q1(`select max(c)::int n from (select step_no, count(*) c from public.ledger where type = 'engine' group by 1) x`);
     expect(burst.n).toBeLessThanOrEqual(4 * 4);                         // at most every ticker and its donors in one step
     expect(await invariants()).toEqual([]);

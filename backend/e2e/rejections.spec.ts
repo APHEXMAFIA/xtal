@@ -215,9 +215,9 @@ test('a response lost after the trade committed: the app does not retry, shows a
   expect((await q1(`select count(*)::int n from public.ledger where type = 'buy'`)).n, 'committed exactly once').toBe(n0 + 1);
   await expect(d.locator('button.trade-button')).toBeDisabled();   // new orders are blocked until reconciled
   await page.unroute('**/api/xtal/trade');
-  await d.getByRole('button', { name: 'Check receipts' }).click();
-  await expect(d.locator('.uncertain-order')).toContainText('New receipts found');
-  await d.getByRole('button', { name: /enable new orders/i }).click();
+  await d.getByRole('button', { name: 'Check order status' }).click();
+  await expect(d.locator('.uncertain-order')).toHaveCount(0);
+  await expect(d).toContainText('Order confirmed: receipt #');
   await expect(d.locator('button.trade-button')).toBeEnabled();
   expect(await invariants()).toEqual([]);
   await d.getByRole('button', { name: /close/i }).click();

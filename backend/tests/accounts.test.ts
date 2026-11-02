@@ -15,8 +15,8 @@ beforeEach(async () => { ({ tickers } = await freshSeason(c, 3)); });
 const q1 = async (sql: string, params: unknown[] = []) => (await c.query(sql, params)).rows[0];
 // Joins exactly as Auth does: an auth.users insert fires the invite trigger.
 const joinWith = (username: string, code: string) => c.query(
-  `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
-   values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, $3, now(), now())`,
+  `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at, email_confirmed_at)
+   values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, $3, now(), now(), now())`,
   [randomUUID(), `${username}@xtal.local`, JSON.stringify({ username, invite_code: code })]);
 const market = (user: string, since: string | null = null) =>
   asUser(c, user, async () => (await c.query('select public.get_market($1) m', [since])).rows[0].m);

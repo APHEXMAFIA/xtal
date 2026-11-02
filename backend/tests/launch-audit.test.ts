@@ -85,8 +85,8 @@ test('invite-only backstop with sign-ups open: the auth.users trigger refuses ev
   const before = await counts();
   const used = await addCode(c);
   const ins = (email: string | null, meta: Record<string, unknown> | null, extra = '') => c.query(
-    `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at ${extra ? ',' + extra.split('=')[0] : ''})
-     values (gen_random_uuid(),'00000000-0000-0000-0000-000000000000','authenticated','authenticated',$1,$2,now(),now() ${extra ? ',' + extra.split('=')[1] : ''})`,
+    `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at, email_confirmed_at ${extra ? ',' + extra.split('=')[0] : ''})
+     values (gen_random_uuid(),'00000000-0000-0000-0000-000000000000','authenticated','authenticated',$1,$2,now(),now(),now() ${extra ? ',' + extra.split('=')[1] : ''})`,
     [email, meta === null ? null : JSON.stringify(meta)]);
   const shapes: Array<[string, () => Promise<unknown>]> = [
     ['no metadata at all', () => ins('bk1@xtal.local', null)],
@@ -185,8 +185,8 @@ test('scale: 100 players, 8 tickers, a week of engine rows; reads stay fast and 
   for (let i = 0; i < 100; i++) {
     const code = await addCode(c);
     const id = (await c.query(`select gen_random_uuid() id`)).rows[0].id as string;
-    await c.query(`insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
-      values ($1,'00000000-0000-0000-0000-000000000000','authenticated','authenticated',$2,$3,now(),now())`,
+    await c.query(`insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at, email_confirmed_at)
+      values ($1,'00000000-0000-0000-0000-000000000000','authenticated','authenticated',$2,$3,now(),now(),now())`,
       [id, `scale${i}@xtal.local`, JSON.stringify({ username: `scale${i}`, invite_code: code })]);
     ids.push(id);
   }

@@ -32,7 +32,7 @@ before(async () => {
   c = await connect();
   fixes = {
     baseline: (await one(`select to_regprocedure('xtal_private.launch_market_baseline()') is not null ok`)).ok,
-    sellAll: (await one(`select pg_get_functiondef('xtal_private.evaluate_trade(text,bigint,bigint,bigint,bigint,bigint)'::regprocedure) like '%p_amount = p_held_coins%' ok`)).ok,
+    sellAll: (await one(`select pg_get_functiondef('xtal_private.evaluate_trade(text,bigint,bigint,bigint,bigint,bigint)'::regprocedure) ~ '(p_amount = p_held_coins|p_amount IS DISTINCT FROM p_held_coins|p_amount is distinct from p_held_coins)' ok`)).ok,
   };
   evidence.optional_fixes_present = fixes;
 });
@@ -60,8 +60,8 @@ async function betaAccount(slot: number, username: string) {
   const token = randomBytes(32).toString('hex').toUpperCase();
   await c.query(`select public.server_prepare_beta_slot($1::smallint, $2, $3)`, [slot, username, createHash('sha256').update(token).digest('hex')]);
   const id = randomUUID();
-  await c.query(`insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
-     values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, $3, now(), now())`,
+  await c.query(`insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at, email_confirmed_at)
+     values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, $3, now(), now(), now())`,
     [id, `${username}@xtal.local`, JSON.stringify({ username, invite_code: token })]);
   await addSession(c, id);
   return id;
@@ -97,7 +97,10 @@ test('transition: four staged coins, fresh 1,500 XT pools, real queue preserved,
   await c.query(`select xtal_private.admin_schedule_jobs(true)`);
   // The legacy scheduler removes xtal-* jobs, including beta scrub. Rebuild this disposable fixture's
   // known five-job layout explicitly; never use scheduler-on as a production diagnostic.
+  await c.query(`select cron.schedule('xtal_launch_queue_admit','* * * * *','select xtal_private.admit_launch_batch()')`);
   await c.query(`select cron.schedule('xtal-beta-scrub','* * * * *','select xtal_private.scrub_expired_beta()')`);
+  await c.query(`select cron.alter_job(jobid, active := true) from cron.job
+    where jobname in ('xtal_launch_queue_admit','xtal-beta-scrub')`);
   const t0 = Date.now();
   const betaEnd = new Date(t0 + 25_000), opening = new Date(t0 + 45_000);
   // Keep manual admission assertions clear of the real minute cron's boundary.

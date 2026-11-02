@@ -92,8 +92,8 @@ test('race: 8 concurrent resets with concurrent trades and joins produce one con
   const joins = Promise.all(codes.map(async (code, i) => {
     await new Promise((r) => setTimeout(r, 380 + i * 10));
     await pool[8 + i].query(
-      `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
-       values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, $3, now(), now())`,
+      `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at, email_confirmed_at)
+       values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, $3, now(), now(), now())`,
       [randomUUID(), `late_${i}@xtal.local`, JSON.stringify({ username: `late_${i}`, invite_code: code })]);
   }));
   await new Promise((r) => setTimeout(r, 420));

@@ -53,8 +53,10 @@ test('a server error on a trade is treated as an unknown outcome: no retry, cont
   expect(await ledgerCount()).toBe(n0);                                  // the (simulated) server never received it
   await expect(dialog(page).locator('button.trade-button')).toBeDisabled();
   await page.unroute('**/api/xtal/trade');
-  await dialog(page).getByRole('button', { name: 'Check receipts' }).click();
-  await expect(dialog(page).locator('.uncertain-order')).toContainText('No newer receipts');   // honest: does not claim failure
+  await dialog(page).getByRole('button', { name: 'Check order status' }).click();
+  await expect(dialog(page).locator('.uncertain-order')).toHaveCount(0);
+  await expect(dialog(page)).toContainText('The order did not execute. You can make a new trade.');
+  await expect(dialog(page).locator('button.trade-button')).toBeEnabled();
   await dialog(page).getByRole('button', { name: /close/i }).click();
 });
 

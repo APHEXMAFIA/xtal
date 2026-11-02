@@ -1,4 +1,6 @@
-# Season One remediation candidate — approval required
+# Season One remediation candidate — historical preparation
+
+**Superseded by [Monday final verification](MONDAY_FINAL_TEST.md). Production acquired additional migrations after this preparation; do not deploy or apply this historical plan.**
 
 Prepared November 1, 2026. The candidate is the Git commit containing this document; obtain its exact SHA with `git rev-parse HEAD`. Tested base: `9398275f23204b8fecd7b157b37f9efcda7a5446`. Branch `codex/season-one-remediation`. This packet does not authorize production changes.
 

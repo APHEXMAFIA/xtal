@@ -12,6 +12,7 @@ const fmt = (atoms: bigint, scale: number) => {
   const whole = s.slice(0, s.length - scale).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return `${neg ? '−' : ''}${whole}${scale ? '.' + s.slice(-scale) : ''}`;
 };
+const shownCoins = (atoms: bigint) => atoms > 0n && atoms < 10000n ? '<0.01' : `${atoms % 10000n ? '≈' : ''}${fmt((atoms + 5000n) / 10000n, 2)}`;
 const pool = async (sym: string) => q1<{ cash: string; coins: string }>('select p.cash::text, p.coins::text from public.pools p join public.tickers t on t.id = p.ticker_id where t.symbol = $1 and p.season_id = (select id from public.seasons where status = \'open\')', [sym]);
 const wallet = async (name: string) => BigInt((await q1('select cash::text c from public.wallets w join public.profiles p on p.user_id = w.user_id where p.username = $1', [name])).c);
 const holding = async (name: string, sym: string) => BigInt((await q1(`select coalesce((select h.coins from public.holdings h join public.profiles p on p.user_id = h.user_id
@@ -43,7 +44,7 @@ test('4-7. open MOON, preview a quote, confirm a Buy: executed result, wallet, h
   await dialog(page).locator('#trade-amount').fill('10');
   await dialog(page).locator('button.trade-button').click();          // first click: preview only
   const expectBuy = ref.buy(BigInt(before.cash), BigInt(before.coins), 1000n);
-  await expect(dialog(page).locator('dl.quote')).toContainText(fmt(expectBuy.coinsOut, 6));   // estimate = reference formula
+  await expect(dialog(page).locator('dl.quote')).toContainText(shownCoins(expectBuy.coinsOut));   // estimate = reference formula
   await expect(dialog(page).locator('dl.quote')).toContainText('No confirmed order');         // an estimate is not an executed result
   expect(await q1('select count(*)::int n from public.ledger where type = $1', ['buy'])).toEqual({ n: 0 }); // preview moved nothing
   await dialog(page).locator('button.trade-button').click();          // second click: confirm
@@ -52,7 +53,7 @@ test('4-7. open MOON, preview a quote, confirm a Buy: executed result, wallet, h
                         from public.ledger where type = 'buy'`);
   buyReceipt = row.id;
   // executed result in the UI equals the ledger row
-  await expect(dialog(page).locator('dl.quote')).toContainText(`Receipt #${row.id}: ${fmt(BigInt(row.coin_delta), 6)} coins`);
+  await expect(dialog(page).locator('dl.quote')).toContainText(`Receipt #${row.id}: ${shownCoins(BigInt(row.coin_delta))} coins`);
   // ledger equals the approved formula (integer rounding, fee rounded up)
   expect(row.user_id).toBe(await userId('qa_alpha'));
   expect(BigInt(row.cash_delta)).toBe(-1000n);
@@ -91,7 +92,7 @@ test('7. the displayed price follows the pool, and the chart ends at the live po
   expect(new Set(versions.map(String)).size).toBe(versions.length);
 });
 
-test('8. Portfolio shows the position and the receipt; Trades is an honest placeholder (global feed not built)', async () => {
+test('8. Portfolio shows ownership and own receipts; unimplemented public feeds are absent from launch navigation', async () => {
   const { page } = alpha;
   await dialog(page).getByRole('button', { name: /close/i }).click();
   await expect(dialog(page)).toHaveCount(0);
@@ -99,13 +100,10 @@ test('8. Portfolio shows the position and the receipt; Trades is an honest place
   await nav(page, 'Portfolio').click();
   await expect(page.getByRole('heading', { name: 'Portfolio', level: 1 })).toBeVisible();
   await expect(page.locator('main')).toContainText('MOON');
-  await expect(page.locator('main')).toContainText(fmt(h, 6));
+  await expect(page.locator('main')).toContainText(shownCoins(h));
   await expect(page.locator('main')).toContainText(`#${buyReceipt}`);   // own trade history lives in Portfolio
-  await nav(page, 'Trades').click();
-  await expect(page.getByRole('heading', { name: 'Trades', level: 1 })).toBeVisible();
-  // NOT IMPLEMENTED (documented): the global activity feed and the daily ranking have no backend contract yet.
-  await expect(page.locator('main')).toContainText('isn’t available yet');
-  await expect(page.locator('main')).not.toContainText(`#${buyReceipt}`);   // and it shows no invented activity
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Trades', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Friends', exact: true })).toHaveCount(0);
 });
 
 test('9. a valid Sell: ledger, wallet, holdings and pool agree with the reference formula', async () => {
@@ -180,7 +178,7 @@ test('11-12. sign out blocks protected content; signing back in restores the per
   await signIn(page, 'qa_alpha');
   await expect(page.locator('.sidebar-balance')).toContainText(fmt(w, 2));
   await nav(page, 'Portfolio').click();
-  await expect(page.locator('main')).toContainText(fmt(h, 6));
+  await expect(page.locator('main')).toContainText(shownCoins(h));
   expect(alpha.watch.errors, 'console errors during the journey').toEqual([]);
   expect(alpha.watch.failed, 'failed requests during the journey').toEqual([]);
 });

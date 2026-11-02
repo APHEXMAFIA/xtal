@@ -86,8 +86,8 @@ async function betaAccount(slot: number, username: string, viaAuth = false) {
     assert.equal(made.error, null);
     id = made.data.user!.id;
   } else {
-    await c.query(`insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
-       values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, $3, now(), now())`,
+    await c.query(`insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at, email_confirmed_at)
+       values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, $3, now(), now(), now())`,
       [id, `${username}@xtal.local`, JSON.stringify({ username, invite_code: token })]);
   }
   await addSession(c, id);

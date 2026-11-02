@@ -1,4 +1,4 @@
-// Season One sell rule (supabase/migrations/20261101230100_sell_all_below_minimum.sql): a sale of the player's WHOLE
+// Season One sell rule (supabase/migrations/20261102020107_opening_readiness_fixes.sql): a sale of the player's WHOLE
 // holding is exempt from the minimum trade value only. Mirrors xtal_private.evaluate_trade; backend/tests/parity.test.ts
 // and backend/tests/season-one.test.ts check the SQL.
 import { test } from "node:test";

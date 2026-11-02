@@ -15,11 +15,10 @@ test('setup', async ({ browser }) => {
   A = await joinPlayer(browser, 'qa_site_a');
 });
 
-test('every sidebar destination renders; Trades and Friends are honest placeholders', async () => {
+test('every launch sidebar destination renders; unavailable feeds are not offered', async () => {
   const { page } = A;
   const expectations: Record<string, RegExp> = {
     Market: /4 tickers/, Portfolio: /Season return/, Leaderboard: /Season rankings/,
-    Trades: /isn’t available yet/, Friends: /not available/i,
   };
   for (const [name, text] of Object.entries(expectations)) {
     await nav(page, name).click();
@@ -27,9 +26,8 @@ test('every sidebar destination renders; Trades and Friends are honest placehold
     await expect(page.locator('main')).toContainText(text);
     expect(await page.locator('main').innerText(), name).not.toMatch(/undefined|NaN|\[object Object\]/);
   }
-  // Placeholders must not pretend to be data.
-  await nav(page, 'Friends').click();
-  await expect(page.locator('main button, main input')).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('button', { name: /Trades|Friends/ })).toHaveCount(0);
 });
 
 test('profile, settings, rules and a ticker page load directly and after refresh; unknown pages fail cleanly', async () => {
@@ -246,7 +244,7 @@ test('layout at 390, 768 and 1440 px: no horizontal overflow, nothing clipped of
       await page.keyboard.press('Escape');
       await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused();
     }
-    for (const name of ['Market', 'Portfolio', 'Leaderboard', 'Trades', 'Friends']) {
+    for (const name of ['Market', 'Portfolio', 'Leaderboard']) {
       if (w < 768) await page.getByRole('button', { name: 'Open navigation' }).click();
       await nav(page, name).click();
       await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
@@ -261,7 +259,7 @@ test('layout at 390, 768 and 1440 px: no horizontal overflow, nothing clipped of
   expect(problems).toEqual([]);
 });
 
-test('FINDING: sections are page state, not addresses: refresh returns to Market and browser Back leaves the app', async ({ browser }) => {
+test('section addresses survive refresh and browser Back restores Portfolio', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, baseURL: BASE });
   const page = await ctx.newPage();
   await signIn(page, 'qa_site_a');
@@ -269,14 +267,16 @@ test('FINDING: sections are page state, not addresses: refresh returns to Market
   await expect(page.getByRole('heading', { name: 'Portfolio', level: 1 })).toBeVisible();
   const urlOnPortfolio = page.url();
   await page.reload();
+  await expect(page.getByRole('heading', { name: 'Portfolio', level: 1 })).toBeVisible();
   const afterReload = await page.getByRole('heading', { level: 1 }).first().innerText();
   await nav(page, 'Leaderboard').click();
   await page.goBack();
   const afterBack = page.url();
   test.info().annotations.push({ type: 'finding', description: `URL on Portfolio: ${urlOnPortfolio.replace(BASE, '') || '/'}; after refresh the page shows "${afterReload}"; Back from Leaderboard goes to ${afterBack.replace(BASE, '') || '/'}` });
-  // Documented current behaviour (not an approved design): every section lives at "/".
-  expect(urlOnPortfolio).toBe(`${BASE}/`);
-  expect(afterReload).toBe('Market');
+  // Approved navigation stores the selected section in the URL.
+  expect(urlOnPortfolio).toContain('view=portfolio');
+  expect(afterReload).toBe('Portfolio');
+  await expect(page.getByRole('heading', { name: 'Portfolio', level: 1 })).toBeVisible();
   await ctx.close();
 });
 

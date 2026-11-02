@@ -30,9 +30,17 @@ export function local(): LocalStatus {
 }
 
 const clients: pg.Client[] = [];
+let backgroundJobsPaused = false;
 export async function connect(): Promise<pg.Client> {
   const c = new pg.Client({ connectionString: local().DB_URL });
   await c.connect();
+  // Explicit controlled-fixture mode: avoid a real cron reading intentionally corrupted
+  // engine state or taking table locks while a synthetic world is truncated. Scheduler
+  // rehearsals re-enable their exact known jobs and still prove real cron execution.
+  if (process.env.XTAL_TEST_MANUAL_JOBS === '1' && !backgroundJobsPaused) {
+    await c.query(`select cron.alter_job(jobid, active := false) from cron.job where active`);
+    backgroundJobsPaused = true;
+  }
   clients.push(c);
   return c;
 }
@@ -108,6 +116,7 @@ export async function wipe(c: pg.Client) {
   const keys = (await c.query(`select key from public.config order by key`)).rows.map((r) => r.key as string);
   const unknown = keys.filter((k) => !(k in TEST_CONFIG)), absent = Object.keys(TEST_CONFIG).filter((k) => !keys.includes(k));
   if (unknown.length || absent.length) throw new Error(`config keys differ from the harness: new ${unknown.join(',') || '-'}, missing ${absent.join(',') || '-'}`);
+  try {
   await c.query(`begin;
     alter table public.ledger disable trigger ledger_no_truncate;
     truncate public.ledger, public.leaderboard_history, public.holdings, public.wallets, public.pools,
@@ -123,6 +132,7 @@ export async function wipe(c: pg.Client) {
     update xtal_private.market_state set season_id = null, last_catchup = null, last_step_at = null,
       last_step_no = floor(extract(epoch from now()) / 15)::bigint;
     commit;`);
+  } catch (e) { await c.query('rollback'); throw e; }
   await c.query(`update public.config c set value = o.value::bigint from jsonb_each_text($1::jsonb) o(key, value) where c.key = o.key`,
     [JSON.stringify(TEST_CONFIG)]);
 }
@@ -148,8 +158,8 @@ export async function addPlayer(c: pg.Client, username: string, opts: { session?
   const code = await addCode(c);
   const id = randomUUID();
   await c.query(
-    `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
-     values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, $3, now(), now())`,
+    `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at, email_confirmed_at)
+     values ($1, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $2, $3, now(), now(), now())`,
     [id, `${username}@xtal.local`, JSON.stringify({ username, invite_code: code })]);
   if (opts.admitted !== false) await admit(c, id);
   if (opts.session !== false) await addSession(c, id);
