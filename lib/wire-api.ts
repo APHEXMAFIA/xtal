@@ -25,7 +25,7 @@ export const messages: Record<string, string> = {
   INSUFFICIENT_HOLDINGS: "Not enough coins.",
   BELOW_MINIMUM: "Amount is below the trade minimum.",
   ABOVE_MAXIMUM: "Amount exceeds this ticker’s trade limit.",
-  ZERO_OUTPUT: "Amount is too small to receive anything.",
+  ZERO_OUTPUT: "This amount is too small to return anything after fees. No trade was placed.",
   SEASON_CLOSED: "The season is closed.",
   TICKER_UNAVAILABLE: "Ticker unavailable. Refresh the market.",
   TRADING_HALTED: "Trading is halted.",

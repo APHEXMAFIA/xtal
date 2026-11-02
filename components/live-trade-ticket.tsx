@@ -232,9 +232,9 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
             ? `Available cash: ${data.snapshot.player.cash === null ? "unavailable" : formatAmount(cash(data.snapshot.player.cash)) + " XT"}`
             : `Coins held: ${displayCoins(data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)?.coins || "0")}`}
         </p>
-        {side === "sell" && <p className="field-help">The full coin amount is used for this trade; the display may be rounded.</p>}
+        {side === "sell" && <p className="field-help">The exact coin amount is used; the display may be rounded. Selling your entire holding can be below the ordinary minimum, provided it returns XT after fees. Cooldowns and trade limits still apply.</p>}
         <div className="trade-amount-tools">
-          <span>Minimum trade value: {formatAmount(cash(data.snapshot.rules.min_trade_cash))} XT</span>
+          <span>{side === "sell" ? "Minimum partial-sale value" : "Minimum trade value"}: {formatAmount(cash(data.snapshot.rules.min_trade_cash))} XT</span>
           {side === "sell" && rawTicker && <span>Maximum trade value: {formatAmount(cash(rawTicker.max_trade_cash))} XT</span>}
           {side === "sell" ? <>
             <button type="button" className="text-button" disabled={pending || session.busy || BigInt(heldCoins) === 0n} onClick={() => edit("sell", atomsToInput(heldCoins, 6))}>Use all {ticker.symbol}</button>

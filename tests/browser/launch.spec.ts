@@ -51,7 +51,7 @@ test("sell all displays a short amount but submits the exact holding (mock trans
   await page.getByRole("button", { name: "Sell MOON", exact: true }).click();
   const input = page.getByLabel("Coins to sell", { exact: true });
   await expect(input).toHaveValue("1.23");
-  await expect(page.getByText("The full coin amount is used for this trade; the display may be rounded.")).toBeVisible();
+  await expect(page.getByText(/The exact coin amount is used; the display may be rounded/)).toBeVisible();
   await input.focus();
   await expect(input).toHaveValue("1.234567");
   await page.locator(".trade-button").click();
