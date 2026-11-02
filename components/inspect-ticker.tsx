@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Brand } from "./brand";
 import { AfterHoursBadge } from "./after-hours-badge";
 import { AccountControl } from "./account-control";
+import { usePlayerNotices } from "./player-notices";
 import { Price, Change, Trend } from "./ticker-card";
 import { ChartRangeControls } from "./chart-range";
 import type { MarketTicker } from "@/lib/market";
@@ -20,18 +21,34 @@ export function InspectTicker({
   initialRange: ChartRange;
   accountUsername?: string;
 }) {
-  const reviewOnly = useLiveMarket()?.reviewOnly;
+  const live = useLiveMarket();
+  const season = live?.data.snapshot.season ?? null;
+  const notices = usePlayerNotices({
+    enabled: Boolean(live) && !preview,
+    market: live
+      ? {
+          tradingHalted: season?.status === "halted",
+          season:
+            season && (season.status === "open" || season.status === "halted")
+              ? { id: season.id, endsAt: season.ends_at }
+              : null,
+        }
+      : null,
+  });
+  const reviewOnly = live?.reviewOnly;
   const [range, setRange] = useState(initialRange);
   return (
     <div className="inspect-page">
       <header className="inspect-topbar">
         <Brand preview={preview} />
         <div className="topbar-end">
+          {notices.bell}
           <AfterHoursBadge />
           <AccountControl preview={preview} username={accountUsername} />
           {preview && <span className="demo-indicator">Demo</span>}
         </div>
       </header>
+      {notices.banners}
       <main className="inspect-content">
         <MarketStatus/>
         <Link

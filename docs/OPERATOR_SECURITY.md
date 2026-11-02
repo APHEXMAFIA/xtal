@@ -34,13 +34,14 @@ The operator reviews an action, the database stores that exact action for five m
 - **Invites** can be generated in a new batch of at most 20, or an unused code can be revoked. Generated codes are shown once after confirmation. The audit row stores the batch and a fingerprint, not the raw code.
 - **Alerts** from `xtal_private.admin_alerts` can be marked acknowledged. The screen shows the kind and a short summary, not player identifiers buried in the stored detail.
 - **Move cash** transfers a positive integer amount from one player's open-season wallet to another's. Both sides are ledger rows of type `transfer` sharing one id, and the pair must sum to zero. The action is refused when the sender lacks the cash or the accounting checks are already failing. It does not create cash, grants, or pool reserves.
+- **Announcement** sets the banner every player sees at the top of the app: a message, a style of info, warning, or success, and an optional expiry. **Clear** takes it down. The same prepare, CONFIRM, and audit path applies. Players can hide a banner on their own device. The screen also shows "Trading paused" while trading is halted and "Season ends in X" during the last 24 hours of a season. Each player has a notification list of their own trades, sell-cooldown endings, coin pauses, season changes, and announcements. No email or push is sent.
 
 No control bypasses row level security from the browser. The browser calls the operator's own authenticated API, which calls `operator_prepare` / `operator_commit`. Those functions are the only path that mutates these rows for this screen.
 
 Enable this only after the migration below has been reviewed for the exact XTAL database. Do not apply it to the Supabase organizations or projects named `scatter` or `My Project`, and do not turn the flag on during that review.
 
 1. Keep `XTAL_OPERATOR_ENABLED` unset and the operator identity disabled.
-2. Apply `supabase/migrations/20261102120000_operator_actions.sql` only to a database whose ownership is verified as XTAL.
+2. Apply `supabase/migrations/20261102120000_operator_actions.sql` and then `supabase/migrations/20261102143000_announcements_and_notifications.sql` only to a database whose ownership is verified as XTAL. There is no new environment variable. Players see the banner and the notification bell once that second migration is on the database. Do not apply either migration while reviewing this change.
 3. Provision the operator with the existing bootstrap, password, and pinned TOTP steps. Do not convert a player.
 4. Set the server-only `XTAL_OPERATOR_LOGIN` and `XTAL_OPERATOR_ORIGIN`. Set `XTAL_OPERATOR_ENABLED=true` last, after a denied-player check on that target.
 5. To stop it immediately, set `xtal_private.operator_identity.enabled` false and revoke the operator's Auth sessions. Turning off the app flag hides the page, but direct RPC access also stops when the identity is disabled.

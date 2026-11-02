@@ -110,7 +110,7 @@ export async function wipe(c: pg.Client) {
   if (unknown.length || absent.length) throw new Error(`config keys differ from the harness: new ${unknown.join(',') || '-'}, missing ${absent.join(',') || '-'}`);
   await c.query(`begin;
     alter table public.ledger disable trigger ledger_no_truncate;
-    truncate public.ledger, public.leaderboard_history, public.holdings, public.wallets, public.pools,
+    truncate public.notifications, public.announcements, public.ledger, public.leaderboard_history, public.holdings, public.wallets, public.pools,
              public.tickers, public.seasons, public.invite_codes, public.profiles,
              xtal_private.admin_alerts, xtal_private.join_attempts,
              xtal_private.price_ticks, xtal_private.price_candles, xtal_private.leaderboard_cache,

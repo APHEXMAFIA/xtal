@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Brand } from "./brand";
 import { AccountControl } from "./account-control";
+import { usePlayerNotices } from "./player-notices";
 import {
   formatRank,
   formatReturn,
@@ -126,6 +127,7 @@ export function ProfilePage({
       void load();
     }
   }
+  const notices = usePlayerNotices({ enabled: !preview });
   const profile = state.kind === "ready" ? state.profile : null;
   return (
     <div className="profile-page">
@@ -135,6 +137,7 @@ export function ProfilePage({
       <header className="profile-topbar">
         <Brand preview={preview} />
         <div className="topbar-end">
+          {notices.bell}
           <AccountControl
             preview={preview}
             username={profile?.username}
@@ -150,6 +153,7 @@ export function ProfilePage({
           )}
         </div>
       </header>
+      {notices.banners}
       <main id="profile-main" className="profile-main">
         <Link className="profile-back" href={preview ? "/?preview=1" : "/"}>
           ← Back to Market

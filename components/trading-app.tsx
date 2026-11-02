@@ -12,6 +12,7 @@ import { ChartRangeControls } from "./chart-range";
 import type { ChartRange } from "@/lib/chart";
 import { Brand } from "./brand";
 import { AccountControl } from "./account-control";
+import { usePlayerNotices } from "./player-notices";
 import { AfterHoursBadge } from "./after-hours-badge";
 import { Icon } from "./icons";
 import { TickerCard } from "./ticker-card";
@@ -37,6 +38,19 @@ export function TradingApp({
   initialPage?: Page;
 }) {
   const live = useLiveMarket();
+  const season = live?.data.snapshot.season ?? null;
+  const notices = usePlayerNotices({
+    enabled: Boolean(live) && !preview,
+    market: live
+      ? {
+          tradingHalted: season?.status === "halted",
+          season:
+            season && (season.status === "open" || season.status === "halted")
+              ? { id: season.id, endsAt: season.ends_at }
+              : null,
+        }
+      : null,
+  });
   const { warning: preferenceWarning, preferences } = useInterfacePreferences();
   const [page, setPage] = useState<Page>(initialPage);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -215,6 +229,7 @@ export function TradingApp({
             </button>
           </div>
           <div className="topbar-end">
+            {notices.bell}
             <AfterHoursBadge />
             {preview ? (
               <span
@@ -230,6 +245,7 @@ export function TradingApp({
             ) : null}
           </div>
         </header>
+        {notices.banners}
         <main id="main" className="content">
           <MarketStatus/>
           {live?.error && (
