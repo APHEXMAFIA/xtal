@@ -31,6 +31,7 @@ export type OperatorSnapshot = {
   backup: string;
   alerts: readonly OperatorAlert[];
   invites: { unused: string; revoked: string; used: string };
+  announcement?: { message: string; style: string; expiresAt: string | null } | null;
 };
 export type OperatorPending = {
   operationId: string;
@@ -46,7 +47,8 @@ const LABELS: Record<string, string> = {
   trading: "Trading after confirmation", username: "Player", status: "Status", code_hint: "Invite",
   count: "Invites", batch: "Batch", id: "Alert", kind: "Kind", detail: "Summary", from: "From", to: "To",
   amount: "Amount", from_cash: "From cash now", to_cash: "To cash now", from_cash_after: "From cash after",
-  to_cash_after: "To cash after", checks: "Accounting checks",
+  to_cash_after: "To cash after", checks: "Accounting checks", message: "Message", style: "Style",
+  expires_at: "Expiry",
 };
 
 function showValue(key: string, value: string | string[]): string {
@@ -83,6 +85,10 @@ export function OperatorWorkspace({
   const [code, setCode] = useState("");
   const [revokeReason, setRevokeReason] = useState("");
   const [alertReason, setAlertReason] = useState("");
+  const [bannerMessage, setBannerMessage] = useState("");
+  const [bannerStyle, setBannerStyle] = useState("info");
+  const [bannerExpiry, setBannerExpiry] = useState("");
+  const [bannerReason, setBannerReason] = useState("");
   const statuses = useMemo(() => [...new Set(snapshot.players.map((p) => p.status))].sort(), [snapshot.players]);
   const players = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
@@ -97,7 +103,7 @@ export function OperatorWorkspace({
   function review(action: OperatorActionName, fields: Record<string, string>, reason: string) {
     const request = reviewRequest(action, fields, reason);
     if (!request) {
-      setFormError("Add a reason of at least 3 characters and check the values. Cash moves from one player to another.");
+      setFormError("Add a reason of at least 3 characters and check the values.");
       return;
     }
     setFormError("");
@@ -121,6 +127,30 @@ export function OperatorWorkspace({
           <button type="button" disabled={busy || pending !== null} onClick={() => review("pause_trading", {}, tradingReason)}>Review pause</button>
           <button type="button" disabled={busy || pending !== null} onClick={() => review("resume_trading", {}, tradingReason)}>Review resume</button>
           <p>Resume is refused while the accounting checks are not clear. Pausing only stops new trades.</p>
+        </div>
+      </section>
+      <section className="operator-section" aria-labelledby="operator-banner-title">
+        <p className="operator-eyebrow">PLAYERS</p><h2 id="operator-banner-title">Announcement</h2>
+        <p>Players see this at the top of the app until it expires or you clear it. They can hide it on their own device. Leave expiry empty to keep it up. A time must be at least 20 minutes from now and within 90 days.</p>
+        {snapshot.announcement ? <p>Showing now: {snapshot.announcement.style} · {snapshot.announcement.message}{snapshot.announcement.expiresAt ? ` · until ${snapshot.announcement.expiresAt}` : ""}</p> : <p>No announcement is showing.</p>}
+        <div className="operator-controls">
+          <label className="operator-search">Message<textarea value={bannerMessage} onChange={(event) => setBannerMessage(event.target.value)} maxLength={160} rows={3} /></label>
+          <label className="operator-search">Style<select value={bannerStyle} onChange={(event) => setBannerStyle(event.target.value)}><option value="info">Info</option><option value="warning">Warning</option><option value="success">Success</option></select></label>
+          <label className="operator-search">Expiry<input type="datetime-local" value={bannerExpiry} onChange={(event) => setBannerExpiry(event.target.value)} /></label>
+          <label className="operator-search">Reason<textarea value={bannerReason} onChange={(event) => setBannerReason(event.target.value)} maxLength={200} rows={2} /></label>
+          <button type="button" disabled={busy || pending !== null} onClick={() => {
+            let expiresAt = "";
+            if (bannerExpiry) {
+              const at = new Date(bannerExpiry);
+              if (Number.isNaN(at.getTime())) {
+                setFormError("Choose an expiry at least 20 minutes from now, or leave it empty.");
+                return;
+              }
+              expiresAt = at.toISOString();
+            }
+            review("set_announcement", { message: bannerMessage, style: bannerStyle, expiresAt }, bannerReason);
+          }}>Review announcement</button>
+          <button type="button" disabled={busy || pending !== null} onClick={() => review("clear_announcement", {}, bannerReason)}>Review clear</button>
         </div>
       </section>
       <section className="operator-section" aria-labelledby="operator-players-title">

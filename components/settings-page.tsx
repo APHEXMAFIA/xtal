@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Brand } from "./brand";
 import { AccountControl } from "./account-control";
+import { usePlayerNotices } from "./player-notices";
 import { useInterfacePreferences } from "./preferences-provider";
 import {
   DEFAULT_PREFERENCES,
@@ -33,6 +34,7 @@ export function SettingsPage({
   const locked = useRef(false);
   const confirmation = useRef<HTMLDialogElement>(null);
   const amountInput = useRef<HTMLInputElement>(null);
+  const notices = usePlayerNotices({ enabled: !preview });
   useEffect(() => {
     if (
       ready &&
@@ -103,6 +105,7 @@ export function SettingsPage({
       <header className="profile-topbar">
         <Brand preview={preview} />
         <div className="topbar-end">
+          {notices.bell}
           <AccountControl
             preview={preview}
             username={username}
@@ -111,6 +114,7 @@ export function SettingsPage({
           {preview && <span className="demo-indicator">Demo</span>}
         </div>
       </header>
+      {notices.banners}
       <main id="settings-main" className="profile-main settings-main">
         <Link className="profile-back" href={preview ? "/?preview=1" : "/"}>
           ← Back to Market

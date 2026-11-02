@@ -1,6 +1,8 @@
 // Owner controls send intent only. The database decides whether an operator
 // may run the action, writes the audit row, and moves fake-money balances.
 
+import { BANNER_EXPIRY_MAX_MS, BANNER_EXPIRY_MIN_MS } from "./notices";
+
 export const OPERATOR_ACTIONS = [
   "pause_trading",
   "resume_trading",
@@ -10,6 +12,8 @@ export const OPERATOR_ACTIONS = [
   "generate_invites",
   "acknowledge_alert",
   "adjust_balance",
+  "set_announcement",
+  "clear_announcement",
 ] as const;
 
 export type OperatorActionName = (typeof OPERATOR_ACTIONS)[number];
@@ -21,6 +25,24 @@ const BATCH = /^[A-Za-z0-9_-]{1,40}$/;
 const AMOUNT = /^[1-9][0-9]{0,18}$/;
 const ALERT_ID = /^[1-9][0-9]{0,18}$/;
 const OPERATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const BANNER_STYLES = new Set(["info", "warning", "success"]);
+const BANNER_EXPIRY = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
+
+function bannerMessage(value: unknown): string | null {
+  if (typeof value !== "string" || value.length < 1 || value.length > 160) return null;
+  if (value !== value.trim() || /[\u0000-\u001f\u007f]/.test(value)) return null;
+  return value;
+}
+
+function bannerExpiry(value: unknown, minimumLead: boolean): string | null {
+  if (typeof value !== "string" || !BANNER_EXPIRY.test(value)) return null;
+  const at = Date.parse(value);
+  const now = Date.now();
+  if (!Number.isFinite(at) || at <= now) return null;
+  if (at > now + BANNER_EXPIRY_MAX_MS) return null;
+  if (minimumLead && at < now + BANNER_EXPIRY_MIN_MS) return null;
+  return value;
+}
 
 export type OperatorReview = {
   action: OperatorActionName;
@@ -82,6 +104,20 @@ export function canonicalPayload(action: OperatorActionName, payload: unknown): 
     const id = parseAlertId(record.id);
     return keys.length === 1 && keys[0] === "id" && id ? { id } : null;
   }
+  if (action === "clear_announcement") return keys.length === 0 ? {} : null;
+  if (action === "set_announcement") {
+    const message = bannerMessage(record.message);
+    if (!message || typeof record.style !== "string" || !BANNER_STYLES.has(record.style)) return null;
+    if (record.expires_at === undefined) {
+      return keys.length === 2 && keys[0] === "message" && keys[1] === "style"
+        ? { message, style: record.style }
+        : null;
+    }
+    const expiresAt = bannerExpiry(record.expires_at, false);
+    return keys.length === 3 && keys[0] === "expires_at" && keys[1] === "message" && keys[2] === "style" && expiresAt
+      ? { expires_at: expiresAt, message, style: record.style }
+      : null;
+  }
   if (keys.length !== 3 || keys[0] !== "amount" || keys[1] !== "from" || keys[2] !== "to") return null;
   const amount = parseAmount(record.amount);
   if (!amount || typeof record.from !== "string" || typeof record.to !== "string") return null;
@@ -101,7 +137,13 @@ export function reviewRequest(action: string, fields: Record<string, string>, re
     if (!/^[1-9][0-9]?$/.test(fields.count ?? "")) return null;
     payload = { batch: fields.batch ?? "", count: Number(fields.count) };
   } else if (action === "acknowledge_alert") payload = { id: fields.id ?? "" };
-  else payload = { from: fields.from ?? "", to: fields.to ?? "", amount: fields.amount ?? "" };
+  else if (action === "clear_announcement") payload = {};
+  else if (action === "set_announcement") {
+    const message = (fields.message ?? "").trim();
+    const expiresAt = (fields.expiresAt ?? "").trim();
+    if (expiresAt && !bannerExpiry(expiresAt, true)) return null;
+    payload = expiresAt ? { expires_at: expiresAt, message, style: fields.style ?? "" } : { message, style: fields.style ?? "" };
+  } else payload = { from: fields.from ?? "", to: fields.to ?? "", amount: fields.amount ?? "" };
   const canonical = canonicalPayload(action, payload);
   return canonical ? { action, payload: canonical, reason: parsedReason } : null;
 }
@@ -122,6 +164,7 @@ export function parseCommit(body: Record<string, unknown>): (OperatorReview & { 
 const PREVIEW_TEXT = new Set([
   "trading", "username", "status", "code_hint", "batch", "id", "kind", "detail",
   "from", "to", "amount", "from_cash", "to_cash", "from_cash_after", "to_cash_after",
+  "message", "style", "expires_at",
 ]);
 
 export function plainChecks(value: unknown): string[] {

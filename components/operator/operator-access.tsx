@@ -29,13 +29,22 @@ const MESSAGES: Record<string, string> = {
 type WirePlayer = {username:string;status:string;cash:string|null;net_worth:string|null;rank:string|null;return_bps:string|null;queue:string;
   holdings:{ticker:string;coins:string;value:string}[];trades:{receipt:string;ticker:string;side:string;time:string}[]};
 type WireAlert = {id:string;kind:string;created_at:string;open:boolean;detail?:string|null};
+type WireAnnouncement = {message?:unknown;style?:unknown;expires_at?:unknown};
 type WireSnapshot = {observed_at:string;players:WirePlayer[];engine:string;trading:string;admission:string;jobs:string;invariants:string;backup:string;
-  alerts?:WireAlert[];invites?:{unused:string;revoked:string;used:string}};
+  alerts?:WireAlert[];invites?:{unused:string;revoked:string;used:string};announcement?:WireAnnouncement|null};
+function announcementOf(value: WireAnnouncement | null | undefined): OperatorSnapshot['announcement'] {
+  if (!value || typeof value.message !== 'string' || value.message.length < 1 || value.message.length > 160) return null;
+  if (value.style !== 'info' && value.style !== 'warning' && value.style !== 'success') return null;
+  const expiresAt = value.expires_at == null ? null : typeof value.expires_at === 'string' && value.expires_at.length <= 40 ? value.expires_at : null;
+  if (value.expires_at != null && expiresAt === null) return null;
+  return { message: value.message, style: value.style, expiresAt };
+}
 function display(w:WireSnapshot):OperatorSnapshot {
   const cash=(value:string|null)=>value===null?null:`${formatUnits(BigInt(value),2)} XT`;
   return {observedAt:w.observed_at,engine:w.engine,trading:w.trading,admission:w.admission,jobs:w.jobs,invariants:w.invariants,backup:w.backup,
     alerts:(w.alerts??[]).map(alert=>({id:alert.id,kind:alert.kind,createdAt:alert.created_at,open:alert.open,detail:alert.detail||alert.kind})),
     invites:w.invites??{unused:'0',revoked:'0',used:'0'},
+    announcement:announcementOf(w.announcement),
     players:w.players.map(p=>({username:p.username,status:p.status,cash:cash(p.cash),netWorth:cash(p.net_worth),rank:p.rank,
       seasonReturn:p.return_bps===null?null:`${formatUnits(BigInt(p.return_bps),2)}%`,queue:p.queue,
       holdings:p.holdings.map(h=>({ticker:h.ticker,quantity:formatUnits(BigInt(h.coins),6),value:cash(h.value)})),trades:p.trades}))};

@@ -2025,7 +2025,7 @@ html[data-motion="reduce"] *::after {
 /* Motion never delays navigation or backend execution. */
 :root { --motion-control: 120ms; --motion-panel: 180ms; }
 html { scrollbar-gutter: stable; }
-.market-topbar { display: none; }
+.market-topbar { display: flex; height: 56px; padding: 0 24px; border-bottom: 1px solid var(--line); position: relative; z-index: 5; }
 .nav-button, .ticker-card, .button, .icon-button, .range-controls button, .side-switch button, .account-control {
   transition: background-color var(--motion-control) ease, border-color var(--motion-control) ease, color var(--motion-control) ease, opacity var(--motion-control) ease;
 }
@@ -2061,8 +2061,8 @@ html[data-motion="reduce"]::view-transition-old(xtal-page), html[data-motion="re
 @keyframes backdrop-enter { from { background:#0000; } to { background:#0006; } }
 @keyframes backdrop-exit { from { background:#0006; } to { background:#0000; } }
 @media (max-width:700px) {
-  .market-topbar { display:flex; border-bottom:0; height:56px; }
-  .market-topbar .topbar-end { display:none; }
+  .market-topbar { display:flex; border-bottom:0; height:56px; padding: 0 16px; }
+  .market-topbar .topbar-end { display:flex; gap: 8px; }
   .mobile-open .sidebar { animation:sidebar-enter var(--motion-panel) ease-out both; }
   .sidebar-backdrop { animation:content-enter var(--motion-panel) ease-out both; }
   @keyframes sidebar-enter { from { opacity:0; transform:translateX(-12px); } to { opacity:1; transform:none; } }
@@ -2077,6 +2077,27 @@ html[data-after-hours] .sidebar-balance { background:var(--surface); border-colo
 html[data-after-hours] .portfolio-chart-heading select { background:var(--surface); color:var(--ink); }
 html[data-after-hours] .market-pause, html[data-after-hours] .catchup-banner { background:var(--surface); color:var(--ink); border-color:var(--line); }
 html[data-after-hours] .activity-panel { background:var(--surface); }
+.app-banners { display: grid; gap: 8px; padding: 12px 24px 0; }
+.app-banner { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; border: 1px solid var(--line); border-left-width: 4px; border-radius: 14px; background: var(--surface); color: var(--ink); padding: 12px 14px; }
+.app-banner p { margin: 0; font-weight: 700; line-height: 1.4; }
+.app-banner-label { display: block; margin-bottom: 2px; color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.app-banner.info { border-left-color: #3d6f99; }
+.app-banner.warning { border-left-color: #a37b12; }
+.app-banner.success { border-left-color: var(--green); }
+.app-banner .icon-button { min-width: 44px; min-height: 44px; }
+.notice-bell { position: relative; }
+.notice-bell .icon-button { position: relative; }
+.notice-count { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: var(--ink); color: var(--surface); font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+.notice-panel { position: absolute; right: 0; top: calc(100% + 8px); width: min(360px, calc(100vw - 24px)); max-height: min(420px, 70vh); overflow: auto; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 24px #0002; z-index: 30; padding: 12px; }
+.notice-panel-head, .notice-panel li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.notice-panel ul { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 12px; }
+.notice-panel li { align-items: flex-start; border-top: 1px solid var(--line); padding-top: 12px; }
+.notice-panel p { margin: 0; }
+.notice-panel time, .notice-state { color: var(--muted); font-size: 12px; }
+.notice-panel li.unread .notice-state { font-weight: 800; }
+.notice-panel button { min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); padding: 8px 12px; font: inherit; font-weight: 700; }
+.topbar-end, .profile-topbar .topbar-end, .inspect-topbar .topbar-end { position: relative; }
+@media (max-width: 700px) { .app-banners { padding: 8px 16px 0; } .notice-panel { position: fixed; top: 64px; right: 12px; } }
 html[data-after-hours] .nav-button:hover, html[data-after-hours] .ticker-card:active, html[data-after-hours] .icon-button:active { background:#1b2226; }
 /* The logo artwork is dark on white: invert it, and let screen blending drop the (now black) background. */
 html[data-after-hours] .brand-mark, html[data-after-hours] .brand-label { filter:invert(1) hue-rotate(180deg); mix-blend-mode:screen; }
