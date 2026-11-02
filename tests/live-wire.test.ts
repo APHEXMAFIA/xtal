@@ -21,7 +21,7 @@ import {
   liveApi,
 } from "../lib/wire-api";
 import { signInDestination } from "../lib/auth-client";
-import { seasonLabel, type SnapshotResponse } from "../lib/wire";
+import { seasonLabel, seasonLabelFor, type SnapshotResponse } from "../lib/wire";
 const at = "2026-10-27T20:00:00Z";
 const sample = (): SnapshotResponse & { v: 1 } => ({
   v: 1,
@@ -151,13 +151,16 @@ test("season display number is optional and does not replace the id", () => {
   const plain = sample();
   assert.equal(validateSnapshot(plain).seasons[0].number, undefined);
   assert.equal(seasonLabel(plain.seasons[0]), "Season 1");
+  assert.equal(seasonLabelFor("1", []), "Season 1");
   const unlabeled = sample();
   const unlabeledSeason = unlabeled.snapshot.season;
   assert.ok(unlabeledSeason);
   unlabeled.seasons[0].number = null;
   unlabeledSeason.number = null;
   assert.equal(validateSnapshot(unlabeled).snapshot.season?.number, null);
-  assert.equal(seasonLabel({ id: "1", number: null }), "Season 1");
+  assert.equal(seasonLabel({ id: "1", number: null }), "Beta");
+  assert.equal(seasonLabelFor("1", [{ id: "1", number: null }, { id: "2", number: 1 }]), "Beta");
+  assert.equal(seasonLabelFor("2", [{ id: "1", number: null }, { id: "2", number: 1 }]), "Season 1");
   const labeled = sample();
   const labeledSeason = labeled.snapshot.season;
   assert.ok(labeledSeason);

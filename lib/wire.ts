@@ -8,12 +8,22 @@ export type WireSeason = {
   starts_at: string;
   ends_at: string;
   status: SeasonStatus;
-  /** Public label. Null leaves the season unlabeled; requests still use `id`. */
+  /** Public label. Null is the beta season. Requests still use `id`. */
   number?: number | null;
 };
-/** Visible season name. A missing or null display number falls back to the identity id. */
+/** Visible season name. Null is Beta. An omitted number falls back to the identity id. */
 export function seasonLabel(s: { id: string; number?: number | null }) {
+  if (s.number === null) return "Beta";
   return `Season ${s.number ?? s.id}`;
+}
+/** Label a season id from get_seasons when the row itself has no display number. */
+export function seasonLabelFor(
+  id: string,
+  seasons: { id: string; number?: number | null }[],
+  number?: number | null,
+) {
+  if (number !== undefined) return seasonLabel({ id, number });
+  return seasonLabel(seasons.find((s) => s.id === id) ?? { id });
 }
 export type WireTicker = {
   id: string;
@@ -59,7 +69,7 @@ export type WireSeasonSummary = {
   starts_at: string;
   ends_at: string;
   status: "open" | "closed";
-  /** Public label from get_seasons(). Null for the unlabeled beta season. */
+  /** Public label from get_seasons(). Null is the beta season. */
   number?: number | null;
 };
 export type WireSnapshot = {

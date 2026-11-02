@@ -2,19 +2,26 @@
 import { useCallback, useEffect, useState } from "react";
 import { liveApi, WireError, handleSession } from "@/lib/wire-api";
 import { validateProfile, type ProfileSource } from "@/lib/profile";
-import { seasonLabel, type WireProfile } from "@/lib/wire";
+import { seasonLabelFor, type WireProfile } from "@/lib/wire";
 import { PreferencesProvider } from "./preferences-provider";
 import { ProfilePage } from "./profile-page";
 import { SettingsPage } from "./settings-page";
 import { Brand } from "./brand";
 import Link from "next/link";
-export function profileDisplay(profile: WireProfile) {
+export function profileDisplay(
+  profile: WireProfile,
+  seasons: { id: string; number?: number | null }[] = [],
+) {
   return validateProfile({
     username: profile.username,
     currentSeason: profile.current.season
       ? {
           id: profile.current.season.id,
-          label: seasonLabel(profile.current.season),
+          label: seasonLabelFor(
+            profile.current.season.id,
+            seasons,
+            profile.current.season.number,
+          ),
           rank: profile.current.ranked ? profile.current.rank : null,
           returnBps: profile.current.ranked
             ? profile.current.pct_return_bps
@@ -23,7 +30,7 @@ export function profileDisplay(profile: WireProfile) {
       : null,
     history: profile.history.map((h) => ({
       id: h.season_id,
-      label: seasonLabel({ id: h.season_id }),
+      label: seasonLabelFor(h.season_id, seasons),
       rank: h.rank,
       returnBps: h.pct_return_bps,
     })),
@@ -32,9 +39,16 @@ export function profileDisplay(profile: WireProfile) {
 export const liveProfileSource: ProfileSource = {
   async read(signal) {
     try {
+      const [profile, seasons] = await Promise.all([
+        liveApi.profile(signal),
+        liveApi.snapshot(signal).then((s) => s.seasons).catch((e) => {
+          if (e instanceof WireError && e.code === "SESSION_EXPIRED") throw e;
+          return [];
+        }),
+      ]);
       return {
-        kind: "ready",
-        profile: profileDisplay(await liveApi.profile(signal)),
+        kind: "ready" as const,
+        profile: profileDisplay(profile, seasons),
       };
     } catch (e) {
       if (e instanceof WireError && e.code === "SESSION_EXPIRED") {

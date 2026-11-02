@@ -79,9 +79,10 @@ Never convert these strings to JavaScript `Number`. Requests send amounts as str
 - Leaderboard exposes only rank, username, percent return and `is_you` — never other players' cash, holdings or net worth.
 - Empty market: `tickers: []`. Not in this season: `player.in_season = false`, numeric fields null.
 - **`number` (additive, `20261102022207_season_display_number.sql`):** public display integer on each
-  `get_seasons()` row and on `/market`'s `season` object. `null` means unlabeled (the beta season). Older
-  payloads omit it. Show `Season ${number ?? id}`. Leaderboard, trades, and quotes still key off `id`.
-  `/profile` history has no display number, so those labels stay on `season_id`.
+  `get_seasons()` row and on `/market`'s `season` object. `null` is the beta season and is labeled `Beta`.
+  Older payloads omit it; those labels fall back to `Season ${id}`. A set number is labeled `Season ${number}`.
+  Leaderboard, trades, and quotes still key off `id`. `/profile` history has no display number; the client
+  maps each `season_id` through the `get_seasons()` rows on `/snapshot`.
 
 ### GET /leaderboard?season=ID&sort=return|trades — `{ seasonId, sort, leaderboard: [...] }` (closed seasons read the final snapshot)
 - **Rows:** `{ rank: "1", username, pct_return_bps: "125", trades: "3", is_you }`. `trades` = that player's completed

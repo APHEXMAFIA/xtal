@@ -142,8 +142,19 @@ test("season controls show the display number and still submit the id", () => {
     reviewOnly: true,
   });
   assert.match(html, /<option value="2"[^>]*>Season 1 \(current\)<\/option>/);
-  assert.match(html, /<option value="1">Season 1<\/option>/);
+  assert.match(html, /<option value="1">Beta<\/option>/);
   assert.doesNotMatch(html, /Season 2/);
+  assert.doesNotMatch(html, />Season 1<\/option>/);
+  const seasons = [
+    ...next.seasons,
+    {
+      id: "4",
+      starts_at: "2026-10-13T20:00:00Z",
+      ends_at: "2026-10-20T20:00:00Z",
+      status: "closed" as const,
+      number: 3,
+    },
+  ];
   const profile = profileDisplay({
     username: "orbit_test",
     current: {
@@ -162,12 +173,30 @@ test("season controls show the display number and still submit the id", () => {
         pct_return_bps: "141",
         players: "3",
       },
+      {
+        season_id: "4",
+        starts_at: "2026-10-13T20:00:00Z",
+        ends_at: "2026-10-20T20:00:00Z",
+        rank: "2",
+        pct_return_bps: "40",
+        players: "3",
+      },
+      {
+        season_id: "9",
+        starts_at: "2026-10-06T20:00:00Z",
+        ends_at: "2026-10-13T20:00:00Z",
+        rank: "3",
+        pct_return_bps: "-10",
+        players: "3",
+      },
     ],
-  });
+  }, seasons);
   assert.equal(profile.currentSeason?.id, "2");
   assert.equal(profile.currentSeason?.label, "Season 1");
   assert.equal(profile.history[0]?.id, "1");
-  assert.equal(profile.history[0]?.label, "Season 1");
+  assert.equal(profile.history[0]?.label, "Beta");
+  assert.equal(profile.history[1]?.label, "Season 3");
+  assert.equal(profile.history[2]?.label, "Season 9");
 });
 
 test("Portfolio season return remains a server value distinct from the ticker window return", () => {
