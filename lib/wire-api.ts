@@ -381,9 +381,9 @@ export const liveApi = {
     check(r.signedOut === true);
   },
 };
-export function handleSession(error: unknown, next?: "/profile") {
+export function handleSession(error: unknown, next?: "/profile" | "/settings" | "/friends") {
   if (error instanceof WireError && error.code === "SESSION_EXPIRED") {
-    window.location.replace(next ? "/sign-in?next=/profile" : "/sign-in");
+    window.location.replace(next ? `/sign-in?next=${encodeURIComponent(next)}` : "/sign-in");
     return true;
   }
   return false;

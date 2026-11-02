@@ -37,11 +37,20 @@ export function TradingApp({
   initialPage?: Page;
 }) {
   const live = useLiveMarket();
-  const { warning: preferenceWarning, preferences } = useInterfacePreferences();
+  const {
+    warning: preferenceWarning,
+    preferences,
+    ready: preferencesReady,
+  } = useInterfacePreferences();
   const [page, setPage] = useState<Page>(initialPage);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [chartRange, setChartRange] = useState<ChartRange>(60);
+  const rangeTouched = useRef(false);
+  useEffect(() => {
+    if (preferencesReady && !rangeTouched.current)
+      setChartRange(preferences.defaultChartRange ?? 60);
+  }, [preferencesReady, preferences.defaultChartRange]);
   const [filter, setFilter] = useState<MarketFilter>("all");
   const [selected, setSelected] = useState<{
     ticker: MarketTicker;
@@ -53,31 +62,54 @@ export function TradingApp({
   const sidebar = useRef<HTMLElement>(null);
   const pageTransition = useRef(new PageTransition());
   const scrollPositions = useRef<Partial<Record<Page, number>>>({});
-  useEffect(() => () => {
-    pageTransition.current.cancel();
-  }, []);
+  useEffect(
+    () => () => {
+      pageTransition.current.cancel();
+    },
+    [],
+  );
   const visibleTickers = filterTickers(tickers, query, filter, popularIds);
   const [notice, setNotice] = useState("");
   function navigate(next: Page, push = true) {
     scrollPositions.current[page] = window.scrollY;
-    const reduce = preferences.motion === "reduce" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    pageTransition.current.run(() => {
-      if (push) {
-        const url = pageUrl(window.location.href, next);
-        if (url !== window.location.pathname + window.location.search + window.location.hash)
-          window.history.pushState(null, "", url);
-      }
-      flushSync(() => {
-        setPage(next);
-        setMobileOpen(false);
-        if (!live?.busy) setSelected(null);
-      });
-      window.scrollTo({ top: scrollPositions.current[next] ?? 0, behavior: "instant" });
-      heading.current?.focus({ preventScroll: true });
-    }, reduce || next === page, document.startViewTransition ? update => document.startViewTransition(update) : undefined);
+    const reduce =
+      preferences.motion === "reduce" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    pageTransition.current.run(
+      () => {
+        if (push) {
+          const url = pageUrl(window.location.href, next);
+          if (
+            url !==
+            window.location.pathname +
+              window.location.search +
+              window.location.hash
+          )
+            window.history.pushState(null, "", url);
+        }
+        flushSync(() => {
+          setPage(next);
+          setMobileOpen(false);
+          if (!live?.busy) setSelected(null);
+        });
+        window.scrollTo({
+          top: scrollPositions.current[next] ?? 0,
+          behavior: "instant",
+        });
+        heading.current?.focus({ preventScroll: true });
+      },
+      reduce || next === page,
+      document.startViewTransition
+        ? (update) => document.startViewTransition(update)
+        : undefined,
+    );
   }
   useEffect(() => {
-    const restore = () => navigate(pageFromView(new URLSearchParams(window.location.search).get("view")), false);
+    const restore = () =>
+      navigate(
+        pageFromView(new URLSearchParams(window.location.search).get("view")),
+        false,
+      );
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, [page, preferences.motion, live?.busy]);
@@ -177,6 +209,13 @@ export function TradingApp({
               </span>
             </button>
           ))}
+          <Link
+            className="nav-button"
+            href={preview ? "/friends?preview=1" : "/friends"}
+          >
+            <Icon name="Friends" />
+            <span className="nav-label">Friends</span>
+          </Link>
         </nav>
         <div className="sidebar-footer">
           <div className="sidebar-balance" aria-label="Your money">
@@ -231,7 +270,7 @@ export function TradingApp({
           </div>
         </header>
         <main id="main" className="content">
-          <MarketStatus/>
+          <MarketStatus />
           {live?.error && (
             <p role="alert">
               Market updates unavailable. Trading is paused.{" "}
@@ -278,161 +317,178 @@ export function TradingApp({
             )}
           </header>
           <div className="page-body">
-          {page === "Market" && (
-            <>
-              <div className="market-toolbar">
-                <label className="search">
-                  <Icon name="search" />
-                  <input
-                    aria-label="Search tickers"
-                    placeholder="Search tickers…"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    autoComplete="off"
-                    type="search"
+            {page === "Market" && (
+              <>
+                <div className="market-toolbar">
+                  <label className="search">
+                    <Icon name="search" />
+                    <input
+                      aria-label="Search tickers"
+                      placeholder="Search tickers…"
+                      value={query}
+                      onChange={(event) => setQuery(event.target.value)}
+                      autoComplete="off"
+                      type="search"
+                    />
+                  </label>
+                  <ChartRangeControls
+                    range={chartRange}
+                    onChange={(next) => {
+                      rangeTouched.current = true;
+                      setChartRange(next);
+                    }}
                   />
-                </label>
-                <ChartRangeControls
-                  range={chartRange}
-                  onChange={setChartRange}
-                />
-              </div>
-              {preview || live ? (
-                <>
-                  <div className="ticker-grid">
-                    {visibleTickers.map((ticker) => (
-                      <TickerCard
-                        key={ticker.id}
-                        ticker={ticker}
-                        range={chartRange}
-                        onOpen={(ticker, trigger) =>
-                          setSelected({ ticker, trigger })
-                        }
-                      />
-                    ))}
-                  </div>
-                  <div className="results-status" role="status">
-                    {visibleTickers.length === 0 && (
-                      <div className="empty-state">
-                        <h2>
-                          {live && !live.data.snapshot.season
-                            ? "No active season"
-                            : live && !tickers.length
-                              ? "No tickers yet"
-                              : "No matching tickers"}
-                        </h2>
-                        <p>
-                          {live && !tickers.length
-                            ? "Tickers will appear when a season has an approved market."
-                            : "Try another search."}
-                        </p>
-                        <button
-                          className="button secondary-button"
-                          onClick={() => {
-                            setQuery("");
-                            setFilter("all");
-                          }}
-                        >
-                          Clear search and filters
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <EmptyState
-                  title="Market unavailable"
-                  description="The market is not connected. Live tickers are unavailable."
-                >
-                  {process.env.NODE_ENV === "development" && (
-                    <Link
-                      className="button secondary-button"
-                      href="/?preview=1"
-                    >
-                      Open demo
-                    </Link>
-                  )}
-                </EmptyState>
-              )}
-            </>
-          )}
-          {page === "Portfolio" &&
-            (live ? (
-              <LivePortfolio onTrade={(id, initialSide, trigger) => {
-                const ticker = tickers.find(t => t.id === id);
-                if (ticker) setSelected({ticker, trigger, initialSide});
-              }} />
-            ) : (
-              <>
-                <section
-                  className="portfolio-summary"
-                  aria-label="Portfolio summary"
-                >
-                  {[
-                    "Portfolio value",
-                    "Available cash",
-                    "Season return",
-                    "Your ranking",
-                  ].map((label) => (
-                    <div key={label}>
-                      <h2>{label}</h2>
-                      <span
-                        className="summary-value"
-                        aria-label={`${label} unavailable`}
-                      >
-                        —
-                      </span>
-                    </div>
-                  ))}
-                </section>
-                <EmptyState
-                  title="Holdings unavailable"
-                  description="Your cash and holdings are unavailable while the game is not connected. Demo mode does not create a portfolio."
-                />
-                <p className="context-note">
-                  Portfolio value uses cash plus full-position sell quotes after
-                  fees, supplied by the backend.
-                </p>
-              </>
-            ))}
-          {page === "Portfolio" && <section className="personal-trades" aria-labelledby="personal-trades-title">
-            <h2 id="personal-trades-title">Your trades</h2>
-            {live ? <LiveHistory kind="trades" /> : <EmptyState title="Trade history unavailable" description="Your private trade history will appear here when connected." />}
-          </section>}
-          {page === "Leaderboard" &&
-            (live ? (
-              <LiveHistory kind="leaderboard" />
-            ) : (
-              <>
-                <div className="history-control">
-                  <label htmlFor="season">Season</label>
-                  <select id="season" disabled>
-                    <option>Season history unavailable</option>
-                  </select>
                 </div>
-                <EmptyState
-                  title="Rankings unavailable"
-                  description="Current rankings and past season results are unavailable while the game is not connected."
-                />
-                <p className="context-note">
-                  Ranked by percent return. Holdings use full-position sell
-                  quotes after fees.
-                </p>
+                {preview || live ? (
+                  <>
+                    <div className="ticker-grid">
+                      {visibleTickers.map((ticker) => (
+                        <TickerCard
+                          key={ticker.id}
+                          ticker={ticker}
+                          range={chartRange}
+                          onOpen={(ticker, trigger) =>
+                            setSelected({ ticker, trigger })
+                          }
+                        />
+                      ))}
+                    </div>
+                    <div className="results-status" role="status">
+                      {visibleTickers.length === 0 && (
+                        <div className="empty-state">
+                          <h2>
+                            {live && !live.data.snapshot.season
+                              ? "No active season"
+                              : live && !tickers.length
+                                ? "No tickers yet"
+                                : "No matching tickers"}
+                          </h2>
+                          <p>
+                            {live && !tickers.length
+                              ? "Tickers will appear when a season has an approved market."
+                              : "Try another search."}
+                          </p>
+                          <button
+                            className="button secondary-button"
+                            onClick={() => {
+                              setQuery("");
+                              setFilter("all");
+                            }}
+                          >
+                            Clear search and filters
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <EmptyState
+                    title="Market unavailable"
+                    description="The market is not connected. Live tickers are unavailable."
+                  >
+                    {process.env.NODE_ENV === "development" && (
+                      <Link
+                        className="button secondary-button"
+                        href="/?preview=1"
+                      >
+                        Open demo
+                      </Link>
+                    )}
+                  </EmptyState>
+                )}
               </>
-            ))}
-          {notice && <p role="status">{notice}</p>}
-          {!preview && !live && (
-            <button
-              className="text-button connection-note"
-              onClick={() =>
-                setNotice(
-                  "Backend integration is pending. No connection or trading request was sent.",
-                )
-              }
-            >
-              Connection details
-            </button>
-          )}
+            )}
+            {page === "Portfolio" &&
+              (live ? (
+                <LivePortfolio
+                  onTrade={(id, initialSide, trigger) => {
+                    const ticker = tickers.find((t) => t.id === id);
+                    if (ticker) setSelected({ ticker, trigger, initialSide });
+                  }}
+                />
+              ) : (
+                <>
+                  <section
+                    className="portfolio-summary"
+                    aria-label="Portfolio summary"
+                  >
+                    {[
+                      "Portfolio value",
+                      "Available cash",
+                      "Season return",
+                      "Your ranking",
+                    ].map((label) => (
+                      <div key={label}>
+                        <h2>{label}</h2>
+                        <span
+                          className="summary-value"
+                          aria-label={`${label} unavailable`}
+                        >
+                          —
+                        </span>
+                      </div>
+                    ))}
+                  </section>
+                  <EmptyState
+                    title="Holdings unavailable"
+                    description="Your cash and holdings are unavailable while the game is not connected. Demo mode does not create a portfolio."
+                  />
+                  <p className="context-note">
+                    Portfolio value uses cash plus full-position sell quotes
+                    after fees, supplied by the backend.
+                  </p>
+                </>
+              ))}
+            {page === "Portfolio" && (
+              <section
+                className="personal-trades"
+                aria-labelledby="personal-trades-title"
+              >
+                <h2 id="personal-trades-title">Your trades</h2>
+                {live ? (
+                  <LiveHistory kind="trades" />
+                ) : (
+                  <EmptyState
+                    title="Trade history unavailable"
+                    description="Your private trade history will appear here when connected."
+                  />
+                )}
+              </section>
+            )}
+            {page === "Leaderboard" &&
+              (live ? (
+                <LiveHistory kind="leaderboard" />
+              ) : (
+                <>
+                  <div className="history-control">
+                    <label htmlFor="season">Season</label>
+                    <select id="season" disabled>
+                      <option>Season history unavailable</option>
+                    </select>
+                  </div>
+                  <EmptyState
+                    title="Rankings unavailable"
+                    description="Current rankings and past season results are unavailable while the game is not connected."
+                  />
+                  <p className="context-note">
+                    Ranked by percent return. Holdings use full-position sell
+                    quotes after fees.
+                  </p>
+                </>
+              ))}
+            {notice && <p role="status">{notice}</p>}
+            {!preview && !live && (
+              <button
+                className="text-button connection-note"
+                onClick={() =>
+                  setNotice(
+                    "Backend integration is pending. No connection or trading request was sent.",
+                  )
+                }
+              >
+                Connection details
+              </button>
+            )}
           </div>
         </main>
       </div>

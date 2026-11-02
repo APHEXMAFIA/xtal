@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Brand } from "./brand";
 import { AccountControl } from "./account-control";
+import { formatRank, formatReturn, type PlayerProfile } from "@/lib/profile";
+import { SUPPORT_HREF } from "@/lib/support";
 import { useInterfacePreferences } from "./preferences-provider";
 import {
   DEFAULT_PREFERENCES,
@@ -12,9 +14,11 @@ import {
 export function SettingsPage({
   preview,
   username,
+  accountProfile,
 }: {
   preview: boolean;
   username?: string;
+  accountProfile?: PlayerProfile;
 }) {
   const { preferences, ready, warning, save, reset } =
     useInterfacePreferences();
@@ -115,7 +119,14 @@ export function SettingsPage({
         <Link className="profile-back" href={preview ? "/?preview=1" : "/"}>
           ← Back to Market
         </Link>
-        <h1>Settings</h1>
+        <div className="settings-heading">
+          <div>
+            <h1>Settings</h1>
+            <p className="secondary">
+              Your account and how XTAL looks in this browser.
+            </p>
+          </div>
+        </div>
         {!preview && !username ? (
           <section className="profile-state">
             <h2>Account settings unavailable</h2>
@@ -129,6 +140,34 @@ export function SettingsPage({
           </section>
         ) : (
           <>
+            <section
+              className="settings-account-card"
+              aria-label="Account overview"
+            >
+              <span className="account-initial" aria-hidden="true">
+                {username?.slice(0, 2).toUpperCase()}
+              </span>
+              <div>
+                <h2>{username}</h2>
+                <Link href={preview ? "/profile?preview=1" : "/profile"}>
+                  View Profile →
+                </Link>
+              </div>
+              {accountProfile?.currentSeason && (
+                <dl>
+                  <div>
+                    <dt>Season rank</dt>
+                    <dd>{formatRank(accountProfile.currentSeason.rank)}</dd>
+                  </div>
+                  <div>
+                    <dt>Season return</dt>
+                    <dd>
+                      {formatReturn(accountProfile.currentSeason.returnBps)}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+            </section>
             <p className="settings-scope-note">
               Preferences apply to{" "}
               {preview
@@ -140,10 +179,11 @@ export function SettingsPage({
               <p role="status">Loading preferences…</p>
             ) : (
               <>
-                <form onSubmit={submit} noValidate>
+                <form onSubmit={submit} noValidate className="settings-form">
                   <fieldset disabled={pending}>
                     <legend className="sr-only">Interface preferences</legend>
                     <section className="settings-section">
+                      <h2>Trading</h2>
                       <label htmlFor="default-buy">Default trade amount</label>
                       <p id="default-buy-help">
                         Optional cash amount for new Buy forms. Sell amounts
@@ -180,11 +220,60 @@ export function SettingsPage({
                           : null}
                       </p>
                       <p className="settings-hint">
-                        Positive whole cash units only. Leave blank to keep the
-                        existing default.
+                        Positive whole XT amounts only. Leave blank to start new
+                        Buy forms with an empty amount.
                       </p>
                     </section>
                     <section className="settings-section">
+                      <h2>Charts</h2>
+                      <label htmlFor="default-chart-range">
+                        Default chart range
+                      </label>
+                      <p id="chart-range-help">
+                        Use this window when opening Market or a ticker preview.
+                      </p>
+                      <select
+                        id="default-chart-range"
+                        aria-describedby="chart-range-help"
+                        value={draft.defaultChartRange ?? 60}
+                        onChange={(e) =>
+                          edit({
+                            defaultChartRange: Number(e.target.value) as
+                              | 10
+                              | 60
+                              | 1440,
+                          })
+                        }
+                      >
+                        <option value="10">10 minutes</option>
+                        <option value="60">1 hour</option>
+                        <option value="1440">1 day</option>
+                      </select>
+                    </section>
+                    <section className="settings-section">
+                      <h2>Display</h2>
+                      <label htmlFor="display-density">Market layout</label>
+                      <p id="density-help">
+                        Compact spacing fits more market cards on screen.
+                      </p>
+                      <select
+                        id="display-density"
+                        aria-describedby="density-help"
+                        value={draft.density ?? "comfortable"}
+                        onChange={(e) =>
+                          edit({
+                            density: e.target.value as
+                              | "comfortable"
+                              | "compact",
+                          })
+                        }
+                      >
+                        <option value="comfortable">Comfortable</option>
+                        <option value="compact">Compact</option>
+                      </select>
+                    </section>
+                    <section className="settings-section">
+                      <h2>Motion</h2>
                       <label htmlFor="motion-preference">Reduced motion</label>
                       <p id="motion-help">
                         Use the operating-system preference, or reduce interface
@@ -210,6 +299,19 @@ export function SettingsPage({
                     <button className="button" disabled={pending || !dirty}>
                       {pending ? "Saving…" : "Save changes"}
                     </button>
+                    <button
+                      type="button"
+                      className="button secondary-button"
+                      disabled={pending || !dirty}
+                      onClick={() => {
+                        setDraft({ ...preferences });
+                        setError("");
+                        setChecked(false);
+                        setMessage("Changes discarded.");
+                      }}
+                    >
+                      Discard changes
+                    </button>
                     <p role="status">
                       {pending
                         ? "Saving preferences…"
@@ -229,11 +331,28 @@ export function SettingsPage({
                     </p>
                   )}
                 </form>
+                <section
+                  className="settings-resources"
+                  aria-labelledby="privacy-support-title"
+                >
+                  <h2 id="privacy-support-title">Privacy and support</h2>
+                  <div>
+                    <Link href="/privacy">Privacy and account removal →</Link>
+                    <Link href="/rules">Game rules →</Link>
+                    <a href={SUPPORT_HREF}>Contact Support →</a>
+                  </div>
+                  <p>
+                    For support or removal requests, include your username and
+                    describe your request. Never send a password or invitation
+                    code.
+                  </p>
+                </section>
                 <section className="settings-reset">
                   <h2>Reset preferences</h2>
                   <p>
-                    Restore the default amount and motion preferences. This does
-                    not reset cash, holdings, trades, or season results.
+                    Restore the default trade, chart, layout and motion
+                    preferences. This does not reset cash, holdings, trades, or
+                    season results.
                   </p>
                   <button
                     className="button secondary-button"

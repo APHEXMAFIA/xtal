@@ -277,12 +277,14 @@ test("live API uses only documented paths and never trusts malformed execution s
     globalThis.fetch = original;
   }
 });
-test("sign-in return paths cannot redirect offsite or into other app pages", () => {
+test("sign-in return paths allow approved account pages and reject other destinations", () => {
   assert.equal(signInDestination("/profile"), "/profile");
+  assert.equal(signInDestination("/settings"), "/settings");
+  assert.equal(signInDestination("/friends"), "/friends");
   for (const target of [
     "https://example.invalid",
     "//example.invalid",
-    "/settings",
+    "/operator",
     undefined,
   ])
     assert.equal(signInDestination(target), "/");

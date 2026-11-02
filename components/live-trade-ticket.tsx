@@ -8,14 +8,29 @@ import { liveApi, WireError, handleSession, messages } from "@/lib/wire-api";
 import type { MarketTicker } from "@/lib/market";
 import type { WireQuote, WireExecution } from "@/lib/wire";
 import { localQuote, submitPreviewTrade } from "@/lib/trade-preview";
-import { atomsToInput, maxSellAtoms, sellInputDisplay, tradeLimitMessage } from "@/lib/trade-ui";
+import {
+  atomsToInput,
+  maxSellAtoms,
+  sellInputDisplay,
+  tradeLimitMessage,
+} from "@/lib/trade-ui";
 import { cooldownNote, pausedNote } from "@/lib/pump-guard";
 import { browserPendingTrades } from "@/lib/pending-trade";
-export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: MarketTicker; initialSide?: "buy" | "sell" }) {
+export function LiveTradeTicket({
+  ticker,
+  initialSide = "buy",
+}: {
+  ticker: MarketTicker;
+  initialSide?: "buy" | "sell";
+}) {
   const session = useLiveMarket()!;
   const { preferences } = useInterfacePreferences();
-  const heldCoins = session.data.snapshot.holdings.find(h => h.ticker_id === ticker.id)?.coins ?? "0";
-  const rawTicker = session.data.snapshot.tickers.find(t => t.id === ticker.id);
+  const heldCoins =
+    session.data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)
+      ?.coins ?? "0";
+  const rawTicker = session.data.snapshot.tickers.find(
+    (t) => t.id === ticker.id,
+  );
   const [side, setSide] = useState<"buy" | "sell">(initialSide),
     [amounts, setAmounts] = useState(() => ({
       buy: preferences.defaultBuyAmount,
@@ -26,7 +41,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
     [pending, setPending] = useState(false),
     [error, setError] = useState(""),
     [reconciliation, setReconciliation] = useState("");
-  const [suspended,setSuspended]=useState(false);
+  const [suspended, setSuspended] = useState(false);
   const [amountFocused, setAmountFocused] = useState(false);
   const locked = useRef(false),
     generation = useRef(0),
@@ -35,12 +50,19 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
   const amount = amounts[side],
     atoms = toAtoms(amount, side === "buy" ? 2 : 6),
     { data } = session;
-  const sellDisplay = side === "sell" && !amountFocused ? sellInputDisplay(amount) : null;
+  const sellDisplay =
+    side === "sell" && !amountFocused ? sellInputDisplay(amount) : null;
   const now = session.data.snapshot.server_time;
   const paused = pausedNote(ticker.symbol, rawTicker?.paused_until, now);
-  const cooldown = side === "sell"
-    ? cooldownNote(ticker.symbol, session.data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)?.sellable_at, now)
-    : null;
+  const cooldown =
+    side === "sell"
+      ? cooldownNote(
+          ticker.symbol,
+          session.data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)
+            ?.sellable_at,
+          now,
+        )
+      : null;
   const unavailable =
     session.orderBlocked ||
     !!paused ||
@@ -53,8 +75,12 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
     data.snapshot.season?.status !== "open" ||
     !data.snapshot.player.in_season ||
     !data.snapshot.tickers.some((t) => t.id === ticker.id);
-  const estimate=quote ?? (atoms ? localQuote(data.snapshot,{tickerId:ticker.id,side,amount:atoms}) : null);
-  const displayQuote=estimate?.ok ? estimate : null;
+  const estimate =
+    quote ??
+    (atoms
+      ? localQuote(data.snapshot, { tickerId: ticker.id, side, amount: atoms })
+      : null);
+  const displayQuote = estimate?.ok ? estimate : null;
   const limitIssue = tradeLimitMessage(estimate, side);
   useEffect(() => {
     mounted.current = true;
@@ -69,7 +95,7 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
     setQuote(null);
     generation.current++;
     request.current?.abort();
-  }, [data.snapshot.season?.id,ticker.id]);
+  }, [data.snapshot.season?.id, ticker.id]);
   function edit(nextSide: typeof side, value?: string) {
     generation.current++;
     request.current?.abort();
@@ -98,10 +124,14 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
     const intent = { tickerId: ticker.id, side, amount: atoms };
     try {
       if (!quote) {
-        const result = localQuote(data.snapshot,intent);
+        const result = localQuote(data.snapshot, intent);
         if (!mounted.current || token !== generation.current) return;
         if (!result.ok) {
-          setError(tradeLimitMessage(result, side) || messages[result.code] || "This amount cannot be traded.");
+          setError(
+            tradeLimitMessage(result, side) ||
+              messages[result.code] ||
+              "This amount cannot be traded.",
+          );
           if (["TICKER_UNAVAILABLE", "SEASON_CLOSED"].includes(result.code))
             void session.refresh().catch(() => {});
           return;
@@ -119,12 +149,27 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
         const baseline = data.snapshot.player.last_receipt_id;
         setQuote(null);
         try {
-          const result = await submitPreviewTrade({ quote: liveApi.quote,
-            trade: i => browserPendingTrades(data.snapshot.player.username).send(data.snapshot.season!.id, baseline, i, liveApi.trade),
-          },intent,quote,data.snapshot.season!.id);
-          if(result.kind==="moved"){
-            if(mounted.current){setQuote(result.quote.ok?result.quote:null);setError("Price moved, check the new quote");}
-          }else{
+          const result = await submitPreviewTrade(
+            {
+              quote: liveApi.quote,
+              trade: (i) =>
+                browserPendingTrades(data.snapshot.player.username).send(
+                  data.snapshot.season!.id,
+                  baseline,
+                  i,
+                  liveApi.trade,
+                ),
+            },
+            intent,
+            quote,
+            data.snapshot.season!.id,
+          );
+          if (result.kind === "moved") {
+            if (mounted.current) {
+              setQuote(result.quote.ok ? result.quote : null);
+              setError("Price moved, check the new quote");
+            }
+          } else {
             if (mounted.current) setExecution(result.execution);
           }
           await session.refresh().catch(() => {});
@@ -139,12 +184,24 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
       }
     } catch (e) {
       if (handleSession(e)) return;
-      if(e instanceof WireError && e.code==="ACCOUNT_SUSPENDED"){setSuspended(true);setError(messages.ACCOUNT_SUSPENDED);setQuote(null);return;}
+      if (e instanceof WireError && e.code === "ACCOUNT_SUSPENDED") {
+        setSuspended(true);
+        setError(messages.ACCOUNT_SUSPENDED);
+        setQuote(null);
+        return;
+      }
       if (mounted.current && token === generation.current) {
         setError(e instanceof Error ? e.message : "Request failed.");
         if (
           e instanceof WireError &&
-          ["TICKER_UNAVAILABLE", "SEASON_CLOSED", "SLIPPAGE", "SELL_COOLDOWN", "TICKER_PAUSED", "TRADE_REJECTED"].includes(e.code)
+          [
+            "TICKER_UNAVAILABLE",
+            "SEASON_CLOSED",
+            "SLIPPAGE",
+            "SELL_COOLDOWN",
+            "TICKER_PAUSED",
+            "TRADE_REJECTED",
+          ].includes(e.code)
         ) {
           setQuote(null);
           void session.refresh().catch(() => {});
@@ -165,16 +222,26 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
       const store = browserPendingTrades(data.snapshot.player.username);
       const record = store.read();
       if (record?.v !== 2) {
-        setReconciliation("This older order needs support to verify its outcome. New orders remain blocked.");
+        setReconciliation(
+          "This older order needs support to verify its outcome. New orders remain blocked.",
+        );
         return;
       }
       const result = await store.resolve(liveApi.resolveTrade);
       session.setUncertain(null);
       if (result.status === "executed") {
-        if (result.execution.ticker_id === ticker.id && result.execution.side === side) setExecution(result.execution);
-        setReconciliation(`Order confirmed: receipt #${result.execution.receipt_id}.`);
+        if (
+          result.execution.ticker_id === ticker.id &&
+          result.execution.side === side
+        )
+          setExecution(result.execution);
+        setReconciliation(
+          `Order confirmed: receipt #${result.execution.receipt_id}.`,
+        );
       } else {
-        setReconciliation("The order did not execute. You can make a new trade.");
+        setReconciliation(
+          "The order did not execute. You can make a new trade.",
+        );
       }
       await session.refresh().catch(() => {});
     } catch (e) {
@@ -232,24 +299,67 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
             ? `Available cash: ${data.snapshot.player.cash === null ? "unavailable" : formatAmount(cash(data.snapshot.player.cash)) + " XT"}`
             : `Coins held: ${displayCoins(data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)?.coins || "0")}`}
         </p>
-        {side === "sell" && <p className="field-help">The full coin amount is used for this trade; the display may be rounded.</p>}
+        {side === "sell" && (
+          <p className="field-help">
+            The full coin amount is used for this trade; the display may be
+            rounded.
+          </p>
+        )}
         <div className="trade-amount-tools">
-          <span>Minimum trade value: {formatAmount(cash(data.snapshot.rules.min_trade_cash))} XT</span>
-          {side === "sell" && rawTicker && <span>Maximum trade value: {formatAmount(cash(rawTicker.max_trade_cash))} XT</span>}
-          {side === "sell" ? <>
-            <button type="button" className="text-button" disabled={pending || session.busy || BigInt(heldCoins) === 0n} onClick={() => edit("sell", atomsToInput(heldCoins, 6))}>Use all {ticker.symbol}</button>
-            <button type="button" className="text-button" disabled={pending || session.busy || BigInt(heldCoins) === 0n} onClick={() => edit("sell", atomsToInput(maxSellAtoms(data.snapshot,ticker.id), 6))}>Use trade limit</button>
-          </>
-          : rawTicker && <span>Maximum per trade: {formatAmount(cash(rawTicker.max_trade_cash))} XT</span>}
+          <div className="trade-limits" aria-label="Trade limits">
+            <span>Minimum trade value</span>
+            <strong>
+              {formatAmount(cash(data.snapshot.rules.min_trade_cash))} XT
+            </strong>
+            {rawTicker && (
+              <>
+                <span>Maximum per trade</span>
+                <strong>
+                  {formatAmount(cash(rawTicker.max_trade_cash))} XT
+                </strong>
+              </>
+            )}
+          </div>
+          {side === "sell" && (
+            <div className="trade-shortcuts" aria-label="Sell amount shortcuts">
+              <button
+                type="button"
+                disabled={pending || session.busy || BigInt(heldCoins) === 0n}
+                onClick={() => edit("sell", atomsToInput(heldCoins, 6))}
+              >
+                Use all {ticker.symbol}
+              </button>
+              <button
+                type="button"
+                disabled={pending || session.busy || BigInt(heldCoins) === 0n}
+                onClick={() =>
+                  edit(
+                    "sell",
+                    atomsToInput(maxSellAtoms(data.snapshot, ticker.id), 6),
+                  )
+                }
+              >
+                Use trade limit
+              </button>
+            </div>
+          )}
         </div>
-        {(paused || cooldown) && <p className="trade-guard" role="status">{paused || cooldown}</p>}
+        {(paused || cooldown) && (
+          <p className="trade-guard" role="status">
+            {paused || cooldown}
+          </p>
+        )}
         <p className="field-error" id="live-trade-error" role="alert">
           {error || limitIssue}
         </p>
         <dl className="quote">
           <div>
             <dt>Fee amount</dt>
-            <dd>{displayQuote?.fee ? `${formatAmount(cash(displayQuote.fee))} XT` : "—"}</dd>
+            <dd>
+              {displayQuote?.fee
+                ? `${formatAmount(cash(displayQuote.fee))} XT`
+                : "—"}
+            </dd>
           </div>
           <div>
             <dt>
@@ -285,9 +395,9 @@ export function LiveTradeTicket({ ticker, initialSide = "buy" }: { ticker: Marke
                 : "Sell"}
         </button>
         <p className="disclosure">
-          Estimates include fees and price impact. {" "}
-          Buy or Sell previews this order on your device. Confirming allows up to
-          2% price movement. The server calculates the final result. No real money.
+          Estimates include fees and price impact. Buy or Sell previews this
+          order on your device. Confirming allows up to 2% price movement. The
+          server calculates the final result. No real money.
         </p>
       </form>
       {session.uncertain && (

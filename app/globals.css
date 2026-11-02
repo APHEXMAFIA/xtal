@@ -2121,3 +2121,99 @@ html[data-after-hours] .brand-mark, html[data-after-hours] .brand-label { filter
   .prelaunch-countdown { margin-top: 32px; }
   .prelaunch-form { padding: 24px; }
 }
+/* Settings: account context, useful display controls, and a persistent save row. */
+.settings-main { max-width:1080px; }
+.settings-heading { margin-bottom:24px; }
+.settings-heading h1 { margin-bottom:8px; }
+.settings-account-card { display:flex; flex-wrap:wrap; align-items:center; gap:16px; padding:22px; border:1px solid var(--strong-line); border-radius:18px; margin-bottom:18px; }
+.settings-account-card h2 { font-size:18px; overflow-wrap:anywhere; }
+.settings-account-card a { font-size:13px; color:var(--muted); text-underline-offset:4px; }
+.settings-account-card dl { margin-left:auto; display:flex; gap:28px; }
+.settings-account-card dt { font-size:12px; color:var(--muted); }
+.settings-account-card dd { font-size:20px; font-weight:800; margin-top:4px; }
+.settings-scope-note { margin:0 0 24px; line-height:1.6; }
+.settings-form fieldset { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); border-color:var(--strong-line); }
+.settings-section { min-width:0; }
+.settings-section:nth-of-type(odd) { border-right:1px solid var(--line); }
+.settings-section h2 { font-size:12px; font-weight:800; color:var(--muted); margin-bottom:16px; }
+.settings-section > p { margin-top:8px; }
+.settings-form .settings-section > label { font-size:16px; }
+.settings-save { position:sticky; bottom:12px; z-index:3; flex-wrap:wrap; padding:14px 16px; background:#fff; border:1px solid var(--strong-line); border-radius:14px; box-shadow:0 6px 24px #0000000b; gap:10px; }
+.settings-save > p { margin-left:auto; }
+.settings-resources { margin-top:34px; }
+.settings-resources h2 { font-size:19px; }
+.settings-resources > div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:16px 0; }
+.settings-resources a { border:1px solid var(--line); border-radius:12px; padding:16px; font-weight:700; font-size:13px; text-decoration:none; }
+.settings-resources p { font-size:12px; line-height:1.7; color:var(--muted); }
+/* Exact trade amounts stay intact; controls no longer wrap among the limit labels. */
+.trade-amount-tools { display:grid; gap:12px; min-height:0; margin-top:12px; }
+.trade-limits { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 12px; align-items:baseline; font-size:11px; }
+.trade-limits strong { font-size:12px; font-weight:700; color:var(--ink); text-align:right; font-variant-numeric:tabular-nums; }
+.trade-shortcuts { display:flex; gap:8px; }
+.trade-shortcuts button { flex:1; min-width:0; min-height:44px; padding:8px; border:1px solid var(--strong-line); border-radius:9px; font-size:12px; font-weight:700; background:#fff; }
+.trade-shortcuts button:disabled { color:var(--muted); opacity:.55; cursor:not-allowed; }
+.trade-shortcuts button:not(:disabled):hover { border-color:var(--ink); }
+.trade-area .quote { margin:18px 0; }
+.trade-area .quote > div { margin-top:11px; }
+.trade-area .field-error:empty { display:none; }
+.trade-area .side-switch { margin-bottom:18px; }
+.ticker-dialog[open] { display:flex; flex-direction:column; overflow:hidden; }
+.ticker-dialog .modal-header { flex:none; }
+.ticker-dialog .modal-body { overflow:auto; min-height:0; }
+html[data-density="compact"] .ticker-card { padding:16px; }
+html[data-density="compact"] .ticker-card .trend { height:72px; }
+@media(max-width:700px) {
+ .settings-form fieldset { grid-template-columns:minmax(0,1fr); }
+ .settings-section:nth-of-type(odd) { border-right:0; }
+ .settings-account-card dl { margin-left:0; width:100%; gap:24px; padding-top:12px; border-top:1px solid var(--line); }
+ .settings-save { flex-direction:row; align-items:center; }
+ .settings-save button { flex:1; }
+ .settings-save > p { width:100%; margin:0; }
+ .settings-resources > div { grid-template-columns:1fr; gap:8px; }
+}
+/* Approved public summaries contain no wallet or trading data. */
+.player-name-button { display:inline-block; background:none; border:0; padding:3px 0; color:var(--ink); font:inherit; font-weight:800; text-align:left; text-decoration:none; cursor:pointer; overflow-wrap:anywhere; }
+.player-name-button:hover { text-decoration:underline; text-underline-offset:4px; }
+.player-summary-dialog { width:min(420px,calc(100% - 32px)); max-height:calc(100dvh - 32px); overflow:auto; padding:24px; border:1px solid var(--strong-line); border-radius:20px; background:#fff; color:var(--ink); box-shadow:0 18px 70px #0000001a; }
+.player-summary-dialog::backdrop { background:#0006; }
+.player-summary-dialog > header { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:24px; }
+.player-summary-dialog h2 { font-size:24px; }
+.player-summary-dialog .icon-button { min-width:44px; min-height:44px; border:1px solid var(--line); border-radius:10px; font-size:28px; }
+.public-player-heading { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
+.public-player-heading h3 { font-size:20px; overflow-wrap:anywhere; }
+.public-player-stats { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin:22px 0 26px; }
+.public-player-stats dt { font-size:12px; color:var(--muted); }
+.public-player-stats dd { font-size:25px; font-weight:850; margin-top:5px; overflow-wrap:anywhere; }
+.player-summary-dialog > .button { width:100%; text-align:center; }
+.ranking-availability { margin:0 0 16px; }
+.friends-main { max-width:980px; }
+.friends-intro { margin:-6px 0 24px; line-height:1.6; }
+.friend-search { padding:20px; border:1px solid var(--strong-line); border-radius:16px; }
+.friend-search label { display:block; font-size:14px; font-weight:800; margin-bottom:10px; }
+.friend-search > div { display:flex; gap:10px; }
+.friend-search input { min-width:0; flex:1; min-height:46px; border:1px solid var(--strong-line); border-radius:10px; padding:10px 12px; font-size:16px; }
+.friend-search .button { min-width:100px; }
+.friend-status { min-height:24px; margin:14px 0; font-size:13px; color:var(--muted); line-height:1.6; }
+.friends-section { margin:26px 0; border:1px solid var(--line); border-radius:16px; padding:20px; }
+.friends-section h2 { display:flex; align-items:center; gap:10px; font-size:18px; margin-bottom:14px; }
+.friends-section h2 > span { font-size:12px; font-weight:700; color:var(--muted); border:1px solid var(--line); border-radius:20px; padding:2px 8px; }
+.friends-section > p { font-size:13px; color:var(--muted); line-height:1.6; }
+.friends-section ul { list-style:none; padding:0; margin:0; }
+.friend-row { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:14px 0; border-top:1px solid var(--line); }
+.friend-row:first-child { border-top:0; padding-top:0; }
+.friend-row:last-child { padding-bottom:0; }
+.friend-person { flex:1; min-width:100px; }
+.friend-person > span { display:flex; gap:10px; font-size:12px; color:var(--muted); margin-top:4px; }
+.friend-actions { display:flex; gap:8px; flex-wrap:wrap; }
+.friend-actions button { min-height:44px; padding:8px 12px; border:1px solid var(--strong-line); border-radius:9px; background:#fff; font-size:12px; font-weight:750; }
+.friend-actions button:disabled { color:var(--muted); opacity:.55; cursor:not-allowed; }
+.friend-actions button:not(:disabled):hover { border-color:var(--ink); }
+.sidebar nav a.nav-button { text-decoration:none; }
+@media(max-width:600px) {
+ .friends-section { padding:16px; }
+ .friend-search { padding:16px; }
+ .friend-actions { width:100%; margin-left:44px; }
+ .friend-actions button { flex:1; }
+ .friend-row .account-initial { width:32px; height:32px; min-width:32px; }
+ .public-player-stats dd { font-size:22px; }
+}

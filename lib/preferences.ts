@@ -2,12 +2,16 @@ import { amountIssue } from "./market";
 export type InterfacePreferences = {
   defaultBuyAmount: string;
   motion: "system" | "reduce";
+  defaultChartRange?: 10 | 60 | 1440;
+  density?: "comfortable" | "compact";
   sidebar: "expanded" | "collapsed";
 };
 export const DEFAULT_PREFERENCES: InterfacePreferences = {
   defaultBuyAmount: "",
   motion: "system",
   sidebar: "expanded",
+  defaultChartRange: 60,
+  density: "comfortable",
 };
 export const DEMO_PREFERENCE_SCOPE = "demo:orbit";
 export type PreferenceStorage = Pick<
@@ -29,6 +33,8 @@ export function validPreferences(
     typeof p.defaultBuyAmount === "string" &&
     !preferenceAmountError(p.defaultBuyAmount) &&
     (p.motion === "system" || p.motion === "reduce") &&
+    (p.defaultChartRange === undefined || [10,60,1440].includes(p.defaultChartRange)) &&
+    (p.density === undefined || p.density === "comfortable" || p.density === "compact") &&
     (p.sidebar === "expanded" || p.sidebar === "collapsed")
   );
 }

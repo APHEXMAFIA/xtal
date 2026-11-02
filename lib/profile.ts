@@ -1,6 +1,6 @@
 import { formatAmount } from "./format";
 
-/** Frontend view model only; no live API contract has been agreed. */
+/** Own-profile view model; the live adapter reads the documented authenticated profile endpoint. */
 export type SeasonResult = {
   id: string;
   label: string;

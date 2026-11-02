@@ -1,4 +1,5 @@
 "use client";
+import type { CashLeaderboardSource } from "@/lib/cash-leaderboard";
 import type { Page } from "@/lib/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { usePortfolioHistory } from "./use-portfolio-history";
@@ -23,6 +24,7 @@ type MarketSession = {
     data: SnapshotResponse;
     error: string;
     reviewOnly?: boolean;
+    cashLeaderboard?: CashLeaderboardSource;
     histories: Record<string, WireTick[]>;
     historyErrors: Record<string, string>;
     charts?: Record<string, WireChartPoint[]>;

@@ -24,7 +24,11 @@ export default async function Page({
       scope={preview ? DEMO_PREFERENCE_SCOPE : null}
       storageBlocked={preview && query.storage === "blocked"}
     >
-      <SettingsPage preview={preview} username={username} />
+      <SettingsPage
+        preview={preview}
+        username={username}
+        accountProfile={(await import("@/lib/profile-fixtures")).demoProfile}
+      />
     </PreferencesProvider>
   );
 }

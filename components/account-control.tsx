@@ -9,7 +9,7 @@ export function AccountControl({
 }: {
   preview?: boolean;
   username?: string;
-  active?: boolean | "settings";
+  active?: boolean | "settings" | "friends";
 }) {
   const safeUsername =
     username && !username.includes("@") ? username : undefined;
@@ -85,6 +85,7 @@ export function AccountControl({
           >
             Settings
           </Link>
+          <Link href={preview ? "/friends?preview=1" : "/friends"} aria-label="Open Friends" aria-current={active === "friends" ? "page" : undefined} onClick={() => setOpen(false)}>Friends</Link>
           <Link href="/rules" onClick={() => setOpen(false)}>Rules</Link>
           <Link href="/privacy" onClick={() => setOpen(false)}>Privacy</Link>
           <a href={SUPPORT_HREF} onClick={() => setOpen(false)}>Support</a>

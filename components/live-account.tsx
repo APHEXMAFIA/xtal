@@ -6,6 +6,7 @@ import type { WireProfile } from "@/lib/wire";
 import { PreferencesProvider } from "./preferences-provider";
 import { ProfilePage } from "./profile-page";
 import { SettingsPage } from "./settings-page";
+import { FriendsPage } from "./friends-page";
 import { Brand } from "./brand";
 import Link from "next/link";
 export function profileDisplay(profile: WireProfile) {
@@ -48,7 +49,11 @@ export const liveProfileSource: ProfileSource = {
   },
   signOut: () => liveApi.signOut(),
 };
-export function LiveAccount({ page }: { page: "profile" | "settings" }) {
+export function LiveAccount({
+  page,
+}: {
+  page: "profile" | "settings" | "friends";
+}) {
   const [profile, setProfile] = useState<WireProfile | null>(null),
     [error, setError] = useState(""),
     [retry, setRetry] = useState(0);
@@ -64,7 +69,7 @@ export function LiveAccount({ page }: { page: "profile" | "settings" }) {
       (e) => {
         if (
           !controller.signal.aborted &&
-          !handleSession(e, page === "profile" ? "/profile" : undefined)
+          !handleSession(e, page === "profile" ? "/profile" : `/${page}`)
         )
           setError(
             e instanceof WireError && e.code === "NOT_A_PLAYER"
@@ -86,7 +91,13 @@ export function LiveAccount({ page }: { page: "profile" | "settings" }) {
           <Brand />
         </header>
         <main className="profile-main">
-          <h1>{page === "profile" ? "Profile" : "Settings"}</h1>
+          <h1>
+            {page === "profile"
+              ? "Profile"
+              : page === "friends"
+                ? "Friends"
+                : "Settings"}
+          </h1>
           {error ? (
             <section className="empty-state">
               <p role="alert">{error}</p>
@@ -116,8 +127,14 @@ export function LiveAccount({ page }: { page: "profile" | "settings" }) {
     >
       {page === "profile" ? (
         <ProfilePage preview={false} source={liveProfileSource} />
+      ) : page === "friends" ? (
+        <FriendsPage username={profile.username} />
       ) : (
-        <SettingsPage preview={false} username={profile.username} />
+        <SettingsPage
+          preview={false}
+          username={profile.username}
+          accountProfile={profileDisplay(profile)}
+        />
       )}
     </PreferencesProvider>
   );

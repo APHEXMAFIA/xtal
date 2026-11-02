@@ -1,4 +1,8 @@
 "use client";
+import { PlayerSummaryDialog } from "./player-summary";
+import type { PlayerSummary } from "@/lib/social";
+import { validateCashRanking, type CashStanding } from "@/lib/cash-leaderboard";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PortfolioChart } from "./portfolio-chart";
 import { Trend } from "./ticker-card";
@@ -10,8 +14,16 @@ import { formatAmount } from "@/lib/format";
 import { formatReturn, formatRank } from "@/lib/profile";
 import type { WireStanding, WireTrade } from "@/lib/wire";
 import { recentTrades, nextTradeExpiry } from "@/lib/recent-trades";
-export function LivePortfolio({ onTrade }: { onTrade?: (tickerId: string, side: "buy" | "sell", trigger: HTMLButtonElement) => void } = {}) {
-  const { data,valuationEstimated } = useLiveMarket()!;
+export function LivePortfolio({
+  onTrade,
+}: {
+  onTrade?: (
+    tickerId: string,
+    side: "buy" | "sell",
+    trigger: HTMLButtonElement,
+  ) => void;
+} = {}) {
+  const { data, valuationEstimated } = useLiveMarket()!;
   const { player, holdings, tickers } = data.snapshot;
   return (
     <>
@@ -19,7 +31,9 @@ export function LivePortfolio({ onTrade }: { onTrade?: (tickerId: string, side: 
         <section className="portfolio-summary" aria-label="Portfolio summary">
           {[
             [
-              valuationEstimated ? "Estimated portfolio value" : "Portfolio value",
+              valuationEstimated
+                ? "Estimated portfolio value"
+                : "Portfolio value",
               player.net_worth === null
                 ? "Unavailable"
                 : `${formatAmount(cash(player.net_worth))} XT`,
@@ -30,8 +44,18 @@ export function LivePortfolio({ onTrade }: { onTrade?: (tickerId: string, side: 
                 ? "Unavailable"
                 : `${formatAmount(cash(player.cash))} XT`,
             ],
-            [valuationEstimated ? "Season return (last snapshot)" : "Season return", formatReturn(player.pct_return_bps)],
-            [valuationEstimated ? "Your ranking (last snapshot)" : "Your ranking", formatRank(player.rank)],
+            [
+              valuationEstimated
+                ? "Season return (last snapshot)"
+                : "Season return",
+              formatReturn(player.pct_return_bps),
+            ],
+            [
+              valuationEstimated
+                ? "Your ranking (last snapshot)"
+                : "Your ranking",
+              formatRank(player.rank),
+            ],
           ].map(([label, value]) => (
             <div key={label}>
               <h2>{label}</h2>
@@ -54,8 +78,16 @@ export function LivePortfolio({ onTrade }: { onTrade?: (tickerId: string, side: 
               <tr>
                 <th>Ticker</th>
                 <th>Coins</th>
-                <th>{valuationEstimated ? "Estimated sell value after fees" : "Sell value after fees"}</th>
-                {onTrade && <th><span className="sr-only">Trade</span></th>}
+                <th>
+                  {valuationEstimated
+                    ? "Estimated sell value after fees"
+                    : "Sell value after fees"}
+                </th>
+                {onTrade && (
+                  <th>
+                    <span className="sr-only">Trade</span>
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -68,10 +100,33 @@ export function LivePortfolio({ onTrade }: { onTrade?: (tickerId: string, side: 
                     <th scope="row">{symbol}</th>
                     <td>{displayCoins(h.coins)}</td>
                     <td>{formatAmount(cash(h.liquidation_value))} XT</td>
-                    {onTrade && <td><div className="holding-actions">
-                      <button type="button" className="holding-buy" aria-label={`Buy ${symbol}`} onClick={e => onTrade(h.ticker_id, "buy", e.currentTarget)}>Buy</button>
-                      <button type="button" className="holding-sell" aria-label={`Sell ${symbol}`} disabled={BigInt(h.coins) === 0n} onClick={e => onTrade(h.ticker_id, "sell", e.currentTarget)}>Sell</button>
-                    </div></td>}
+                    {onTrade && (
+                      <td>
+                        <div className="holding-actions">
+                          <button
+                            type="button"
+                            className="holding-buy"
+                            aria-label={`Buy ${symbol}`}
+                            onClick={(e) =>
+                              onTrade(h.ticker_id, "buy", e.currentTarget)
+                            }
+                          >
+                            Buy
+                          </button>
+                          <button
+                            type="button"
+                            className="holding-sell"
+                            aria-label={`Sell ${symbol}`}
+                            disabled={BigInt(h.coins) === 0n}
+                            onClick={(e) =>
+                              onTrade(h.ticker_id, "sell", e.currentTarget)
+                            }
+                          >
+                            Sell
+                          </button>
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -108,22 +163,33 @@ export function LivePortfolio({ onTrade }: { onTrade?: (tickerId: string, side: 
       )}
       <p className="context-note">
         Portfolio value is cash plus the full-position sell values after fees,
-        {valuationEstimated ? "estimated on this device from the latest pools." : "supplied by XTAL."}
+        {valuationEstimated
+          ? "estimated on this device from the latest pools."
+          : "supplied by XTAL."}
       </p>
     </>
   );
 }
 export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
-  const { data, reviewOnly } = useLiveMarket()!;
+  const { data, reviewOnly, cashLeaderboard } = useLiveMarket()!;
   const current = data.snapshot.season?.id || "";
-  const [sort, setSort] = useState<"return" | "trades">("return");
+  const [sort, setSort] = useState<"return" | "trades" | "cash">("return");
   const [selected, setSelected] = useState(current),
-    [result, setResult] = useState<{ key: string; rows: (WireStanding | WireTrade)[] } | null>(null),
+    [result, setResult] = useState<{
+      key: string;
+      rows: (WireStanding | WireTrade | CashStanding)[];
+    } | null>(null),
     [error, setError] = useState(""),
     [retry, setRetry] = useState(0);
   const chosen = data.seasons.some((s) => s.id === selected)
     ? selected
     : current;
+  const [publicProfile, setPublicProfile] = useState<{
+    player: PlayerSummary;
+    trigger: HTMLButtonElement;
+  } | null>(null);
+  const cashAvailable = !!reviewOnly || !!cashLeaderboard;
+  const cashForSeason = chosen === current || !!cashLeaderboard?.history;
   const requestKey = `${kind}:${chosen}:${sort}`;
   const rawRows = result?.key === requestKey ? result.rows : null;
   const [now, setNow] = useState<number | null>(null);
@@ -138,33 +204,91 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
     if (kind !== "trades" || !rawRows || now === null) return;
     const expiry = nextTradeExpiry(rawRows as WireTrade[], now);
     if (expiry === null) return;
-    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, expiry - Date.now()) + 1);
+    const timer = window.setTimeout(
+      () => setNow(Date.now()),
+      Math.max(0, expiry - Date.now()) + 1,
+    );
     return () => window.clearTimeout(timer);
   }, [kind, rawRows, now]);
-  const rows = kind === "trades" && rawRows && now !== null
-    ? recentTrades(rawRows as WireTrade[], now)
-    : kind === "trades" && now === null ? null : rawRows;
+  const rows =
+    kind === "trades" && rawRows && now !== null
+      ? recentTrades(rawRows as WireTrade[], now)
+      : kind === "trades" && now === null
+        ? null
+        : rawRows;
   useEffect(() => {
     if (reviewOnly) {
-      setResult({key: requestKey, rows: kind === "leaderboard" ? [
-        {rank:"1",username:"sample_player",pct_return_bps:data.snapshot.player.pct_return_bps ?? "0",trades:"4",is_you:true},
-        {rank:"2",username:"orbit_player",pct_return_bps:"-50",trades:"3",is_you:false},
-        {rank:"3",username:"pixel_player",pct_return_bps:"-100",trades:"2",is_you:false},
-      ] : []});
+      if (kind === "leaderboard" && sort === "cash") {
+        // Explicit fictional review transport, not a live ranking calculation.
+        const mock = [
+          {
+            username: "sample_player",
+            cashAtoms: data.snapshot.player.cash ?? "0",
+            isYou: true,
+          },
+          { username: "orbit_player", cashAtoms: "8000", isYou: false },
+          { username: "pixel_player", cashAtoms: "500", isYou: false },
+        ]
+          .sort((a, b) => (BigInt(a.cashAtoms) > BigInt(b.cashAtoms) ? -1 : 1))
+          .map((row, i) => ({ ...row, rank: String(i + 1) }));
+        setResult({ key: requestKey, rows: mock });
+        setError("");
+        return;
+      }
+      setResult({
+        key: requestKey,
+        rows:
+          kind === "leaderboard"
+            ? [
+                {
+                  rank: "1",
+                  username: "sample_player",
+                  pct_return_bps: data.snapshot.player.pct_return_bps ?? "0",
+                  trades: "4",
+                  is_you: true,
+                },
+                {
+                  rank: "2",
+                  username: "orbit_player",
+                  pct_return_bps: "-50",
+                  trades: "3",
+                  is_you: false,
+                },
+                {
+                  rank: "3",
+                  username: "pixel_player",
+                  pct_return_bps: "-100",
+                  trades: "2",
+                  is_you: false,
+                },
+              ]
+            : [],
+      });
       setError("");
       return;
     }
     const controller = new AbortController();
     setError("");
     const read =
-      kind === "trades"
-        ? liveApi.trades(chosen || undefined, controller.signal)
-        : chosen
-          ? liveApi.leaderboard(chosen, controller.signal, sort)
-          : Promise.resolve([]);
+      sort === "cash" && kind === "leaderboard"
+        ? cashLeaderboard && cashForSeason
+          ? cashLeaderboard
+              .read(chosen, controller.signal)
+              .then(validateCashRanking)
+          : Promise.reject(new Error("Cash ranking unavailable"))
+        : kind === "trades"
+          ? liveApi.trades(chosen || undefined, controller.signal)
+          : chosen
+            ? liveApi.leaderboard(
+                chosen,
+                controller.signal,
+                sort === "trades" ? "trades" : "return",
+              )
+            : Promise.resolve([]);
     read.then(
       (result) => {
-        if (!controller.signal.aborted) setResult({key: requestKey, rows: result});
+        if (!controller.signal.aborted)
+          setResult({ key: requestKey, rows: result });
       },
       (e) => {
         if (!controller.signal.aborted && !handleSession(e))
@@ -172,17 +296,40 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
       },
     );
     return () => controller.abort();
-  }, [chosen, kind, retry, sort, requestKey, kind === "trades" ? data.snapshot.player.last_receipt_id : data.leaderboard, reviewOnly]);
+  }, [
+    chosen,
+    kind,
+    retry,
+    sort,
+    requestKey,
+    kind === "trades" ? data.snapshot.player.last_receipt_id : data.leaderboard,
+    reviewOnly,
+    cashLeaderboard,
+    cashForSeason,
+  ]);
   return (
     <>
-      {kind === "trades" && <p className="secondary">Showing trades from the past 24 hours. Older trade records are retained for account history.</p>}
+      {kind === "trades" && (
+        <p className="secondary">
+          Showing trades from the past 24 hours. Older trade records are
+          retained for account history.
+        </p>
+      )}
       <div className="history-control">
         <label htmlFor={`${kind}-season`}>Season</label>
         <select
           id={`${kind}-season`}
           value={chosen}
           disabled={!data.seasons.length}
-          onChange={(e) => setSelected(e.target.value)}
+          onChange={(e) => {
+            setSelected(e.target.value);
+            if (
+              e.target.value !== current &&
+              sort === "cash" &&
+              !cashLeaderboard?.history
+            )
+              setSort("return");
+          }}
         >
           {!data.seasons.length && <option value="">No seasons yet</option>}
           {data.seasons.map((s) => (
@@ -192,14 +339,35 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
             </option>
           ))}
         </select>
-        {kind === "leaderboard" && <>
-          <label htmlFor="leaderboard-sort">Rank by</label>
-          <select id="leaderboard-sort" value={sort} onChange={e => setSort(e.target.value as "return" | "trades")}>
-            <option value="return">Season return</option>
-            <option value="trades">Number of trades</option>
-          </select>
-        </>}
+        {kind === "leaderboard" && (
+          <>
+            <label htmlFor="leaderboard-sort">Rank by</label>
+            <select
+              id="leaderboard-sort"
+              value={sort}
+              onChange={(e) =>
+                setSort(e.target.value as "return" | "trades" | "cash")
+              }
+            >
+              <option value="return">Season return</option>
+              <option value="trades">Number of trades</option>
+              <option value="cash" disabled={!cashAvailable || !cashForSeason}>
+                Available cash{!cashAvailable ? " (not available yet)" : ""}
+              </option>
+            </select>
+          </>
+        )}
       </div>
+      {kind === "leaderboard" && !cashAvailable && (
+        <p className="secondary ranking-availability">
+          Available-cash rankings aren’t available yet.
+        </p>
+      )}
+      {kind === "leaderboard" && cashAvailable && !cashForSeason && (
+        <p className="secondary ranking-availability">
+          Cash rankings are available for the current season.
+        </p>
+      )}
       {error ? (
         <section className="empty-state">
           <h2>Results unavailable</h2>
@@ -214,11 +382,17 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
         </p>
       ) : !rows.length ? (
         <section className="empty-state">
-          <h2>{kind === "trades" ? "No trades in the past 24 hours" : "No rankings yet"}</h2>
+          <h2>
+            {kind === "trades"
+              ? "No trades in the past 24 hours"
+              : "No rankings yet"}
+          </h2>
         </section>
       ) : (
         <div className="table-scroll">
-          <table className={`live-table ${kind === "leaderboard" ? "rankings-table" : ""}`}>
+          <table
+            className={`live-table ${kind === "leaderboard" ? "rankings-table" : ""}`}
+          >
             <caption>
               {kind === "trades"
                 ? "Your trades from the past 24 hours, newest first"
@@ -230,22 +404,71 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
                   <tr>
                     <th>Rank</th>
                     <th>Player</th>
-                    <th>Return</th>
-                    <th>Trades</th>
+                    {sort === "cash" ? (
+                      <th>Available cash</th>
+                    ) : (
+                      <>
+                        <th>Return</th>
+                        <th>Trades</th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
-                  {(rows as WireStanding[]).map((r) => (
-                    <tr key={r.username}>
-                      <td>{formatRank(r.rank)}</td>
-                      <th scope="row">
-                        {r.username}
-                        {r.is_you ? " (you)" : ""}
-                      </th>
-                      <td>{formatReturn(r.pct_return_bps)}</td>
-                      <td>{r.trades === undefined ? "—" : BigInt(r.trades).toLocaleString()}</td>
-                    </tr>
-                  ))}
+                  {sort === "cash"
+                    ? (rows as CashStanding[]).map((r) => (
+                        <tr key={r.username}>
+                          <td>{formatRank(r.rank)}</td>
+                          <th scope="row">
+                            {r.username}
+                            {r.isYou ? " (you)" : ""}
+                          </th>
+                          <td>{formatAmount(cash(r.cashAtoms))} XT</td>
+                        </tr>
+                      ))
+                    : (rows as WireStanding[]).map((r) => (
+                        <tr key={r.username}>
+                          <td>{formatRank(r.rank)}</td>
+                          <th scope="row">
+                            {r.is_you ? (
+                              <Link
+                                className="player-name-button"
+                                href={
+                                  reviewOnly ? "/profile?preview=1" : "/profile"
+                                }
+                              >
+                                {r.username} (you)
+                              </Link>
+                            ) : chosen === current && sort === "return" ? (
+                              <button
+                                type="button"
+                                className="player-name-button"
+                                aria-label={`Open ${r.username} profile`}
+                                onClick={(e) =>
+                                  setPublicProfile({
+                                    player: {
+                                      username: r.username,
+                                      rank: r.rank,
+                                      returnBps: r.pct_return_bps,
+                                    },
+                                    trigger: e.currentTarget,
+                                  })
+                                }
+                              >
+                                {r.username}
+                              </button>
+                            ) : (
+                              r.username
+                            )}
+                          </th>
+                          <td>{formatReturn(r.pct_return_bps)}</td>
+                          <td>
+                            {r.trades === undefined
+                              ? "—"
+                              : BigInt(r.trades).toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
                 </tbody>
               </>
             ) : (
@@ -291,6 +514,14 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
             )}
           </table>
         </div>
+      )}
+      {publicProfile && (
+        <PlayerSummaryDialog
+          player={publicProfile.player}
+          trigger={publicProfile.trigger}
+          preview={!!reviewOnly}
+          onClose={() => setPublicProfile(null)}
+        />
       )}
     </>
   );

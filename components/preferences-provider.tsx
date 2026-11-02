@@ -74,10 +74,12 @@ export function PreferencesProvider({
   }, [scope, storage]);
   useEffect(() => {
     document.documentElement.dataset.motion = preferences.motion;
+    document.documentElement.dataset.density = preferences.density ?? "comfortable";
     return () => {
       delete document.documentElement.dataset.motion;
+      delete document.documentElement.dataset.density;
     };
-  }, [preferences.motion]);
+  }, [preferences.motion, preferences.density]);
   const save = useCallback(
     (next: InterfacePreferences) => {
       if (!scope || !ready) return false;

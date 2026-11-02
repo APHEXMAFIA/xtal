@@ -39,7 +39,7 @@ export function TickerPreview({
     setClosing(true);
     closeTimer.current = setTimeout(onClose, 180);
   }
-  const [range, setRange] = useState<ChartRange>(60);
+  const [range, setRange] = useState<ChartRange>(preferences.defaultChartRange ?? 60);
   const [inputError, setInputError] = useState("");
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amounts, setAmounts] = useState(() => ({

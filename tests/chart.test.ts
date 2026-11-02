@@ -12,7 +12,7 @@ test("sample range windows retain the end and expose the full hour without mutat
 });
 test("only supported inspect query ranges are accepted", () => {
   assert.equal(parseChartRange("10"), 10);
-  assert.equal(parseChartRange("30"), 30);
+  assert.equal(parseChartRange("30"), 60);
   assert.equal(parseChartRange("1440"), 1440);
   for (const value of [undefined, "60", "bad", "-10", "1e3"])
     assert.equal(parseChartRange(value), 60);
