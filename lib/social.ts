@@ -43,10 +43,21 @@ export class SocialFault extends Error {
       | "rate-limit"
       | "conflict"
       | "request",
+    // Server rejection code when the server definitely refused (nothing changed); absent when the outcome is unknown.
+    public code?: string,
   ) {
     super(kind);
   }
 }
+// Definite refusals of a friend command and what to tell the player. Anything else is an unknown outcome.
+export const definiteRefusals: Record<string, string> = {
+  PLAYER_UNAVAILABLE: "That player is unavailable.",
+  UNBLOCK_FIRST: "Unblock this player first.",
+  LIMIT_REACHED:
+    "Limit reached: up to 100 friends, 100 sent requests and 100 blocked players.",
+  RATE_LIMITED: "Too many changes. Wait a few minutes and try again.",
+  INVALID_REQUEST: "That change could not be sent. Refresh and try again.",
+};
 export const unavailableFriendsSource: FriendsSource = {
   async read() {
     throw new SocialFault("unavailable");

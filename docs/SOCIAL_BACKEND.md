@@ -46,16 +46,18 @@ POSTs must come from this site (`Origin` check, 403 `FORBIDDEN` otherwise). Bodi
 | 409 | `LIMIT_REACHED` | 100 friends, 100 pending sent, or 100 blocks | `conflict` |
 | 409 | `REQUEST_ID_REUSED` | same idempotency key, different command | `conflict` |
 | 409 | `RATE_LIMITED` | see limits | `rate-limit` |
-| 403 | `NOT_A_PLAYER`, `ACCOUNT_SUSPENDED` | caller cannot use social features | `unavailable` |
-| 409 | `SEASON_CLOSED` | cash ranking only: market gate closed (also for a token without a live session, same as `/leaderboard`) | `unavailable` |
-| 503 | `UNAVAILABLE` | database/network failure; the command may or may not have applied | `unavailable` |
+| 403 | `NOT_A_PLAYER`, `ACCOUNT_SUSPENDED` | caller cannot use social features | `unavailable` (with code) |
+| 409 | `SEASON_CLOSED` | cash ranking only: market gate closed (also for a token without a live session, same as `/leaderboard`) | `unavailable` (with code) |
+| 503 | `UNAVAILABLE` | database/network failure; the command may or may not have applied | `request`, no code (unknown outcome) |
 
 All 4xx codes are definite: nothing changed. After a 503 on a command, read the overview before retrying;
 retrying with the same idempotency key is safe (it replays without acting twice).
 
-Suggestion for the Friends page (Codex): today any non-session failure of a command shows "could not be
-confirmed, refresh". `PLAYER_UNAVAILABLE`, `UNBLOCK_FIRST`, `LIMIT_REACHED` and `RATE_LIMITED` are definite
-and could get their own plain messages; only 503 is uncertain.
+`SocialFault.code` carries the server code for definite refusals. The Friends page shows a plain message
+for `PLAYER_UNAVAILABLE`, `UNBLOCK_FIRST`, `LIMIT_REACHED`, `RATE_LIMITED` and `INVALID_REQUEST`
+(`definiteRefusals` in `lib/social.ts`) and reloads the list; a fault without a code (5xx, network) keeps
+the "could not be confirmed, refresh the list" behaviour because the command may have applied. A failed
+load without a code shows "Friends could not be loaded. Retry", not "not available yet".
 
 ## Semantics
 
@@ -90,12 +92,13 @@ Rate-limit and replay rows are kept 1 day.
 
 ## Tests
 
-- `backend/tests/social.test.ts` (14, database): access matrix, lookup privacy cases, rate limits, every
+- `backend/tests/social.test.ts` (15, database; includes "being friends opens nothing private"): access matrix, lookup privacy cases, rate limits, every
   command, duplicates and replay, self, crossed/stale/expired, block/unblock, two-player concurrency,
   suspension and erasure, cash ranking ties/suspension/gate, invariants.
 - `backend/tests/social-http.test.ts` (3, real routes and real sessions; needs `XTAL_APP_URL`): signed-out
   401s, cross-site 403s, a full two-player flow validated by the site's own `validateFriends` /
   `validateLookup` / `validateCashRanking`, exact cash atoms against wallets.
+- `tests/social-live.test.ts` (4, unit): adapter routes and bodies, every answer → fault mapping, cash season check.
 
 ## Not done / open
 

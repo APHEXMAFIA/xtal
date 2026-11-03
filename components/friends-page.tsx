@@ -9,6 +9,7 @@ import {
   exactUsername,
   friendActionMessage,
   SocialFault,
+  definiteRefusals,
   unavailableFriendsSource,
   validateFriends,
   validateLookup,
@@ -148,7 +149,13 @@ export function FriendsPage({
       if (!controller.signal.aborted && mounted.current) {
         if (e instanceof SocialFault && e.kind === "session")
           setFault("session");
-        else {
+        else if (e instanceof SocialFault && e.kind === "unavailable" && e.code)
+          setFault("unavailable");
+        else if (e instanceof SocialFault && e.code && definiteRefusals[e.code]) {
+          // The server refused; nothing changed. Show why and reload the list.
+          setMessage(definiteRefusals[e.code]);
+          void load();
+        } else {
           setMustRefresh(true);
           setMessage(
             "The change could not be confirmed. Refresh the list before trying again.",

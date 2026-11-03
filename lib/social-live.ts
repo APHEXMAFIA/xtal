@@ -18,16 +18,19 @@ async function call(path: string, signal: AbortSignal, body?: unknown): Promise<
     });
   } catch (e) {
     if (signal.aborted) throw e;
-    throw new SocialFault("unavailable");
+    throw new SocialFault("request");
   }
   const json = (await res.json().catch(() => null)) as Record<string, any> | null;
   if (res.ok && json && typeof json === "object") return json;
-  const code = json?.error?.code;
-  if (res.status === 401) throw new SocialFault("session");
-  if (code === "RATE_LIMITED") throw new SocialFault("rate-limit");
-  if (CONFLICT.has(code)) throw new SocialFault("conflict");
-  if (res.status === 400) throw new SocialFault("request");
-  throw new SocialFault("unavailable");
+  const code = typeof json?.error?.code === "string" ? (json.error.code as string) : undefined;
+  if (res.status === 401) throw new SocialFault("session", code);
+  if (code === "RATE_LIMITED") throw new SocialFault("rate-limit", code);
+  if (code && CONFLICT.has(code)) throw new SocialFault("conflict", code);
+  if (res.status === 400) throw new SocialFault("request", code ?? "INVALID_REQUEST");
+  // This account cannot use Friends (suspended, not a player) or the market gate is closed (cash ranking).
+  if (res.status === 403 || code === "SEASON_CLOSED") throw new SocialFault("unavailable", code);
+  // 5xx or an unreadable answer: temporary, and a command's outcome is unknown. No code on purpose.
+  throw new SocialFault("request");
 }
 
 export const liveFriendsSource: FriendsSource = {

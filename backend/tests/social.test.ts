@@ -98,6 +98,25 @@ test('request, accept: both see the friendship; projections carry only approved 
   }
 });
 
+test('being friends opens nothing private: A still cannot read B\'s wallet, holdings, receipts or trades', async () => {
+  const b = await idOf(A, 'bravo_two');
+  await act(A, 'request', b);
+  await act(B, 'request', await idOf(B, 'alpha_one'));
+  const ticker = (await c.query(`select ticker_id::text t from public.pools limit 1`)).rows[0].t;
+  await c.query(`update public.config set value = 0 where key in ('TRADE_MIN_INTERVAL_MS', 'SELL_COOLDOWN_SECONDS')`);
+  await asUser(c, B, async () => c.query(`select public.execute_trade($1, 'buy', 1000)`, [ticker]));
+  const seen = await asUser(c, A, async () => (await c.query(`select
+      (select count(*) from public.wallets where user_id = $1)::int wallets,
+      (select count(*) from public.holdings where user_id = $1)::int holdings,
+      (select count(*) from public.ledger where user_id = $1)::int ledger,
+      (select count(*) from public.get_my_trades(null, 50))::int my_trades`, [B])).rows[0]);
+  assert.deepEqual(seen, { wallets: 0, holdings: 0, ledger: 0, my_trades: 0 });
+  const own = await asUser(c, B, async () => (await c.query(`select count(*)::int n from public.holdings where user_id = $1`, [B])).rows[0].n);
+  assert.equal(own, 1, 'B can read its own holding, so the zero above is RLS, not an empty table');
+  const json = JSON.stringify(await friends(A)) + JSON.stringify(await find(A, 'bravo_two'));
+  for (const forbidden of ['cash', 'coins', 'holding', 'ledger', 'receipt', B]) assert.ok(!json.includes(forbidden), forbidden);
+});
+
 test('duplicates: repeating a request is a no-op; same key replays; same key, other command is refused', async () => {
   const b = await idOf(A, 'bravo_two');
   const key = randomUUID();
