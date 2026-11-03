@@ -3,10 +3,11 @@ import { LiveTrend } from "./live-trend";
 import { useTickerRange } from "./use-ticker-range";
 import { stillAhead } from "@/lib/pump-guard";
 import { sampleChartWindow, type ChartRange } from "@/lib/chart";
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
 import { Money } from "./brand";
 import { formatRoundedAmount } from "@/lib/format";
 import { direction, type MarketTicker } from "@/lib/market";
+import { moveBadge, type MarketEvents } from "@/lib/move-alerts";
 export function Price({ ticker }: { ticker: MarketTicker }) {
   return ticker.price ? (
     <Money value={formatRoundedAmount(ticker.price)} unit={ticker.price.unit} />
@@ -106,6 +107,21 @@ export function Trend({
     </svg>
   );
 }
+/** The coin's big-move badge, re-rendered when its label changes (each countdown minute, and when the move ends).
+ *  Times come from the server clock: this device's clock plus the offset measured on the latest poll. */
+function useMoveBadge(events: MarketEvents | undefined, tickerId: string, symbol: string) {
+  const [tick, setTick] = useState(0);
+  const offset = events?.offset ?? 0;
+  const badge = events ? moveBadge(events.items, tickerId, symbol, Date.now() + offset) : null;
+  const next = badge?.nextChange;
+  useEffect(() => {
+    if (next === undefined) return;
+    const delay = Math.min(2_000_000_000, Math.max(0, next - (Date.now() + offset)) + 50);
+    const timer = setTimeout(() => setTick((n) => n + 1), delay);
+    return () => clearTimeout(timer);
+  }, [next, offset, tick]);
+  return badge;
+}
 export function TickerCard({
   ticker,
   range = 60,
@@ -116,13 +132,17 @@ export function TickerCard({
   onOpen: (ticker: MarketTicker, trigger: HTMLButtonElement) => void;
 }) {
   const { change } = useWindowChange(ticker, range);
-  const now = useLiveMarket()?.data.snapshot.server_time;
+  const live = useLiveMarket();
+  const now = live?.data.snapshot.server_time;
   const paused = !!now && stillAhead(ticker.pausedUntil, now);
+  const move = useMoveBadge(live?.events, ticker.id, ticker.symbol);
+  const moveId = useId();
   return (
     <button
       className="ticker-card"
       onClick={(event) => onOpen(ticker, event.currentTarget)}
       aria-label={`Preview ${ticker.symbol}, ${ticker.name}`}
+      aria-describedby={move ? moveId : undefined}
     >
       <span className="card-top">
         <TickerIdentity ticker={ticker} subtitle={false} />
@@ -144,6 +164,17 @@ export function TickerCard({
                     ? "No trend"
                     : "Unchanged"}
             </span>
+            {move && (
+              <span id={moveId} className={`move-badge ${move.phase}`}>
+                <span>{move.text}</span>
+                {move.detail && (
+                  <>
+                    {" "}
+                    <span className="move-detail">{move.detail}</span>
+                  </>
+                )}
+              </span>
+            )}
           </span>
         </span>
       </span>
@@ -153,6 +184,11 @@ export function TickerCard({
       {ticker.status !== "open" && (
         <span className="ticker-status">
           {ticker.status === "halted" ? "Trading halted" : "Ticker unavailable"}
+        </span>
+      )}
+      {live && (
+        <span className="sr-only" aria-live="polite">
+          {move?.announce ?? ""}
         </span>
       )}
     </button>

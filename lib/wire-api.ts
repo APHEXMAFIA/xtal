@@ -9,6 +9,7 @@ import type {
   WireExecution,
   Intent,
   WireChart,
+  WireMarketEvent,
 } from "./wire";
 export class WireError extends Error {
   constructor(public code: string) {
@@ -190,7 +191,19 @@ export function validateMarket(v: unknown): WireMarket {
     if (!c || typeof c !== "object" || !integer(c.step_no) || !Array.isArray(c.moves) ||
       !c.moves.every((m: any) => m && integer(m.ticker_id) && Number.isInteger(m.bps) && m.bps > -10000 && m.bps <= 1000000)) delete r.catchup;
   }
+  if (r.events !== undefined) r.events = marketEvents(r.events);
   return r as WireMarket;
+}
+/** Big-move flags are presentation only: a malformed list or entry is dropped, never a reason to reject the poll. */
+export function marketEvents(v: unknown): WireMarketEvent[] {
+  if (!Array.isArray(v)) return [];
+  const events: WireMarketEvent[] = [];
+  for (const e of v.slice(0, 100)) {
+    if (!e || typeof e !== "object" || Array.isArray(e)) continue;
+    if (!integer(e.ticker_id) || (e.phase !== "warning" && e.phase !== "active") || !time(e.until)) continue;
+    events.push({ ticker_id: e.ticker_id, phase: e.phase, until: e.until });
+  }
+  return events;
 }
 export function validateChart(v: unknown): WireChart {
   const c = record(v);

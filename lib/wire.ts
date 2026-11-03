@@ -161,11 +161,21 @@ export type WireProfile = {
 };
 export type ProfileResponse = { profile: WireProfile };
 
-// GET /api/xtal/market?since=VERSION. Unchanged polls carry only version, changed and season.
+/** A coin's big engine move (xtal_private.engine_event_flags). The direction is deliberately not sent.
+ *  `until` is when the move starts while `phase` is "warning", and when it ends while "active". */
+export type WireMarketEvent = {
+  ticker_id: string;
+  phase: "warning" | "active";
+  until: string;
+};
+// GET /api/xtal/market?since=VERSION. Unchanged polls carry no pools, ticks or me: only version, changed, season
+// and the clock and presentation fields (server_time, poll_ms, regime, events).
 export type WireMarket = {
   version: string;
   changed: boolean;
   season: { id: string; status: SeasonStatus; number?: number | null } | null;
+  /** Current big-move flags, in changed and unchanged answers alike. Malformed entries are dropped on receipt. */
+  events?: WireMarketEvent[];
   pools?: { ticker_id: string; cash: string; coins: string; paused_until?: string | null }[];
   ticks?: WireTick[];
   ticks_truncated?: boolean;

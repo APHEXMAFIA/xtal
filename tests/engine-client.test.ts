@@ -340,3 +340,43 @@ test("burst histories stay bucket-bounded while preserving real catch-up observa
     for (const p of points)
         assert.equal(p.t, ticks[Number(p.version) - 1].at);
 });
+test("big-move flags come from every poll, including unchanged and unappliable ones, newest server time first", async () => {
+    let notified = 0, local = 0;
+    const store = new MarketStore(() => { notified++; }, { snapshot: async () => snapshot(), market: async () => market(), chart: async () => chart() }, () => local);
+    await store.snapshot();
+    const warning = { ticker_id: "1", phase: "warning" as const, until: "2026-10-28T20:05:00Z" };
+    const active = { ticker_id: "1", phase: "active" as const, until: "2026-10-28T20:20:00Z" };
+    // This device's clock runs 30 seconds behind the server's.
+    const unchanged = (time: string, events?: WireMarket["events"], version = "1"): WireMarket => {
+        local = Date.parse(time) - 30000;
+        return { version, changed: false, season: { id: "1", status: "open" }, server_time: time, events };
+    };
+    // Prices did not change: the poll is applied and its flags are kept, with the server clock offset.
+    notified = 0;
+    assert.equal(await store.receive(unchanged("2026-10-28T20:00:30Z", [warning])), true);
+    assert.deepEqual(store.events.items, [warning]);
+    assert.equal(store.events.offset, 30000);
+    assert.ok(notified > 0);
+    // An unchanged answer ahead of this tab's snapshot is not applied, but its flags still are.
+    notified = 0;
+    assert.equal(await store.receive(unchanged("2026-10-28T20:05:10Z", [active], "5")), false);
+    assert.deepEqual(store.events.items, [active]);
+    assert.equal(notified, 1);
+    assert.equal(store.data!.snapshot.version, "1");
+    // An older answer (by server time) arriving late cannot bring back the warning.
+    await store.receive(unchanged("2026-10-28T20:04:00Z", [warning]));
+    assert.deepEqual(store.events.items, [active]);
+    // Same flags again: no re-render. The path live-session uses for answers it does not apply notes flags only.
+    notified = 0;
+    store.noteEvents(unchanged("2026-10-28T20:05:40Z", [active], "5"));
+    assert.equal(notified, 0);
+    store.noteEvents(unchanged("2026-10-28T20:20:05Z", undefined, "9"));
+    assert.deepEqual(store.events.items, []);
+    assert.equal(notified, 1);
+    assert.equal(store.data!.snapshot.version, "1");
+    // A changed poll whose prices are stale (an older version) is rejected, but its flags are current.
+    assert.equal(await store.receive({ ...market("0"), server_time: "2026-10-28T20:21:00Z", events: [warning] }), false);
+    assert.deepEqual(store.events.items, [warning]);
+    assert.equal(store.data!.snapshot.player.cash, "5000");
+    store.stop();
+});
