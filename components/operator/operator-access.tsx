@@ -33,7 +33,38 @@ function PlayersTab({call}:{call:(op:string,b?:Record<string,unknown>)=>Promise<
       <button disabled={pending||offset===0} onClick={()=>{const n=Math.max(0,offset-25);setOffset(n);void load(applied,n);}}>Previous players</button>
       <button disabled={pending||!snapshot||snapshot.players.length<25} onClick={()=>{const n=offset+25;setOffset(n);void load(applied,n);}}>Next players</button></div>
     {snapshot?<OperatorWorkspace snapshot={snapshot} embedded/>:<p className="operator-empty">Loading…</p>}
+    <RestrictForm call={call} done={()=>void load(applied,offset)}/>
   </section>;
+}
+
+// Owner only (the database refuses anyone else): suspend or restore a player. Suspended players can sign in but can't
+// trade, are ranked last and get no cash next season; balances and holdings are untouched. Needs a fresh code.
+function RestrictForm({call,done}:{call:(op:string,b?:Record<string,unknown>)=>Promise<{ok:boolean;status:number;data:any}>;done:()=>void}) {
+  const [player,setPlayer]=useState(''),[action,setAction]=useState<'suspend'|'restore'>('suspend'),[note,setNote]=useState(''),[code,setCode]=useState('');
+  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
+  const name=player.trim().replace(/^@/,'').toLowerCase();
+  async function submit(event:React.FormEvent) {
+    event.preventDefault();
+    if(busy)return;
+    if(!/^\d{6}$/.test(code)){setMessage('Enter the 6-digit code from your authenticator app.');return;}
+    setBusy(true);setMessage('');
+    const v=await call('reverify',{code});setCode('');
+    if(!v.ok){setBusy(false);setMessage(v.status===400?"That code didn't work. Wait for the next one.":'Not changed. Sign in again if needed.');return;}
+    const r=await call('suspend',{player:name,suspended:action==='suspend',note:action==='suspend'?note.trim():null});
+    setBusy(false);
+    if(r.ok){setMessage(action==='suspend'?`${name} is suspended.`:`${name} can trade again.`);setPlayer('');setNote('');done();}
+    else setMessage(r.status===400&&r.data?.error?.code==='NO_SUCH_PLAYER'?`No player called ${name}.`:r.status===409?'Enter your authenticator code first.':'Not changed. Check the fields and try again.');
+  }
+  return <form className="staff-form" onSubmit={event=>void submit(event)} aria-labelledby="restrict-title">
+    <h3 id="restrict-title">Suspend or restore a player</h3>
+    <p className="staff-hint">Suspended players can still sign in but can&apos;t trade, are ranked last and get no cash next season. Their balances and holdings stay as they are.</p>
+    <label>Player<input value={player} maxLength={21} placeholder="username" autoComplete="off" required onChange={event=>setPlayer(event.target.value)}/></label>
+    <label>Action<select value={action} onChange={event=>setAction(event.target.value as 'suspend'|'restore')}><option value="suspend">Suspend</option><option value="restore">Restore</option></select></label>
+    {action==='suspend'&&<label>Reason (kept in the log)<input value={note} maxLength={200} required onChange={event=>setNote(event.target.value)}/></label>}
+    <label>Authenticator code<input inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={6} onChange={event=>setCode(event.target.value.replace(/\D/g,''))}/></label>
+    <div className="staff-actions"><button className="button" disabled={busy||!/^[a-z0-9_]{3,20}$/.test(name)||(action==='suspend'&&!note.trim())}>{busy?'Saving…':action==='suspend'?'Suspend player':'Restore player'}</button></div>
+    <p className="staff-status" role="status" aria-live="polite">{message}</p>
+  </form>;
 }
 
 export function OperatorAccess() {
@@ -69,13 +100,18 @@ export function OperatorAccess() {
     finally {setSecret('');busy.current=false;setPending(false);}
   }
   if(overview)return <StaffPanel initial={overview} call={call} onLocked={locked} players={<PlayersTab call={call}/>}/>;
-  return <main className="operator-shell operator-access"><p className="operator-eyebrow">XTAL · STAFF</p><h1>Operator access</h1><p>Separate staff sign-in. Player sign-in is unchanged.</p>
-    {step==='password'&&<fieldset className="staff-role"><legend>Sign in as</legend>
-      <label><input type="radio" name="role" checked={role==='owner'} onChange={()=>setRole('owner')}/> Owner</label>
-      <label><input type="radio" name="role" checked={role==='moderator'} onChange={()=>setRole('moderator')}/> Moderator</label></fieldset>}
+  return <main className="operator-shell operator-access"><section className="auth-card staff-signin">
+    <p className="operator-eyebrow">XTAL · STAFF</p>
+    <h1>{step==='password'?'Staff sign-in':'Enter your code'}</h1>
+    <p>{step==='password'?'For the owner and the moderator. Players sign in on the main page.':`Enter the six-digit code from the ${role==='owner'?'owner':'moderator'} login's authenticator app.`}</p>
     <form onSubmit={event=>void submit(event)}>
-      <label className="operator-search">{step==='password'?(role==='owner'?'Operator password':'Moderator password'):'Authenticator code'}<input key={step} type={step==='password'?'password':'text'} inputMode={step==='mfa'?'numeric':undefined} autoComplete={step==='password'?'current-password':'one-time-code'} value={secret} onChange={event=>setSecret(event.target.value)} minLength={step==='password'?16:6} maxLength={step==='password'?72:6} required disabled={pending}/></label>
-      <button disabled={pending}>{pending?'Checking…':step==='password'?'Continue':'Verify'}</button>
-    </form><p role="status" aria-live="polite">{message}</p><button disabled={pending} onClick={()=>{setStep('password');setSecret('');void post('sign-out',{}).catch(()=>{});}}>Start again</button>
-  </main>;
+      {step==='password'&&<fieldset className="staff-role"><legend>Sign in as</legend>
+        <label><input type="radio" name="role" checked={role==='owner'} onChange={()=>setRole('owner')} disabled={pending}/> Owner</label>
+        <label><input type="radio" name="role" checked={role==='moderator'} onChange={()=>setRole('moderator')} disabled={pending}/> Moderator</label></fieldset>}
+      <label>{step==='password'?'Password':'Authenticator code'}<input key={step} autoFocus={step==='mfa'} type={step==='password'?'password':'text'} inputMode={step==='mfa'?'numeric':undefined} pattern={step==='mfa'?'[0-9]{6}':undefined} autoComplete={step==='password'?'current-password':'one-time-code'} value={secret} onChange={event=>setSecret(event.target.value)} minLength={step==='password'?16:6} maxLength={step==='password'?72:6} required disabled={pending}/></label>
+      <p className="staff-message" role="status" aria-live="polite">{message}</p>
+      <button className="button" disabled={pending}>{pending?'Checking…':step==='password'?'Continue':'Verify'}</button>
+    </form>
+    {step==='mfa'&&<button className="text-button staff-restart" disabled={pending} onClick={()=>{setStep('password');setSecret('');setMessage('');void post('sign-out',{}).catch(()=>{});}}>Use a different login</button>}
+  </section></main>;
 }

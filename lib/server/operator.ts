@@ -112,7 +112,7 @@ export async function operatorRequest(request: Request, operation: string): Prom
 // Staff panels (docs/STAFF_PANELS.md). Each call is checked again by the database (role, AAL2, live session,
 // pinned factor, idle and absolute limits; market actions also need a code entered in the last five minutes).
 const OPERATIONS=new Set(['sign-in','verify','reverify','inspect','sign-out','overview','banner','banner-clear','notify',
-  'trades','market','glide','glide-stop','trading']);
+  'trades','market','glide','glide-stop','trading','suspend']);
 type Body=Record<string,unknown>;
 const text=(v:unknown,max:number)=>typeof v==='string'&&v.trim().length>0&&v.length<=max?v:null;
 const whole=(v:unknown,lo:number,hi:number)=>Number.isInteger(v)&&Number(v)>=lo&&Number(v)<=hi?Number(v):null;
@@ -136,6 +136,9 @@ const STAFF_CALLS:Record<string,(b:Body)=>[string,Record<string,unknown>]|null>=
     return ['staff_glide',{p_symbol:symbol,p_target_price:price,p_glide_hours:glide,p_hold_hours:hold,p_announce:announce}];},
   'glide-stop':(b)=>typeof b.symbol==='string'&&/^[A-Z0-9]{2,8}$/.test(b.symbol)?['staff_glide_stop',{p_symbol:b.symbol}]:null,
   trading:(b)=>typeof b.paused==='boolean'?['staff_trading',{p_paused:b.paused}]:null,
+  suspend:(b)=>{const note=b.suspended===true?text(b.note,200):null;
+    if(typeof b.player!=='string'||!/^[a-z0-9_]{3,20}$/.test(b.player)||typeof b.suspended!=='boolean'||(b.suspended&&!note))return null;
+    return ['staff_suspend',{p_player:b.player,p_suspended:b.suspended,p_note:note}];},
 };
 function staffResult(data:unknown):Response {
   const d=data as Record<string,unknown>|null;

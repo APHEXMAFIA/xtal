@@ -27,12 +27,17 @@ server turns into 403.
 | Stop a glide | yes, fresh code | no |
 | Pause or resume all trading | yes, fresh code | no |
 | Player inspection: balances, holdings, recent trades (Codex's read-only view) | yes | no |
+| Suspend or restore a player (no change to balances or holdings) | yes, fresh code | no |
 
 "Fresh code" means an authenticator code entered on this session within the last five minutes. The Market tab asks for
 one before each action.
 
 What the moderator can never see: balances, holdings, engine settings, glides, target prices, or anything about where a
 price is heading. The moderator cannot give a player cash or coins, because no staff function does that for either role.
+
+Not built, on purpose: financial corrections (giving or taking cash or coins). They need their own reviewed design: a
+check bound to the exact correction, and ledger entries that keep the books balanced. Until then the panel has no such
+control and the database has no such staff function.
 
 What remains a moderator risk: banner text is free-form, so a moderator could post a misleading message. Each banner
 records who posted it (`owner` or `moderator`) and the text in the audit log, and the owner can clear it.
@@ -41,13 +46,15 @@ records who posted it (`owner` or `moderator`) and the text in the audit log, an
 
 `docs/OPERATOR_SECURITY.md` says the operator boundary has no market controls and must not gain them without an
 action-bound step-up (verification tied to the exact action and parameters, used once). The owner asked for market
-controls, so this release adds three: glide, stop glide, and pause or resume trading. They use a lighter check:
+controls, so this release adds glide, stop glide, and pause or resume trading. It also adds suspending or restoring a
+player, which `backend/scripts/admin.ts players suspend` already did from the command line. They use a lighter check:
 
 - owner role, with the pinned factor, AAL2, a live session and the idle limits, as before;
 - an authenticator code entered within five minutes. This is recent re-verification, not bound to one action;
 - each action and its audit entry commit in one transaction;
 - the actions call the existing `admin_engine_glide`, `admin_engine_glide_stop` and `admin_set_trading_halted`.
-  Resuming trading still refuses while the books don't balance.
+  Resuming trading still refuses while the books don't balance. `staff_suspend` sets `profiles.suspended_at` and
+  `suspended_note` (a reason is required to suspend), as the command-line script does.
 
 There is still nothing that changes balances, holdings, invitations, seasons or tickers.
 
@@ -66,7 +73,7 @@ There is still nothing that changes balances, holdings, invitations, seasons or 
 ## Audit
 
 Every staff change is written to `xtal_private.operator_audit` with `role`, `action` and `detail`: banner text, notice
-recipient, glide symbol, target, hours, and whether it was announced. Staff reads (overview, trades, market) are logged
+recipient, glide symbol, target, hours, whether it was announced, and the player and reason for a suspension. Staff reads (overview, trades, market) are logged
 at most once a minute per action.
 
 ## Release (each step needs the owner's approval)

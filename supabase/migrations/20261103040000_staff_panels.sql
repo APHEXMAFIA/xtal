@@ -140,7 +140,7 @@ alter table xtal_private.operator_audit drop constraint operator_audit_action_ch
 alter table xtal_private.operator_audit add constraint operator_audit_action_check check (action in (
   'provisioned', 'inspection', 'denied', 'authentication_attempt',
   'overview', 'banner_set', 'banner_clear', 'notice_sent', 'trades_read', 'online_read', 'market_read',
-  'glide_start', 'glide_stop', 'trading_pause', 'trading_resume'));
+  'glide_start', 'glide_stop', 'trading_pause', 'trading_resume', 'player_suspend', 'player_unsuspend'));
 
 create function xtal_private.staff_audit(p_role text, p_action text, p_detail jsonb) returns void
 language sql security definer set search_path = '' as $$
@@ -428,13 +428,35 @@ begin
   return v_result;
 end $$;
 
+-- Owner only, fresh code: suspend or restore a player, as `admin.ts players suspend` does. A suspended player can still
+-- sign in but can't trade, is ranked last and gets no cash at the next season. Balances and holdings are untouched.
+create function public.staff_suspend(p_player text, p_suspended boolean, p_note text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare v_role text := xtal_private.staff_role(); v_note text := nullif(btrim(p_note), ''); v_found boolean;
+begin
+  if v_role is distinct from 'owner' then return jsonb_build_object('error', 'DENIED'); end if;
+  if not xtal_private.staff_fresh_code() then return jsonb_build_object('error', 'CODE_REQUIRED'); end if;
+  if p_player is null or p_suspended is null or (p_suspended and v_note is null) or char_length(v_note) > 200 then
+    return jsonb_build_object('error', 'INVALID');
+  end if;
+  update public.profiles
+     set suspended_at = case when p_suspended then coalesce(suspended_at, now()) end,
+         suspended_note = case when p_suspended then v_note end
+   where username = p_player
+  returning true into v_found;
+  if v_found is null then return jsonb_build_object('error', 'NO_SUCH_PLAYER'); end if;
+  perform xtal_private.staff_audit(v_role, case when p_suspended then 'player_suspend' else 'player_unsuspend' end,
+    jsonb_build_object('player', p_player, 'note', v_note));
+  return jsonb_build_object('player', p_player, 'suspended', p_suspended);
+end $$;
+
 do $$
 declare f text;
 begin
   foreach f in array array['public.player_notices()', 'public.mark_notices_read(bigint[])', 'public.staff_overview()',
     'public.staff_set_banner(text, text, integer)', 'public.staff_clear_banner()', 'public.staff_notify(text, text, text)',
     'public.staff_trades(integer)', 'public.staff_market()', 'public.staff_glide(text, bigint, integer, integer, text)',
-    'public.staff_glide_stop(text)', 'public.staff_trading(boolean)'] loop
+    'public.staff_glide_stop(text)', 'public.staff_trading(boolean)', 'public.staff_suspend(text, boolean, text)'] loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
     execute format('grant execute on function %s to authenticated', f);
   end loop;

@@ -88,6 +88,7 @@ test('moderator: banner yes; pop-ups, market, glides, trading and balances no', 
     ['staff_glide', { p_symbol: 'X', p_target_price: 100, p_glide_hours: 2, p_hold_hours: 0, p_announce: null }],
     ['staff_glide_stop', { p_symbol: 'X' }],
     ['staff_trading', { p_paused: true }],
+    ['staff_suspend', { p_player: 'tester_one', p_suspended: true, p_note: 'x' }],
   ] as const) assert.deepEqual(await rpc(mod, fn, args), { error: 'DENIED' }, fn);
   const ov = await rpc(mod, 'staff_overview');
   assert.ok(!JSON.stringify(ov).match(/cash|holding|net_worth|glide|target/i), 'overview carries no balances or market internals');
@@ -149,8 +150,17 @@ test('market actions need a fresh code; glide with an announcement, stop, pause 
   assert.equal((await c.query(`select value from public.config where key = 'TRADING_HALTED'`)).rows[0].value, '1');
   assert.equal((await rpc(owner, 'staff_trading', { p_paused: false })).trading_halted, false);
   assert.deepEqual(await rpc(owner, 'staff_glide', { p_symbol: 'NOPE', p_target_price: 100, p_glide_hours: 2, p_hold_hours: 0, p_announce: null }), { error: 'NO_SUCH_COIN' });
+  // suspend and restore a player: no trading while suspended, balances untouched
+  const cashBefore = (await c.query(`select cash::text from public.wallets where user_id = $1`, [A])).rows[0].cash;
+  assert.deepEqual(await rpc(owner, 'staff_suspend', { p_player: 'tester_one', p_suspended: true, p_note: '  ' }), { error: 'INVALID' });
+  assert.deepEqual(await rpc(owner, 'staff_suspend', { p_player: 'nobody_here', p_suspended: true, p_note: 'alt' }), { error: 'NO_SUCH_PLAYER' });
+  assert.equal((await rpc(owner, 'staff_suspend', { p_player: 'tester_one', p_suspended: true, p_note: 'extra account' })).suspended, true);
+  await assert.rejects(asUser(c, A, () => c.query(`select public.execute_trade($1, 'buy', 1000)`, [tickers[0]])), /SUSPENDED/);
+  assert.equal((await c.query(`select cash::text from public.wallets where user_id = $1`, [A])).rows[0].cash, cashBefore);
+  assert.equal((await rpc(owner, 'staff_suspend', { p_player: 'tester_one', p_suspended: false, p_note: null })).suspended, false);
+  assert.equal((await c.query(`select suspended_at, suspended_note from public.profiles where user_id = $1`, [A])).rows[0].suspended_note, null);
   const audit = (await c.query(`select role, action from xtal_private.operator_audit where role is not null order by id`)).rows.map((r) => `${r.role}:${r.action}`);
-  for (const a of ['moderator:banner_set', 'moderator:banner_clear', 'owner:notice_sent', 'owner:glide_start', 'owner:glide_stop', 'owner:trading_pause', 'owner:trading_resume'])
+  for (const a of ['moderator:banner_set', 'moderator:banner_clear', 'owner:notice_sent', 'owner:glide_start', 'owner:glide_stop', 'owner:trading_pause', 'owner:trading_resume', 'owner:player_suspend', 'owner:player_unsuspend'])
     assert.ok(audit.includes(a), a);
   assert.deepEqual(await invariants(c), []);
 });

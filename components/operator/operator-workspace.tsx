@@ -43,7 +43,9 @@ export function OperatorWorkspace({ snapshot, embedded = false }: { snapshot: Op
     ["Trading", snapshot.trading], ["Market engine", snapshot.engine],
     ["Admission", snapshot.admission], ["Scheduled jobs", snapshot.jobs],
     ["Accounting checks", snapshot.invariants], ["Backup", snapshot.backup],
-  ];
+  // In the staff panel only trading and the engine are live readings; the others are placeholders from before the
+  // queue was removed, so they are left out there.
+  ].slice(0, embedded ? 2 : undefined);
   return (
     <Shell embedded={embedded}>
       {!embedded && <header className="operator-header">
@@ -51,7 +53,7 @@ export function OperatorWorkspace({ snapshot, embedded = false }: { snapshot: Op
           <p>Read-only view of player and system status.</p></div>
         <span className="operator-status">Read only</span>
       </header>}
-      <p className="operator-time">Data observed: <time dateTime={snapshot.observedAt}>{snapshot.observedAt}</time></p>
+      <p className="operator-time">Data observed: <time dateTime={snapshot.observedAt}>{new Date(snapshot.observedAt).toLocaleString()}</time></p>
       <section className="operator-section" aria-labelledby="operator-system-title">
         <div className="operator-section-title"><div><p className="operator-eyebrow">OVERVIEW</p><h2 id="operator-system-title">System status</h2></div></div>
         <dl className="operator-status-grid">{system.map(([label, value]) => <div key={label} className="operator-card"><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
@@ -67,7 +69,7 @@ export function OperatorWorkspace({ snapshot, embedded = false }: { snapshot: Op
       </section>
       {player && <section className="operator-section operator-detail" aria-labelledby="operator-player-title">
         <p className="operator-eyebrow">PLAYER DETAILS</p><h2 id="operator-player-title">{player.username}</h2>
-        <dl className="operator-status-grid"><div className="operator-card"><dt>Account</dt><dd>{player.status}</dd></div><div className="operator-card"><dt>Queue and admission</dt><dd>{player.queue}</dd></div><div className="operator-card"><dt>Portfolio value</dt><dd>{player.netWorth ?? "Unavailable"}</dd></div></dl>
+        <dl className="operator-status-grid"><div className="operator-card"><dt>Account</dt><dd>{player.status}</dd></div>{!embedded && <div className="operator-card"><dt>Queue and admission</dt><dd>{player.queue}</dd></div>}<div className="operator-card"><dt>Portfolio value</dt><dd>{player.netWorth ?? "Unavailable"}</dd></div></dl>
         <h3>Holdings</h3>{player.holdings.length ? <ul>{player.holdings.map((h) => <li key={h.ticker}>{h.ticker}: {h.quantity} · {h.value ?? "Value unavailable"}</li>)}</ul> : <p>No holdings reported.</p>}
         <h3>Recent trades</h3>{player.trades.length ? <ul>{player.trades.map((t) => <li key={t.receipt}>#{t.receipt} · {t.ticker} · {t.side} · <time dateTime={t.time}>{t.time}</time></li>)}</ul> : <p>No trades reported.</p>}
       </section>}

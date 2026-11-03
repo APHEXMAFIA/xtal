@@ -68,7 +68,7 @@ test('real password + TOTP + private cookies + read-only panel + revocation',asy
   assert.equal((await page.request.get(origin+'/api/xtal/snapshot')).status(),200);
   assert.equal((await page.request.post(origin+'/api/operator/inspect',{headers:{origin},data:{}})).status(),403);
   assert.equal((await page.request.post(origin+'/api/operator/sign-in',{headers:{origin:'https://untrusted.invalid'},data:{password}})).status(),403);
-  await page.getByLabel('Operator password',{exact:true}).fill(password);
+  await page.getByLabel('Password',{exact:true}).fill(password);
   await page.getByRole('button',{name:'Continue',exact:true}).click();
   await page.getByLabel('Authenticator code',{exact:true}).waitFor();
   assert.equal((await page.request.post(origin+'/api/operator/inspect',{headers:{origin},data:{}})).status(),403);
@@ -90,7 +90,7 @@ test('real password + TOTP + private cookies + read-only panel + revocation',asy
   assert.equal(result.status(),200);assert.match(result.headers()['cache-control'],/no-store/);
   await c.query(`update xtal_private.operator_identity set enabled=false`);
   await page.getByRole('button',{name:'Refresh',exact:true}).click();
-  await page.getByRole('heading',{name:'Operator access',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Staff sign-in',exact:true}).waitFor();
   assert.equal(await page.getByText('http_fixture',{exact:true}).count(),0);
   await context.close();
 });
