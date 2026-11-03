@@ -27,3 +27,7 @@ Stop safely: `select xtal_private.admin_cancel_losi_timed_event();`, or use the 
 - Existing 10,000-operation concurrent trading/polling, 50 simultaneous polls, reset-during-polling, step/catch-up cap and conservation tests passed. Staff owner/moderator/TOTP/stop/audit checks passed using enabled MFA on the disposable stack only.
 - Chrome against the locally built production app: real synthetic sign-in and authenticated notice route; signed-out notice 401; banner visible at 390/768/1440 with no horizontal overflow or page errors; simulated near-expiry response disappears locally on time. No production player sign-in/order used.
 - Baseline integration hashes match the verified production engine/apply/glide/staff/notice functions. Migration contains its own exact-hash preflight and installs inert. SHA-256: 930aff7e6e5552a8e2f5d66dc2ff7fa0d86ab20609a12a0ec8beedcdc9a9ef2e.
+
+### Compatibility follow-up
+
+Migration 20261103061351_losi_event_legacy_notice.sql (SHA-256 037996f805f0458c55229b7207eac498c7072fd5dd485045551b27592cd3cf04) adds one ordinary notice at activation for clients loaded before this release. Activation retries do not duplicate it; cancellation expires it. The new client uses its persistent banner and suppresses the duplicate pop-up. All 13 event tests passed on the follow-up, including legacy disclosure/retry/cancel. The production build/type checks and 161 app tests passed again. Browser verification checks both the new projection and a response without that field, proving the pre-existing notice path still displays the message.

@@ -42,8 +42,18 @@ export function SiteNotices() {
           marketEvent?: unknown;
         };
         setBanner(n.banner);
-        setMarketEvent(readMarketEvent(n.marketEvent));
-        setNotices(Array.isArray(n.notices) ? n.notices.slice(0, 3) : []);
+        const event = readMarketEvent(n.marketEvent);
+        setMarketEvent(event);
+        setNotices(
+          Array.isArray(n.notices)
+            ? n.notices
+                .filter(
+                  (notice) =>
+                    !event || notice.title !== "One-time LOSI market event",
+                )
+                .slice(0, 3)
+            : [],
+        );
       } else if (r.status === 401) {
         setBanner(null);
         setNotices([]);

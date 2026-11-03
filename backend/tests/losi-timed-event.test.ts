@@ -430,3 +430,34 @@ test("closing a season prevents the event from changing pools", async () => {
     null,
   );
 });
+
+test("old tabs receive exactly one disclosure; retries do not duplicate it and cancellation expires it", async () => {
+  await world();
+  const e = await start();
+  await start();
+  assert.equal(
+    (
+      await one(
+        `select count(*)::int n from xtal_private.notices where title='One-time LOSI market event'`,
+      )
+    ).n,
+    1,
+  );
+  const notice = await one(
+    `select body,expires_at>now() as live from xtal_private.notices where id=$1`,
+    [e.notice_id],
+  );
+  assert.ok(notice.body.includes("Administrator-directed"));
+  assert.ok(notice.body.length <= 280);
+  assert.equal(notice.live, true);
+  await c.query(`select xtal_private.admin_cancel_losi_timed_event()`);
+  assert.equal(
+    (
+      await one(
+        `select expires_at<=clock_timestamp() as expired from xtal_private.notices where id=$1`,
+        [e.notice_id],
+      )
+    ).expired,
+    true,
+  );
+});
