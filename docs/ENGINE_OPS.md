@@ -1,81 +1,82 @@
-# Market engine v2: operations
+# Market engine: operations
 
-The engine is described in `docs/ENGINE_SPEC.md` and the migration is `supabase/migrations/20261028200000_engine_v2.sql`.
-Admin commands run from `backend/` with `XTAL_DATABASE_URL` set (and `--yes` for a remote database). Status:
-**local only**. The engine isn't applied to the XTAL production project.
+The engine is specified in `docs/ENGINE_SPEC.md` (v2 sections 1-14, v3 section 15, v4 swings section 16, the 3 Nov 2026
+retune and comeback floor section 17). It runs in production (`nabjcpynsvmafijknawd`). Admin commands run from
+`backend/` with `XTAL_DATABASE_URL` set (and `--yes` for a remote database).
 
 ## What runs, and when
 
 - **No engine cron.** The market advances inside calls players already make:
   - authenticated `get_market` polls (non-blocking try);
-  - every trade (`execute_trade`), which waits so it always trades on the up-to-date price.
-- **Steps:**
-  - 30-second steps, tied to the database clock (`now()`); polling faster can't create more steps;
-  - more than 10 missed steps (5 minutes) apply one capped catch-up instead.
-- **pg_cron jobs left** (`jobs on`):
-  - `xtal-season-clock` at :01 hourly: the Sunday reset;
-  - `xtal-invariants` at :31 hourly: reconcile;
-  - `xtal-cleanup` daily.
-- **Removed jobs:** the old rotation and leaderboard jobs are gone. The leaderboard now refreshes lazily: at most once
-  per 60 seconds, on read.
+  - every trade (`execute_trade`) and comeback claim (`claim_comeback`), which wait up to 1 s for the engine lock so
+    they act on an up-to-date price. If the lock isn't free in 1 s the call goes ahead at the current prices and one
+    `engine_errors` row records the skipped advance.
+- **Steps:** 15-second steps tied to the database clock (`now()`); polling faster can't create more steps. After hours
+  (22:00-07:00 Los Angeles) only every 8th step is eligible.
+- **Quiet periods:** more than 20 missed steps (5 minutes) apply one catch-up instead, at most
+  `swing_catchup_cap_bps` per coin (500 = 5% since 3 Nov 2026; 20% before). Because the engine only moves when
+  someone polls, anything that must happen step by step (an event, a glide) only advances while players are online.
+- **Events:** 5-8 a day between 08:00 and 21:00 Los Angeles, at most two per coin in opposite halves of the day, each
+  announced 5 minutes ahead with the direction hidden (`get_market.events`, shown on the ticker cards).
+- **pg_cron jobs** (`jobs on`): `xtal-season-clock` at :01 hourly (the Sunday reset), `xtal-invariants` at :31 hourly
+  (reconcile), `xtal-cleanup` daily. The leaderboard refreshes lazily, at most once per 60 seconds, on read.
 
-## Kill switch
+## Kill switches
 
 ```bash
 npx tsx scripts/admin.ts engine off        # market freezes; trades and reads keep working
 npx tsx scripts/admin.ts engine on         # never replays a backlog (the baseline moved while it was off)
 npx tsx scripts/admin.ts engine status     # config, regime, last step time, errors in the last day
+npx tsx scripts/admin.ts engine set events_enabled false   # no more big moves (takes effect immediately)
 ```
 
-While it's off, the game is a pure player-to-player market. Turning it on applies at most normal 30-second steps
-from then on.
+Comeback floor: `update public.config set value = 0 where key = 'COMEBACK_FLOOR_CASH'` turns claims off. Claims already
+made stay in the ledger (append-only) and stay reconciled.
 
 ## Halt trading
 
-`season halt` / `season resume`. While trading is halted the engine is a no-op too: the baseline moves forward and
-nothing moves. Resume runs the invariant check first and refuses if anything is off.
+`season halt` / `season resume`. While trading is halted the engine and comeback claims are no-ops too. Resume runs
+the invariant check first and refuses if anything is off.
 
 ## Tuning
 
 ```bash
-npx tsx scripts/admin.ts engine set p_jump_bps 2500
+npx tsx scripts/admin.ts engine set swing_catchup_cap_bps 500
 ```
 
-The table's CHECK constraints refuse unsafe values:
-- `p_bias_bps` must stay between 5000 and 6000, so never above 0.60;
-- jumps can't exceed 400 bps;
-- catch-up can't exceed 500 bps;
-- the band can't exceed 4000 bps.
-
-Change settings at the Sunday reset when possible, so a week stays fair.
+- The table's CHECK constraints refuse unsafe values (jumps above 400 bps, catch-up above 5000 bps, band down above
+  8000 bps, bad event kinds).
+- **Event settings** (`events_*`, `event_*`) reshape the current day's schedule immediately: change them between 21:05
+  and 07:45 Los Angeles time, never while a warning or event is showing.
+- **Band settings** (`band_bps`, `band_up_bps`) reach pools only at the next season open (pools keep the limits set when
+  the season opened). Change them at the Sunday reset.
+- **Never change `step_seconds` mid-season**: nothing rebases the step baseline.
+- `admin.ts engine set` warns about the last three cases.
 
 ## Failure behavior
 
 | Situation | What happens | What to do |
 |---|---|---|
-| Engine throws | The move rolls back. One row goes to `xtal_private.engine_errors` (at most 1 per minute, last 500 kept). The market freezes; reads and trades continue. | `engine status` shows the error count. Read `select * from xtal_private.engine_errors order by id desc limit 5`. Fix, then nothing else is needed: the next call resumes. |
-| Reconcile finds a violation | `run_invariant_check` halts trading **and** turns the engine off, and writes an `invariant_violation` alert with the details. | Read the alert (`alerts`). Fix the data with a reviewed SQL change, then `season resume` (which re-checks), then `engine on`. |
+| Engine throws | The move rolls back. One row goes to `xtal_private.engine_errors` (at most 1 per minute, last 500 kept). Reads and trades continue at current prices. | `engine status` shows the error count. Read `select * from xtal_private.engine_errors order by id desc limit 5`. Fix; the next call resumes. |
+| Engine lock busy for 1 s | The trade, claim or read goes ahead without advancing; `engine_errors` shows `lock timeout`. | Nothing, unless it repeats: then look for a long-running transaction in `pg_stat_activity`. |
+| Reconcile finds a violation | `run_invariant_check` halts trading **and** turns the engine off, and writes an `invariant_violation` alert. | Read the alert (`alerts`). Fix the data with a reviewed SQL change, then `season resume` (which re-checks), then `engine on`. |
 | 20+ clients hit a due step | One call gets the lock and applies it; the rest return the current state. The unique key on engine ledger rows is the backstop. | Nothing. |
-| Server down for days | The first call afterwards applies one catch-up, capped at 3% per ticker. | Nothing. |
+| Nobody online for hours | The first call afterwards applies one catch-up, at most 5% per coin. | Nothing. |
 | Clock goes backwards | `cur <= last_step_no`, so nothing happens until time catches up. | Nothing. |
 | Reset while advancing | Both take the same locks (season, then engine), so one waits for the other. | Nothing. |
 
-## Checks reconcile adds (spec section 7)
+## Bringing one coin back to a price
 
-- **(c)** every engine step and catch-up sums to zero (`engine_step_zero_sum`);
-- **(d)** each pool's `rot_net` equals its engine history in the ledger, with old `rotation` rows included
-  (`rot_net_vs_ledger`), and stays within ±`rot_limit`.
+Use the glide (`admin_engine_glide(symbol, price, glide, hold)`, or Start glide on the owner panel), which steers the
+coin's swing target and lets normal steps walk it there over hours. Don't build one-off step-by-step events: the
+3 Nov 2026 LOSI event applied 1 of its 60 steps because it ran at night, when polls were more than 5 minutes apart and
+every call took the catch-up path (docs/LOSI_TIMED_EVENT.md).
 
-The existing checks (a) closed economy and (b) coin conservation are unchanged, because engine moves never change
-total pool cash or coins.
+## What reconcile checks
 
-## Rollback
-
-- **Soft:** `engine off`. Reads, trades and the leaderboard keep working.
-- **Remove the engine but keep its history:** replace `get_market` and `execute_trade` with versions that don't call
-  `advance_market`. Engine ledger rows stay; they're history, and reconcile keeps them consistent.
-- **The old per-minute rotation is gone:** its function and `pool_rotation` table are dropped, and its net cash now
-  lives in `pools.rot_net`. Bringing it back would mean restoring those from migration `20261028003641`.
-- **When to activate:** prefer a season boundary (the Sunday reset). Mid-week activation is acceptable only with the
-  kill switch ready and reconcile passing. The migration carries a running season's rotation history over into
-  `rot_net`, and its band widens from 20% to 30%.
+- (a) closed economy: wallets + pools + burned fees = grants + comebacks + seeds;
+- (b) coin conservation; wallets, holdings and pools match the ledger;
+- start cash = the season grant + the player's comeback top-ups, and every `comeback` ledger row has exactly one claim
+  record;
+- (c) every engine step and catch-up sums to zero (`engine_step_zero_sum`);
+- (d) each pool's `rot_net` equals its engine history (old `rotation` rows included) and stays inside its band.

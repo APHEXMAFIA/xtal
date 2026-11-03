@@ -13,7 +13,17 @@ const sample = Number(process.env.SIM_SAMPLE ?? 240);   // record prices every N
 async function main() {
   const c = await connect();
   const { seasonId, tickers } = await freshSeason(c, nTickers);
-  if (override) await c.query(`update xtal_private.engine_config set ${override}`);
+  if (override) {
+    // "key = value, key = value" over engine_config columns only; values are bound, never pasted into SQL.
+    const cols = new Set((await c.query(`select column_name from information_schema.columns
+                                          where table_schema = 'xtal_private' and table_name = 'engine_config'`)).rows.map((r) => r.column_name));
+    const pairs = override.split(/,(?![^\[]*\])/).map((kv) => kv.split('=').map((x) => x.trim())).filter((kv) => kv[0]);
+    for (const [k, v] of pairs) {
+      if (!cols.has(k) || v === undefined) throw new Error(`override: unknown engine_config column or missing value: ${k}`);
+      const cast = (v.startsWith('[') || v.startsWith("'[")) ? '::jsonb' : /^(true|false)$/.test(v) ? '::boolean' : '::numeric';
+      await c.query(`update xtal_private.engine_config set ${k} = $1${cast}`, [v.replace(/^'|'$/g, '')]);
+    }
+  }
   const cfg = (await c.query(`select step_seconds, ah_every_steps, ah_start_hour, ah_end_hour from xtal_private.engine_config`)).rows[0];
   const ss = cfg.step_seconds as number;
   const start = Number((await c.query(`select floor(extract(epoch from timestamptz '2026-11-02 08:00 America/Los_Angeles') / $1)::bigint s`, [ss])).rows[0].s);

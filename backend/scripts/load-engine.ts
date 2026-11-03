@@ -5,7 +5,7 @@
 // calls per second, p50/p95 latency of get_market and trades, engine transactions and rows written.
 // Then measures one catch-up after a 3-day gap. Refuses any non-local database.
 import pg from 'pg';
-import { addPlayer, closeAll, connect, freshSeason, local } from '../tests/helpers.ts';
+import { addPlayer, closeAll, connect, freshSeason, local, sessionOf } from '../tests/helpers.ts';
 
 const CLIENTS = Number(process.argv[2] ?? 30);
 const MINUTES = Number(process.argv[3] ?? 10);
@@ -18,14 +18,17 @@ await setup.query(`update public.config set value = case key when 'START_BALANCE
 const users: string[] = [];
 for (let i = 0; i < CLIENTS; i++) users.push(await addPlayer(setup, `load_${i}`));
 await setup.query(`update xtal_private.engine_config set engine_enabled = true`);
-await setup.query(`update xtal_private.market_state set last_step_no = floor(extract(epoch from now()) / 30)::bigint`);
+// Step length from the live config (15 s since engine v3; this script assumed 30 s before 3 Nov 2026).
+const STEP_S = Number((await setup.query(`select step_seconds from xtal_private.engine_config`)).rows[0].step_seconds);
+await setup.query(`update xtal_private.market_state set last_step_no = floor(extract(epoch from now()) / $1)::bigint`, [STEP_S]);
 
 const pool = new pg.Pool({ connectionString: local().DB_URL, max: 15 });
 async function asPlayer<T>(user: string, sql: string, params: unknown[]): Promise<T> {
   const k = await pool.connect();
   try {
     await k.query('begin');
-    await k.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: user, role: 'authenticated' })]);
+    // The launch gate requires the JWT's session_id to be a live auth.sessions row, as for a real sign-in.
+    await k.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: user, role: 'authenticated', session_id: sessionOf(user) })]);
     await k.query('set local role authenticated');
     const r = await k.query(sql, params);
     await k.query('commit');
@@ -84,7 +87,7 @@ console.log(JSON.stringify({
   trade: { n: lat.trade.length, p50_ms: pct(lat.trade, 0.5), p95_ms: pct(lat.trade, 0.95), business_rejections: rejected },
   errors,
   engine_steps_that_moved: after.steps - before.steps,
-  steps_possible: Math.floor(secs / 30),
+  steps_possible: Math.floor(secs / STEP_S),
   catchups: after.catchups - before.catchups,
   rows_written: { ledger: after.ledger - before.ledger, price_ticks: after.ticks - before.ticks },
   engine_errors: after.engine_errors,
@@ -92,7 +95,8 @@ console.log(JSON.stringify({
 }, null, 2));
 
 // Test 20: one catch-up after a 3-day gap.
-await setup.query(`update xtal_private.market_state set last_step_no = floor(extract(epoch from now()) / 30)::bigint - 8640`);
+// A 3-day gap in steps of the configured length.
+await setup.query(`update xtal_private.market_state set last_step_no = floor(extract(epoch from now()) / $1)::bigint - $2`, [STEP_S, Math.round(3 * 86400 / STEP_S)]);
 const t0 = performance.now();
 const r = await asPlayer<{ m: any }>(users[0], 'select public.get_market($1) m', ['0']);
 console.log(JSON.stringify({ label: 'local, catch-up after a 3-day gap', get_market_ms: +(performance.now() - t0).toFixed(1),

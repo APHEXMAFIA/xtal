@@ -608,3 +608,64 @@ wider band), `events_enabled`, `tempo_enabled`, `engine_enabled`.
 **Known effects.** The player price-band pause (`PRICE_BAND_BPS` 2500 over 5 minutes) triggers readily on a
 crash or spike. Events and legs still only play out while someone is making calls; an absence ends in one catch-up
 capped at 20%.
+
+## 17. 3 Nov 2026: retune, maintenance and the comeback floor
+
+Migrations `20261103180000_engine_retire_event_wrappers.sql`, `20261103190000_engine_daytime_events.sql`,
+`20261103200000_comeback_floor.sql`. Requested by the owner mid-season: more stakes, but safer. Measured in production
+after 1.5 days of season 1: 22 ranked players, returns from -79% to +235% (top 10% above +141%), so stakes were already
+high; the unsafe parts were the overnight catch-up (one +20% jump on the first poll after a 7-hour gap) and that a
+player who went broke had nothing to do until Sunday. So volatility moves to the hours players can see it, and a floor
+keeps everyone in the game.
+
+| Setting | v4 | 3 Nov 2026 |
+|---|---|---|
+| events per day (4 coins) | `events_min`..`events_max` 3-6, at most 1 per coin, so 3.8 on average | **5-8**, `events_per_coin` **2** (opposite halves of the day), 6.5 on average |
+| event kinds | crash 8-25 min 30-50% (40), spike 8-20 min 30-50% (12), run 20-90 min 10-25% 45% up (48) | **crash 18-35 min 25-40% (30), spike 14-25 min 25-40% (20), run 30-90 min 15-30% 50% up (50)** |
+| warning | 4 minutes | **5 minutes**, now shown on the ticker cards |
+| event-minutes per day | about 133 | **about 275** |
+| share of events going up | 35% | **46%** (a warning no longer says "probably a crash") |
+| catch-up cap | 2000 bps | **500 bps** |
+
+**Why slower events.** A 50% move in 8 minutes ran about 2% per step, so its 5-minute move was about 35% and the first
+player trade tripped the 25%/5-minute price-band pause, freezing trading in the coin at the most interesting moment.
+The new kinds keep an event coin's 5-minute move under 25% (tested: at most 5% of events reach it).
+
+**Scheduling.** `engine_day_events` with `events_per_coin = 2`: the first pass gives each coin one event, alternating
+morning and afternoon in draw order; the second pass gives coins a second event in the other half. Morning events end
+by `14:30 - event_warn_minutes`, afternoon events start at 14:30 or later, so one coin's flags never overlap.
+`events_per_coin = 1` reproduces the v4 schedule exactly (tested over 365 days and three secrets).
+
+**Donors.** `max_jump_bps` now caps every pool in a jump, not just the mover: only donors that can pay a full
+`max_jump_bps` share inside their band take part, the amount is capped at `max_jump_bps` of the donors' cash, each donor
+pays the floor of its share, and the mover receives exactly what the donors pay. A coin sitting at its band edge
+therefore no longer blocks every other coin's moves in that direction. Random draws are unchanged.
+
+**Lock waits.** `advance_market` has `lock_timeout = 1s`: a trade or claim that can't get the engine lock in a second
+goes ahead at current prices (the error is caught and logged) instead of waiting into a statement timeout.
+
+**LOSI event retired.** `engine_step` / `engine_catchup` / `advance_market` no longer go through the one-time event's
+wrappers (the event expired after applying 1 of 60 steps; see docs/LOSI_TIMED_EVENT.md). The event's table, notices and
+helper functions remain as inert history.
+
+**Defaults = production.** The `tiers` and `poll_quiet_ms` column defaults now equal production, and every setting
+above has a matching default. Test and simulator databases rebuild `engine_config` from defaults; before this they ran
+v2's smaller tiers (mean jump about 57 bps instead of about 116 bps), so every simulation used to tune v3 and v4
+showed a market about half as jumpy as production.
+
+**Comeback floor.** `COMEBACK_FLOOR_CASH` (1000 = 10 XT; 0 = off). A player whose net worth (cash plus the after-fee sale
+value of every full holding, the leaderboard valuation) is below the floor can call `claim_comeback()` once per Los
+Angeles day. It credits `floor - net worth` as cash and adds the same amount to `wallets.start_cash`, writes a
+`comeback` ledger row and an `xtal_private.comeback_claims` record. Season return stays (net worth - everything given) /
+everything given. With the 50 XT start a first claim lands a broke player between about -83% and -80%: it can reorder
+players who are all below the floor, but a claimant never passes anyone who stayed at 10 XT or more, and every later
+claim lowers the claimant's return further (the given amount grows, the floor doesn't). `check_invariants` counts comeback money
+with grants and requires start cash = grant + comebacks and one claim record per comeback row. Known tradeoff: a second
+account could farm 10 XT a day; extra accounts are already against the rules.
+
+**Not changed mid-season:** `band_bps` / `band_up_bps` (pools keep their season-open limits), `POOL_SEED_CASH`,
+`START_BALANCE`, `step_seconds`.
+
+**Rollback.** Events and catch-up: `events_per_coin = 1, events_min = 3, events_max = 6, event_warn_minutes = 4,
+event_kinds = [[40,8,25,3000,5000,0],[12,8,20,3000,5000,100],[48,20,90,1000,2500,45]], swing_catchup_cap_bps = 2000`
+(at night), or `events_enabled = false`. Floor: `COMEBACK_FLOOR_CASH = 0`.

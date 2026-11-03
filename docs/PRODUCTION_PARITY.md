@@ -33,15 +33,18 @@ them:
 
 ```sql
 update public.config set value = 60, updated_at = now() where key = 'JOIN_RATE_LIMIT';
-update xtal_private.engine_config set poll_quiet_ms = 15000;
 ```
+
+(`poll_quiet_ms = 15000` was the second hand-set value until `20261103180000_engine_retire_event_wrappers.sql`, which
+sets it and makes it the column default.)
 
 The test harness overwrites `public.config` with its own values in `wipe()`, so tests don't depend on them.
 
 ## Checking parity
 
 Run `backend/scripts/schema-fingerprint.sql` on production (read-only) and on a database freshly reset from this
-repo, with the two values above applied. Then compare the group hashes. On 2026-11-02 every group matched.
+repo, with the value above applied. Then compare the group hashes. On 2026-11-02 every group matched; re-run it after
+every release (the 3 Nov 2026 engine retune and comeback floor add objects, so the count below is from 2 Nov).
 
 The script covers functions, columns, constraints, indexes, triggers, policies, grants, config and engine config: 808
 objects. It skips `rls_auto_enable()`, a function Supabase creates on hosted projects only.
