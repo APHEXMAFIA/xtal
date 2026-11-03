@@ -10,6 +10,7 @@ import {
   friendActionMessage,
   SocialFault,
   definiteRefusals,
+  usernameFromInput,
   unavailableFriendsSource,
   validateFriends,
   validateLookup,
@@ -38,7 +39,9 @@ export function FriendsPage({
     [lookup, setLookup] = useState<PlayerLookup | null | undefined>(undefined),
     [searching, setSearching] = useState(false),
     [busy, setBusy] = useState(false),
-    [mustRefresh, setMustRefresh] = useState(false);
+    [mustRefresh, setMustRefresh] = useState(false),
+    [confirming, setConfirming] = useState("");
+  const autoSearched = useRef(false);
   const [selected, setSelected] = useState<{
     player: SocialPlayer;
     trigger: HTMLButtonElement;
@@ -77,9 +80,15 @@ export function FriendsPage({
       actionRequest.current?.abort();
     };
   }, [load]);
-  async function search(event: React.FormEvent) {
-    event.preventDefault();
-    const name = query.trim().toLowerCase();
+  useEffect(() => {
+    if (!data || autoSearched.current || !initialUsername) return;
+    autoSearched.current = true;
+    if (exactUsername(usernameFromInput(initialUsername))) void search(undefined, initialUsername);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, initialUsername]);
+  async function search(event?: React.FormEvent, typed = query) {
+    event?.preventDefault();
+    const name = usernameFromInput(typed);
     setMessage("");
     if (!exactUsername(name)) {
       setMessage(
@@ -196,19 +205,31 @@ export function FriendsPage({
     );
   }
   const disabled = busy || mustRefresh;
+  // Remove and Block take a second tap, so one slip can't end a friendship.
   function action(
     label: string,
     kind: FriendAction["kind"],
     p: SocialPlayer,
     requestId?: string,
   ) {
+    const careful = kind === "remove" || kind === "block";
+    const armed = careful && confirming === `${kind}:${p.id}`;
     return (
       <button
         type="button"
         disabled={disabled}
-        onClick={() => void act(kind, p, requestId)}
+        className={armed ? "friend-confirm" : undefined}
+        aria-label={armed ? `Confirm: ${label.toLowerCase()} ${p.username}` : undefined}
+        onClick={() => {
+          if (careful && !armed) {
+            setConfirming(`${kind}:${p.id}`);
+            return;
+          }
+          setConfirming("");
+          void act(kind, p, requestId);
+        }}
       >
-        {label}
+        {armed ? `Confirm ${label.toLowerCase()}` : label}
       </button>
     );
   }
@@ -401,7 +422,8 @@ export function FriendsPage({
                     </ul>
                   ) : (
                     <p>
-                      No friends yet. Search for a player to send a request.
+                      No friends yet. Search for a username above, or tap a
+                      player’s name on the Leaderboard and choose Add friend.
                     </p>
                   )}
                 </section>

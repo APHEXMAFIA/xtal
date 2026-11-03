@@ -27,5 +27,5 @@ export default async function Friends({
       />
     );
   }
-  return <LiveAccount page="friends" />;
+  return <LiveAccount page="friends" initialUsername={query.username} />;
 }

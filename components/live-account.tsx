@@ -52,8 +52,10 @@ export const liveProfileSource: ProfileSource = {
 };
 export function LiveAccount({
   page,
+  initialUsername,
 }: {
   page: "profile" | "settings" | "friends";
+  initialUsername?: string;
 }) {
   const [profile, setProfile] = useState<WireProfile | null>(null),
     [error, setError] = useState(""),
@@ -129,7 +131,11 @@ export function LiveAccount({
       {page === "profile" ? (
         <ProfilePage preview={false} source={liveProfileSource} />
       ) : page === "friends" ? (
-        <FriendsPage username={profile.username} source={liveFriendsSource} />
+        <FriendsPage
+          username={profile.username}
+          source={liveFriendsSource}
+          initialUsername={typeof initialUsername === "string" ? initialUsername.slice(0, 40) : ""}
+        />
       ) : (
         <SettingsPage
           preview={false}

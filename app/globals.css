@@ -2235,3 +2235,8 @@ html[data-density="compact"] .ticker-card .trend { height:72px; }
   .linked-app-actions { width:100%; }
   .linked-app-actions .button { flex:1; }
 }
+/* Player card: Add friend next to Open Friends. */
+.public-player-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.public-player-actions .button { flex:1; min-width:140px; }
+.public-player-status { min-height:20px; margin-top:12px; font-size:13px; color:var(--muted); }
+.friend-row button.friend-confirm { border-color:var(--red); color:var(--red); font-weight:800; }

@@ -1,5 +1,6 @@
 "use client";
 import { PlayerSummaryDialog } from "./player-summary";
+import { liveFriendsSource } from "@/lib/social-live";
 import type { PlayerSummary } from "@/lib/social";
 import { validateCashRanking, type CashStanding } from "@/lib/cash-leaderboard";
 import Link from "next/link";
@@ -520,6 +521,7 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
           player={publicProfile.player}
           trigger={publicProfile.trigger}
           preview={!!reviewOnly}
+          social={reviewOnly ? undefined : liveFriendsSource}
           onClose={() => setPublicProfile(null)}
         />
       )}

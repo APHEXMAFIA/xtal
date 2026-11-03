@@ -1,8 +1,15 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { formatRank, formatReturn, returnDirection } from "@/lib/profile";
-import type { PlayerSummary } from "@/lib/social";
+import {
+  addFriend,
+  addFriendMessages,
+  definiteRefusals,
+  SocialFault,
+  type FriendsSource,
+  type PlayerSummary,
+} from "@/lib/social";
 export function PlayerSummaryDialog({
   player,
   trigger,
@@ -10,6 +17,7 @@ export function PlayerSummaryDialog({
   context = "Current season",
   rankLabel = "Season rank",
   preview = false,
+  social,
 }: {
   player: PlayerSummary;
   trigger: HTMLButtonElement;
@@ -17,8 +25,39 @@ export function PlayerSummaryDialog({
   context?: string;
   rankLabel?: string;
   preview?: boolean;
+  // When given, the card offers "Add friend" (live leaderboard). Absent on Friends and in previews.
+  social?: FriendsSource;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [adding, setAdding] = useState(false),
+    [added, setAdded] = useState(false),
+    [status, setStatus] = useState("");
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  async function add() {
+    if (!social || adding) return;
+    setAdding(true);
+    setStatus("");
+    const controller = new AbortController();
+    request.current = controller;
+    try {
+      const outcome = await addFriend(social, player.username, controller.signal);
+      if (controller.signal.aborted) return;
+      setStatus(addFriendMessages[outcome]);
+      setAdded(outcome !== "unavailable" && outcome !== "blocked-by-you");
+    } catch (e) {
+      if (controller.signal.aborted) return;
+      setStatus(
+        e instanceof SocialFault && e.kind === "session"
+          ? "Your session has ended. Sign in again."
+          : e instanceof SocialFault && e.code && definiteRefusals[e.code]
+            ? definiteRefusals[e.code]
+            : "The request could not be confirmed. Check Friends before trying again.",
+      );
+    } finally {
+      if (!controller.signal.aborted) setAdding(false);
+    }
+  }
   useEffect(() => {
     const node = dialog.current!,
       overflow = document.body.style.overflow;
@@ -73,12 +112,27 @@ export function PlayerSummaryDialog({
           </dd>
         </div>
       </dl>
-      <Link
-        className="button secondary-button"
-        href={`/friends?${preview ? "preview=1&" : ""}username=${encodeURIComponent(player.username)}`}
-      >
-        Open Friends
-      </Link>
+      <div className="public-player-actions">
+        {social && (
+          <button
+            type="button"
+            className="button"
+            disabled={adding || added}
+            onClick={() => void add()}
+          >
+            {adding ? "Adding…" : added ? "Added" : "Add friend"}
+          </button>
+        )}
+        <Link
+          className="button secondary-button"
+          href={`/friends?${preview ? "preview=1&" : ""}username=${encodeURIComponent(player.username)}`}
+        >
+          Open Friends
+        </Link>
+      </div>
+      <p className="public-player-status" role="status">
+        {status}
+      </p>
     </dialog>
   );
 }

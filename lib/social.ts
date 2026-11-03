@@ -191,3 +191,44 @@ export function friendActionMessage(
     ? "List updated. The request is still pending."
     : "Request is no longer pending.";
 }
+// What a player types into a username box: tolerate "@name", spaces and capitals; the server matches exactly.
+export const usernameFromInput = (s: string) =>
+  s.trim().replace(/^@+/, "").trim().toLowerCase();
+
+export type AddFriendOutcome =
+  | "sent"
+  | "friends"
+  | "already-friends"
+  | "already-sent"
+  | "blocked-by-you"
+  | "unavailable";
+export const addFriendMessages: Record<AddFriendOutcome, string> = {
+  sent: "Friend request sent.",
+  friends: "You are now friends.",
+  "already-friends": "You are already friends.",
+  "already-sent": "Request already sent. Waiting for them to accept.",
+  "blocked-by-you": "You blocked this player. Unblock them on Friends first.",
+  unavailable: "This player can’t be added right now.",
+};
+// One tap from a player card: look the player up, then send a request. If they already asked you, the
+// server turns the request into an acceptance, so this also accepts. Outcomes come from the server's answer.
+export async function addFriend(
+  source: FriendsSource,
+  username: string,
+  signal: AbortSignal,
+): Promise<AddFriendOutcome> {
+  const look = validateLookup(await source.find(username, signal));
+  if (!look) return "unavailable";
+  if (look.relationship === "friend") return "already-friends";
+  if (look.relationship === "outgoing") return "already-sent";
+  if (look.relationship === "blocked") return "blocked-by-you";
+  const next = validateFriends(
+    await source.act(
+      { kind: "request", targetId: look.player.id, idempotencyKey: crypto.randomUUID() },
+      signal,
+    ),
+  );
+  if (next.friends.some((p) => p.id === look.player.id)) return "friends";
+  if (next.outgoing.some((r) => r.player.id === look.player.id)) return "sent";
+  return "unavailable";
+}
