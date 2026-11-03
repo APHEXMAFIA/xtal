@@ -1,6 +1,8 @@
-// POST /link/prism/start (form button in Settings) — begins linking a Prism account: records the
+// POST /link/prism/start (fetch from the Settings button) — begins linking a Prism account: records the
 // encrypted PKCE verifier under the hash of a fresh state, keeps the state in a short-lived HttpOnly
-// cookie, and sends the player to Prism's Allow page. Same-site form posts only.
+// cookie, and answers {location} for the page to open (Prism's Allow page, or a Settings result).
+// Not a form redirect: the site-wide CSP `form-action 'self'` blocks a form whose redirect leaves the site.
+// Same-site requests only.
 import { NextResponse } from 'next/server';
 import { sameOrigin } from '@/lib/server/http';
 import { LINK_STATE_COOKIE, authorizeUrl, newLinkSecrets, prismConfig, seal, sha256hex } from '@/lib/server/prism';
@@ -8,11 +10,7 @@ import { currentUserId, secretClient, userClient } from '@/lib/server/supabase';
 
 export async function POST(request: Request) {
   const cfg = prismConfig();
-  const to = (path: string) => {
-    const res = NextResponse.redirect(new URL(path, cfg?.redirectUri ?? request.url), 303);
-    res.headers.set('Cache-Control', 'no-store');
-    return res;
-  };
+  const to = (path: string) => NextResponse.json({ location: new URL(path, cfg?.redirectUri ?? request.url).href }, { headers: { 'Cache-Control': 'no-store' } });
   if (!sameOrigin(request)) return new Response(null, { status: 403 });
   if (!cfg) return to('/settings?prism=unavailable');
   const uid = await currentUserId(await userClient());
@@ -24,8 +22,7 @@ export async function POST(request: Request) {
   if (error) return to(`/settings?prism=${error.message === 'RATE_LIMITED' ? 'rate_limited' : 'error'}`);
   if (data === 'ALREADY_LINKED') return to('/settings?prism=already_linked_here');
   if (data !== 'STARTED') return to('/settings?prism=unavailable');
-  const res = NextResponse.redirect(authorizeUrl(cfg, state, challenge), 303);
-  res.headers.set('Cache-Control', 'no-store');
+  const res = NextResponse.json({ location: authorizeUrl(cfg, state, challenge) }, { headers: { 'Cache-Control': 'no-store' } });
   res.cookies.set(LINK_STATE_COOKIE, state, {
     httpOnly: true, sameSite: 'lax', secure: cfg.redirectUri.startsWith('https:'), path: '/link/prism', maxAge: 600,
   });

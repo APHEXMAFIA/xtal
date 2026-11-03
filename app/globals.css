@@ -14,6 +14,7 @@
   --strong-line: #a0a0a0;
   --green: #087b48;
   --red: #bd3030;
+  --prism: #6d28d9;
   --radius-card: 18px;
   --radius-control: 8px;
   --sidebar-width: 224px;
@@ -2216,4 +2217,21 @@ html[data-density="compact"] .ticker-card .trend { height:72px; }
  .friend-actions button { flex:1; }
  .friend-row .account-initial { width:32px; height:32px; min-width:32px; }
  .public-player-stats dd { font-size:22px; }
+}
+/* Settings → Linked apps (Prism). Purple is Prism's colour, used only for its own button and mark. */
+.settings-linked { margin-top:34px; }
+.settings-linked h2 { font-size:19px; }
+.linked-app { display:flex; align-items:center; gap:14px; margin:16px 0 8px; padding:16px; border:1px solid var(--line); border-radius:12px; }
+.linked-app-mark { flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:10px; background:var(--prism); color:#fff; font-weight:800; font-size:18px; }
+.linked-app-text { flex:1; min-width:0; }
+.linked-app-text strong { display:block; font-size:14px; }
+.linked-app-text span { display:block; margin-top:2px; font-size:12px; line-height:1.5; color:var(--muted); overflow-wrap:anywhere; }
+.linked-app-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+.prism-button { background:var(--prism); border-color:var(--prism); color:#fff; }
+.prism-button:focus-visible { outline:3px solid #c4b5fd; outline-offset:2px; }
+.settings-linked .linked-app-status { min-height:18px; font-size:12px; color:var(--muted); }
+@media (max-width:640px) {
+  .linked-app { flex-wrap:wrap; }
+  .linked-app-actions { width:100%; }
+  .linked-app-actions .button { flex:1; }
 }

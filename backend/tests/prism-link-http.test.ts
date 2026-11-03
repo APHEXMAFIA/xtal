@@ -134,12 +134,17 @@ async function go(jar: Jar, url: string, init: RequestInit = {}) {
   if (url.startsWith(APP)) absorb(jar, r);
   return r;
 }
-const startLink = (jar: Jar, origin = APP) => go(jar, APP + '/link/prism/start', { method: 'POST', headers: { origin, 'content-type': 'application/x-www-form-urlencoded' } });
+// The Settings button's request: the server answers {location} (Prism's Allow page or a Settings result).
+async function startLink(jar: Jar, origin = APP) {
+  const r = await go(jar, APP + '/link/prism/start', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' });
+  const location = r.status === 200 ? ((await r.json()).location as string) : '';
+  return { status: r.status, cookies: r.headers.getSetCookie(), location };
+}
 // Start, let the fake Prism answer, follow back to XTAL. Returns XTAL's final redirect target.
 async function linkFlow(jar: Jar) {
   const s = await startLink(jar);
-  assert.equal(s.status, 303);
-  const toPrism = s.headers.get('location')!;
+  assert.equal(s.status, 200);
+  const toPrism = s.location;
   const p = await fetch(toPrism, { redirect: 'manual' });
   assert.equal(p.status, 302, await p.text());
   const back = await go(jar, p.headers.get('location')!);
@@ -155,15 +160,15 @@ test('link: PKCE S256 request, state cookie, server-side code swap, encrypted ke
   const a = await player('prism_route_a');
   assert.deepEqual(JSON.parse((await status(a.jar)).text).prism, { available: true, linked: false });
   const s = await startLink(a.jar);
-  const sc = s.headers.getSetCookie().find((x) => x.startsWith('xtal_prism_state='))!;
+  const sc = s.cookies.find((x) => x.startsWith('xtal_prism_state='))!;
   assert.match(sc, /HttpOnly/i);
   assert.match(sc, /Path=\/link\/prism/i);
   assert.match(sc, /SameSite=lax/i);
-  const q = new URL(s.headers.get('location')!).searchParams;
+  const q = new URL(s.location).searchParams;
   assert.deepEqual([q.get('client_id'), q.get('redirect_uri'), q.get('code_challenge_method')], ['xtal-dev', REDIRECT, 'S256']);
   assert.match(q.get('state')!, /^[A-Za-z0-9_-]{43}$/);
   assert.match(q.get('code_challenge')!, /^[A-Za-z0-9_-]{43}$/);
-  const p = await fetch(s.headers.get('location')!, { redirect: 'manual' });
+  const p = await fetch(s.location, { redirect: 'manual' });
   const back = await go(a.jar, p.headers.get('location')!);
   assert.equal(new URL(back.headers.get('location')!).searchParams.get('prism'), 'linked');
   assert.equal(back.headers.get('referrer-policy'), 'no-referrer');
@@ -182,7 +187,7 @@ test('link: PKCE S256 request, state cookie, server-side code swap, encrypted ke
   assert.equal(fake.tokenCalls, 1);
   // starting again while linked
   const s2 = await startLink(a.jar);
-  assert.equal(new URL(s2.headers.get('location')!).searchParams.get('prism'), 'already_linked_here');
+  assert.equal(new URL(s2.location).searchParams.get('prism'), 'already_linked_here');
 });
 
 test('cancel, Prism already linked, refused code: nothing is linked', { skip }, async () => {
@@ -201,13 +206,13 @@ test('state is bound to the browser and the account: tampered, missing, another 
   const a = await player('prism_route_a'), b = await player('prism_route_b');
   // tampered state
   const s = await startLink(a.jar);
-  const p = await fetch(s.headers.get('location')!, { redirect: 'manual' });
+  const p = await fetch(s.location, { redirect: 'manual' });
   const cb = new URL(p.headers.get('location')!);
   cb.searchParams.set('state', 'x'.repeat(43));
   assert.equal(new URL((await go(a.jar, cb.toString())).headers.get('location')!).searchParams.get('prism'), 'error');
   // B's browser carrying A's callback and A's state cookie: the pending link belongs to A, so B gets nothing
   const s2 = await startLink(a.jar);
-  const p2 = await fetch(s2.headers.get('location')!, { redirect: 'manual' });
+  const p2 = await fetch(s2.location, { redirect: 'manual' });
   const stolen: Jar = new Map(b.jar);
   stolen.set('xtal_prism_state', a.jar.get('xtal_prism_state')!);
   assert.equal(new URL((await go(stolen, p2.headers.get('location')!)).headers.get('location')!).searchParams.get('prism'), 'expired');
@@ -215,13 +220,13 @@ test('state is bound to the browser and the account: tampered, missing, another 
   assert.equal(fake.tokenCalls, 0, 'no code was swapped');
   // missing cookie
   const s3 = await startLink(b.jar);
-  const p3 = await fetch(s3.headers.get('location')!, { redirect: 'manual' });
+  const p3 = await fetch(s3.location, { redirect: 'manual' });
   b.jar.delete('xtal_prism_state');
   assert.equal(new URL((await go(b.jar, p3.headers.get('location')!)).headers.get('location')!).searchParams.get('prism'), 'error');
   // cross-site start and signed-out start
   assert.equal((await startLink(a.jar, 'https://evil.invalid')).status, 403);
   const out = await startLink(new Map());
-  assert.equal(new URL(out.headers.get('location')!).pathname, '/sign-in');
+  assert.equal(new URL(out.location).pathname, '/sign-in');
   assert.equal((await status(new Map())).code, 401);
 });
 
@@ -271,5 +276,5 @@ test('suspended accounts: linking hidden and refused', { skip }, async () => {
   await c.query(`update public.profiles set suspended_at = now() where user_id = $1`, [a.id]);
   assert.deepEqual(JSON.parse((await status(a.jar)).text).prism, { available: false });
   const s = await startLink(a.jar);
-  assert.equal(new URL(s.headers.get('location')!).searchParams.get('prism'), 'unavailable');
+  assert.equal(new URL(s.location).searchParams.get('prism'), 'unavailable');
 });

@@ -6,7 +6,8 @@ player's Prism username and an opaque link id. Prism learns nothing about XTAL. 
 
 ## Flow
 
-1. Settings → Linked apps → **Link Prism** posts to `POST /link/prism/start` (same-site form only). The
+1. Settings → Linked apps → **Link Prism** calls `POST /link/prism/start` (same-site fetch). It answers
+   `{location}` and the page opens it; a form redirect would be blocked by the site CSP `form-action 'self'`. The
    server checks the session, refuses suspended/beta/already-linked accounts, makes a 32-byte `state` and a
    PKCE verifier, stores the verifier encrypted under `sha256(state)` for 10 minutes, sets the `state` in an
    HttpOnly `SameSite=Lax` cookie scoped to `/link/prism`, and redirects to

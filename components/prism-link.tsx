@@ -43,6 +43,28 @@ export function PrismLink() {
     return () => controller.abort();
   }, []);
 
+  // The server answers where to go next (Prism's Allow page, or a Settings result). Navigating from here,
+  // not through a form redirect, keeps the site-wide `form-action 'self'` policy intact.
+  async function link() {
+    setBusy(true);
+    setMessage("");
+    try {
+      const r = await fetch("/link/prism/start", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      const j = r.ok ? await r.json() : null;
+      if (!j || typeof j.location !== "string") throw new Error(String(r.status));
+      window.location.assign(j.location);
+    } catch {
+      setMessage(RESULTS.error);
+      setBusy(false);
+    }
+  }
+
   async function unlink() {
     setBusy(true);
     setMessage("");
@@ -66,45 +88,50 @@ export function PrismLink() {
 
   if (failed)
     return (
-      <section className="settings-section" aria-labelledby="linked-apps-title">
+      <section className="settings-linked" aria-labelledby="linked-apps-title">
         <h2 id="linked-apps-title">Linked apps</h2>
-        <p role="status">Linked apps could not be loaded.</p>
+        <p className="linked-app-status" role="status">Linked apps could not be loaded. Refresh to try again.</p>
       </section>
     );
   if (!state?.available) return null;
   return (
-    <section className="settings-section" aria-labelledby="linked-apps-title">
+    <section className="settings-linked" aria-labelledby="linked-apps-title">
       <h2 id="linked-apps-title">Linked apps</h2>
-      {state.linked ? (
-        <>
-          <p>
-            Linked to Prism as <strong>@{state.username}</strong>
-            {state.active === false ? " · not active on Prism" : ""}
-          </p>
-          {confirming ? (
-            <div className="settings-actions">
+      <div className="linked-app">
+        <span className="linked-app-mark" aria-hidden="true">P</span>
+        <div className="linked-app-text">
+          <strong>Prism</strong>
+          {state.linked ? (
+            <span>
+              Linked as <b>@{state.username}</b>
+              {state.active === false ? " · not active on Prism right now" : ""}
+            </span>
+          ) : (
+            <span>Link your Prism account. XTAL receives only your Prism username.</span>
+          )}
+        </div>
+        <div className="linked-app-actions">
+          {!state.linked ? (
+            <button type="button" className="button prism-button" disabled={busy} onClick={() => void link()}>
+              {busy ? "Opening Prism…" : "Link Prism"}
+            </button>
+          ) : confirming ? (
+            <>
               <button type="button" className="button" disabled={busy} onClick={() => void unlink()}>
                 {busy ? "Unlinking…" : "Unlink Prism"}
               </button>
               <button type="button" className="button secondary-button" disabled={busy} onClick={() => setConfirming(false)}>
                 Keep link
               </button>
-            </div>
+            </>
           ) : (
             <button type="button" className="button secondary-button" onClick={() => setConfirming(true)}>
-              Unlink Prism…
+              Unlink…
             </button>
           )}
-        </>
-      ) : (
-        <>
-          <p>Link your Prism account. XTAL receives only your Prism username.</p>
-          <form method="post" action="/link/prism/start">
-            <button className="button">Link Prism</button>
-          </form>
-        </>
-      )}
-      <p role="status">{message}</p>
+        </div>
+      </div>
+      <p className="linked-app-status" role="status">{message}</p>
     </section>
   );
 }
