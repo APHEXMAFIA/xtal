@@ -171,6 +171,7 @@ export function LiveTradeTicket({
             }
           } else if (mounted.current) {
             setExecution(result.execution);
+            window.dispatchEvent(new Event("xtal:inbox"));
             // After selling, a leftover amount larger than what is still held can't be sold again.
             if (
               side === "sell" &&

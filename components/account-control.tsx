@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { SUPPORT_HREF } from "@/lib/support";
+import { useInboxUnread } from "@/lib/inbox";
 export function AccountControl({
   preview = false,
   username,
@@ -9,11 +10,12 @@ export function AccountControl({
 }: {
   preview?: boolean;
   username?: string;
-  active?: boolean | "settings" | "friends";
+  active?: boolean | "settings" | "friends" | "inbox";
 }) {
   const safeUsername =
     username && !username.includes("@") ? username : undefined;
   const [open, setOpen] = useState(false);
+  const unread = useInboxUnread();
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -41,7 +43,7 @@ export function AccountControl({
         ref={trigger}
         type="button"
         className="account-control"
-        aria-label="Account menu"
+        aria-label={unread > 0 && !preview ? `Account menu, ${unread >= 99 ? "99 or more" : unread} unread in Inbox` : "Account menu"}
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((value) => !value)}
@@ -61,6 +63,7 @@ export function AccountControl({
             </svg>
           )}
         </span>
+        {unread > 0 && !preview && <span className="account-unread" aria-hidden="true" />}
         <span className="account-name">{safeUsername || "Account"}</span>
       </button>
       {open && (
@@ -86,6 +89,11 @@ export function AccountControl({
             Settings
           </Link>
           <Link href={preview ? "/friends?preview=1" : "/friends"} aria-label="Open Friends" aria-current={active === "friends" ? "page" : undefined} onClick={() => setOpen(false)}>Friends</Link>
+          {!preview && (
+            <Link href="/inbox" aria-current={active === "inbox" ? "page" : undefined} onClick={() => setOpen(false)}>
+              Inbox{unread > 0 && <span className="inbox-count">{unread >= 99 ? "99+" : unread}</span>}
+            </Link>
+          )}
           <Link href="/rules" onClick={() => setOpen(false)}>Rules</Link>
           <Link href="/privacy" onClick={() => setOpen(false)}>Privacy</Link>
           <a href={SUPPORT_HREF} onClick={() => setOpen(false)}>Support</a>

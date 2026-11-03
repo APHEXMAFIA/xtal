@@ -78,5 +78,5 @@ export class AuthSubmission {
 }
 
 export function signInDestination(next?: string) {
-  return next === "/profile" || next === "/settings" || next === "/friends" ? next : "/";
+  return next === "/profile" || next === "/settings" || next === "/friends" || next === "/inbox" ? next : "/";
 }

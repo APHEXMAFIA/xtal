@@ -5,6 +5,7 @@
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readMarketEvent, type MarketEvent } from "@/lib/market-event";
+import { setInboxUnread } from "@/lib/inbox";
 
 type Banner = {
   id: string;
@@ -40,6 +41,7 @@ export function SiteNotices() {
           banner: Banner | null;
           notices: Notice[];
           marketEvent?: unknown;
+          unread?: number;
         };
         setBanner(n.banner);
         const event = readMarketEvent(n.marketEvent);
@@ -54,10 +56,12 @@ export function SiteNotices() {
                 .slice(0, 3)
             : [],
         );
+        setInboxUnread(n.unread);
       } else if (r.status === 401) {
         setBanner(null);
         setNotices([]);
         setMarketEvent(null);
+        setInboxUnread(0);
       }
     } catch {
       // keep what is shown; try again next time
@@ -88,7 +92,11 @@ export function SiteNotices() {
       if (!document.hidden) void check();
     };
     document.addEventListener("visibilitychange", visible);
+    // A confirmed trade adds an inbox receipt: refresh the unread count now rather than within the minute.
+    const changed = () => void check();
+    window.addEventListener("xtal:inbox", changed);
     return () => {
+      window.removeEventListener("xtal:inbox", changed);
       stopped.current = true;
       clearTimeout(timer.current);
       document.removeEventListener("visibilitychange", visible);
