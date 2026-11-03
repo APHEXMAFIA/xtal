@@ -134,13 +134,27 @@ begin
   ), ev as (
     select ef.ticker_id, ef.f from xtal_private.engine_event_target_factors(p_secret, p_season, p_round, p_step, p_live) ef
      where c.swing_event_anchor
+  ), pre as (
+    select b.ticker_id, d.ov is not null as fixed, p.seed_cash::double precision as seed,
+           (case when c.swing_relative and r.m is not null then r.m else b.mult end) * coalesce(e.f, 1) as m
+      from base b
+      join draw d on d.ticker_id = b.ticker_id
+      join public.pools p on p.ticker_id = b.ticker_id
+      left join rel r on r.ticker_id = b.ticker_id
+      left join ev e on e.ticker_id = b.ticker_id
+  ), tot as (
+    -- The targets must add up to what the market holds (the round's anchors, or the seed cash for absolute targets),
+    -- or every coin is pulled the same way and the zero-sum catch-up cancels to nothing. Glide coins keep their target;
+    -- the others share the rest in proportion, so an event's move stays relative to the other coins.
+    select coalesce(case when c.swing_relative then (select sum(an.seed * an.a) from anc an) end, sum(pre.seed)) as t,
+           coalesce(sum(pre.seed * pre.m) filter (where pre.fixed), 0) as fx,
+           sum(pre.seed * pre.m) filter (where not pre.fixed) as fr
+      from pre
   )
-  select b.ticker_id,
-         greatest(lo, least(hi,
-           (case when c.swing_relative and r.m is not null then r.m else b.mult end) * coalesce(e.f, 1)))::double precision
-    from base b
-    left join rel r on r.ticker_id = b.ticker_id
-    left join ev e on e.ticker_id = b.ticker_id;
+  select pre.ticker_id,
+         greatest(lo, least(hi, case when pre.fixed or tot.fr is null or tot.fr <= 0 then pre.m
+                                     else pre.m * greatest(0, tot.t - tot.fx) / tot.fr end))::double precision
+    from pre, tot;
 end $$;
 
 -- 1a. engine_catchup: engine v4's catch-up (20261101130000_engine_swings.sql) with three changes:
@@ -205,6 +219,10 @@ begin
     if v_nb > v_lu[i] then v_f := least(v_f, greatest(0, (v_lu[i] - v_rot[i]) / v_d[i])); end if;
     if v_nb < -v_ld[i] then v_f := least(v_f, greatest(0, (-v_ld[i] - v_rot[i]) / v_d[i])); end if;
   end loop;
+  -- Keep every move 0.5% inside its cap and band, so the integer remainder below always has a pool to go to. Without
+  -- this margin, moves sitting exactly on the cap left no room and the whole catch-up was skipped (rare at a 20% cap,
+  -- frequent at 5%).
+  v_f := v_f * 0.995;
   for i in 1 .. n loop v_di := v_di || trunc(v_d[i] * v_f)::bigint; end loop;
   -- Exact zero sum: the integer residual (a few hundredths of XT) goes to the largest pool that can take it
   -- without passing its cap, its band, zero or the cash ceiling. If none can, the catch-up is skipped.

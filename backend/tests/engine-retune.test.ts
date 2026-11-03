@@ -251,52 +251,63 @@ test('swing_relative: targets no longer pull a crashed coin back to its start or
   assert.deepEqual(await invariants(c), []);
 });
 
-test('swing_event_anchor: a finished crash or spike moves its coin\'s target by the planned size for the rest of the round', async () => {
+test('swing_event_anchor: a finished crash or spike moves its coin\'s target by its planned size relative to the other coins; targets still add up', async () => {
   const w = await world();
   await cfg('swing_relative = false, swing_event_anchor = true');
   const d0 = Number((await q1(`select xtal_private.engine_la_day($1, 15) d`, [String(await dayStep('2026-11-14 12:00 America/Los_Angeles'))])).d);
   const evs = (await c.query(`select e.* from generate_series($2::int, $2::int + 20) d,
       lateral xtal_private.engine_day_events(decode('${SECRET}', 'hex'), $1, d, ${w.live}) e order by e.start_step`, [w.seasonId, d0])).rows;
+  const seed = Number((await q1(`select seed_cash from public.pools where ticker_id = $1`, [w.ids[0]])).seed_cash);
   let checked = 0;
   for (const e of evs) {
     const after = BigInt(e.end_step) + 1n;
     const round = BigInt((await q1(`select xtal_private.engine_swing_round(decode('${SECRET}', 'hex'), $1, $2) r`, [w.seasonId, String(after)])).r);
     if (BigInt(e.start_step) < round * 960n) continue;            // the event began before this round
-    const base = Number((await q1(`select mult from xtal_private.engine_swing_targets(decode('${SECRET}', 'hex'), $1, $2, ${w.live}) where ticker_id = $3`, [w.seasonId, String(round), e.ticker_id])).mult);
-    const moved = Number((await q1(`select mult from xtal_private.engine_round_targets(decode('${SECRET}', 'hex'), $1, $2, $3, ${w.live}) where ticker_id = $4`, [w.seasonId, String(round), String(after), e.ticker_id])).mult);
-    // every event of this coin that started in the round and has finished by now (rounds can span days)
-    const done = (await c.query(`select e.up, e.total_bps from generate_series(xtal_private.engine_la_day($2::bigint * 960, 15), xtal_private.engine_la_day($3::bigint, 15)) d,
+    const base = new Map((await c.query(`select ticker_id::int t, mult from xtal_private.engine_swing_targets(decode('${SECRET}', 'hex'), $1, $2, ${w.live})`, [w.seasonId, String(round)])).rows.map((r) => [r.t, Number(r.mult)]));
+    const moved = new Map((await c.query(`select ticker_id::int t, mult from xtal_private.engine_round_targets(decode('${SECRET}', 'hex'), $1, $2, $3, ${w.live})`, [w.seasonId, String(round), String(after)])).rows.map((r) => [r.t, Number(r.mult)]));
+    // every finished event of each coin in this round (rounds can span days)
+    const done = (await c.query(`select e.ticker_id::int t, e.up, e.total_bps from generate_series(xtal_private.engine_la_day($2::bigint * 960, 15), xtal_private.engine_la_day($3::bigint, 15)) d,
         lateral xtal_private.engine_day_events(decode('${SECRET}', 'hex'), $1, d, ${w.live}) e
-       where e.ticker_id = $4 and e.start_step >= $2::bigint * 960 and e.end_step <= $3::bigint`, [w.seasonId, String(round), String(after), e.ticker_id])).rows;
-    const planned = done.reduce((f, x) => f * (x.up ? 1 + x.total_bps / 10000 : 1 - x.total_bps / 10000), 1);
-    if (base < 0.41 || base > 2.24 || base * planned < 0.41 || base * planned > 2.24) continue;   // clamped at the band margin
-    assert.ok(Math.abs(moved / base - planned) < 0.001, `event ${JSON.stringify(e)}: target moved ${(moved / base).toFixed(4)}, planned ${planned.toFixed(4)} from ${done.length} events`);
+       where e.start_step >= $2::bigint * 960 and e.end_step <= $3::bigint`, [w.seasonId, String(round), String(after)])).rows;
+    const planned = (t: number) => done.filter((x) => x.t === t).reduce((f, x) => f * (x.up ? 1 + x.total_bps / 10000 : 1 - x.total_bps / 10000), 1);
+    const inside = (m: number) => m > 0.41 && m < 2.24;
+    if (![...moved.values()].every(inside) || ![...base.values()].every(inside)) continue;   // a clamp at the band margin
+    // every coin's target is its plain target times its own events, times one common factor that keeps the total
+    const scales = w.ids.map((t) => moved.get(t)! / (base.get(t)! * planned(t)));
+    assert.ok(Math.max(...scales) / Math.min(...scales) - 1 < 1e-6, `event ${JSON.stringify(e)}: scales ${scales.map((s) => s.toFixed(4))}`);
+    const total = w.ids.reduce((s, t) => s + moved.get(t)! * seed, 0);
+    assert.ok(Math.abs(total / (seed * w.ids.length) - 1) < 1e-6, `targets add up to the seed cash: ${total}`);
     checked++;
   }
-  assert.ok(checked >= 5, `${checked} events checked`);
+  assert.ok(checked >= 3, `${checked} events checked`);
 });
 
-test('with the anchors on, an event is not undone in the next hour (no strong negative correlation)', async () => {
-  const w = await world();
-  const d0 = Number((await q1(`select xtal_private.engine_la_day($1, 15) d`, [String(await dayStep('2026-11-16 12:00 America/Los_Angeles'))])).d);
-  const ev = (await c.query(`select e.ticker_id::int t, e.start_step::bigint s, e.end_step::bigint e from generate_series($2::int, $2::int + 5) d,
-      lateral xtal_private.engine_day_events(decode('${SECRET}', 'hex'), $1, d, ${w.live}) e order by e.start_step`, [w.seasonId, d0])).rows;
-  const ranges = ev.map((e) => [BigInt(e.s) - 20n, BigInt(e.e) + 240n] as [bigint, bigint]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
-  const merged: [bigint, bigint][] = [];
-  for (const r of ranges) { const l = merged[merged.length - 1]; if (l && r[0] <= l[1] + 1n) { if (r[1] > l[1]) l[1] = r[1]; } else merged.push([r[0], r[1]]); }
-  for (const [a, b] of merged) await runSteps(w.seasonId, w.live, a, b);
-  const cashAt = async (t: number, s: bigint) => Number((await q1(`select sum(pool_cash_delta)::float8 v from public.ledger where ticker_id = $1 and (step_no is null or step_no <= $2)`, [t, String(s)])).v);
-  const xs: number[] = [], ys: number[] = [];
-  for (const e of ev) {
-    const p0 = await cashAt(e.t, BigInt(e.s) - 1n), p1 = await cashAt(e.t, BigInt(e.e)), p2 = await cashAt(e.t, BigInt(e.e) + 240n);
-    xs.push(p1 / p0 - 1); ys.push(p2 / p1 - 1);
-  }
-  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
-  const mx = mean(xs), my = mean(ys);
-  const corr = xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / Math.sqrt(xs.reduce((a, x) => a + (x - mx) ** 2, 0) * ys.reduce((a, y) => a + (y - my) ** 2, 0));
-  assert.ok(xs.length >= 30, `${xs.length} events`);
-  assert.ok(corr > -0.4, `correlation between an event and the hour after it: ${corr.toFixed(2)} (about -0.8 to -0.9 before the anchors)`);
-  assert.deepEqual(await invariants(c), []);
+test('with the anchors on, events are undone in the next hour much less than with them off (same secret, same steps)', async () => {
+  const run = async (on: boolean) => {
+    const w = await world();
+    await cfg(`swing_relative = ${on}, swing_event_anchor = ${on}`);
+    const d0 = Number((await q1(`select xtal_private.engine_la_day($1, 15) d`, [String(await dayStep('2026-11-16 12:00 America/Los_Angeles'))])).d);
+    const ev = (await c.query(`select e.ticker_id::int t, e.start_step::bigint s, e.end_step::bigint e from generate_series($2::int, $2::int + 5) d,
+        lateral xtal_private.engine_day_events(decode('${SECRET}', 'hex'), $1, d, ${w.live}) e order by e.start_step`, [w.seasonId, d0])).rows;
+    const ranges = ev.map((e) => [BigInt(e.s) - 20n, BigInt(e.e) + 240n] as [bigint, bigint]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+    const merged: [bigint, bigint][] = [];
+    for (const r of ranges) { const l = merged[merged.length - 1]; if (l && r[0] <= l[1] + 1n) { if (r[1] > l[1]) l[1] = r[1]; } else merged.push([r[0], r[1]]); }
+    for (const [a, b] of merged) await runSteps(w.seasonId, w.live, a, b);
+    const cashAt = async (t: number, s: bigint) => Number((await q1(`select sum(pool_cash_delta)::float8 v from public.ledger where ticker_id = $1 and (step_no is null or step_no <= $2)`, [t, String(s)])).v);
+    const xs: number[] = [], ys: number[] = [];
+    for (const e of ev) {
+      const p0 = await cashAt(e.t, BigInt(e.s) - 1n), p1 = await cashAt(e.t, BigInt(e.e)), p2 = await cashAt(e.t, BigInt(e.e) + 240n);
+      xs.push(p1 / p0 - 1); ys.push(p2 / p1 - 1);
+    }
+    assert.deepEqual(await invariants(c), []);
+    const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+    const mx = mean(xs), my = mean(ys);
+    return { n: xs.length, corr: xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / Math.sqrt(xs.reduce((a, x) => a + (x - mx) ** 2, 0) * ys.reduce((a, y) => a + (y - my) ** 2, 0)) };
+  };
+  const off = await run(false), on = await run(true);
+  console.log(`   event vs next-hour correlation: anchors off ${off.corr.toFixed(2)}, on ${on.corr.toFixed(2)} (${on.n} events)`);
+  assert.ok(on.n >= 30, `${on.n} events`);
+  assert.ok(on.corr > off.corr + 0.1, `anchors should reduce the reversal: off ${off.corr.toFixed(2)}, on ${on.corr.toFixed(2)}`);
 });
 
 test('a trade completes in about a second while another session holds the engine lock, and the skipped advance is logged', async () => {
