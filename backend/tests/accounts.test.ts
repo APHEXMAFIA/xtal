@@ -99,7 +99,9 @@ test('poll_ms: quiet, normal, peak and after hours; /market carries the caller\'
   // Pin the after-hours window away from now so day-time branches are tested first.
   const hour = Number((await q1(`select extract(hour from now() at time zone 'America/Los_Angeles')::int h`)).h);
   const away = (hour + 12) % 24;
-  await c.query(`update xtal_private.engine_config set ah_start_hour = $1, ah_end_hour = $2`, [away, (away + 1) % 24]);
+  // Production runs poll_quiet_ms = poll_normal_ms = 15000 (the column default since 20261103180000); a distinct
+  // quiet value here keeps the quiet branch observable.
+  await c.query(`update xtal_private.engine_config set ah_start_hour = $1, ah_end_hour = $2, poll_quiet_ms = 60000`, [away, (away + 1) % 24]);
   assert.equal((await market(a, null)).poll_ms, 60000);            // no trade in 30 minutes: quiet
   await trade(c, a, tickers[0], 'buy', '500');
   const m1 = await market(a, null);

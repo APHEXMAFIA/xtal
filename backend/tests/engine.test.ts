@@ -15,6 +15,8 @@ const q1 = async (sql: string, params: unknown[] = []) => (await c.query(sql, pa
 const curStep = async () => BigInt((await q1(`select floor(extract(epoch from now()) / step_seconds)::bigint s from xtal_private.engine_config`)).s);
 const setLast = (s: bigint) => c.query('update xtal_private.market_state set last_step_no = $1', [s.toString()]);
 const engineCfg = (sets: string) => c.query(`update xtal_private.engine_config set ${sets}`);
+// The configured catch-up cap (swings): 2000 bps before 3 Nov 2026, 500 since (20261103190000_engine_daytime_events).
+const catchupCap = async () => Number((await q1('select swing_catchup_cap_bps v from xtal_private.engine_config')).v);
 const market = (user: string, since: string | null = null, k = c) =>
   asUser(k, user, async () => (await k.query('select public.get_market($1) m', [since])).rows[0].m);
 const engineRows = async (kind = 'engine') =>
@@ -112,7 +114,7 @@ test('3. every jump <= max_jump_bps (swing pull may lift a tier move to it) and 
            count(*) filter (where type = 'engine_catchup') catchup_rows from h`);
   assert.ok(Number(r.active_max) <= 400, `active ${r.active_max}`);
   assert.ok(Number(r.ah_max) <= 120, `after hours ${r.ah_max}`);
-  assert.ok(Number(r.catchup_max) <= 2000, `catch-up ${r.catchup_max}`);
+  assert.ok(Number(r.catchup_max) <= await catchupCap(), `catch-up ${r.catchup_max}`);
   assert.ok(Number(r.catchup_rows) > 0);
 });
 
@@ -173,7 +175,8 @@ test('6. gaps: 30 s and 4 min replay steps; 5 min 30 s, 1 h and 3 days apply exa
       } else {
         assert.ok(cu.length >= 2 && cu.every((r) => BigInt(r.step_no) === cur), label);
         assert.equal(state.step_no, cur.toString(), label);
-        assert.ok(state.moves.every((x: any) => Math.abs(x.bps) <= 2000), `${label} ${JSON.stringify(state.moves)}`);
+        const cap = await catchupCap();
+        assert.ok(state.moves.every((x: any) => Math.abs(x.bps) <= cap), `${label} ${JSON.stringify(state.moves)}`);
       }
     }
     assert.equal((await q1('select last_step_no::text s from xtal_private.market_state')).s, cur.toString(), label);
@@ -400,6 +403,7 @@ test('18. catch-up is applied in at least 98% of random steps and gaps, and ever
   const live = `(select array_agg(ticker_id order by ticker_id) from public.pools where season_id = ${w.seasonId})`;
   const base = Math.floor(Date.now() / 30000);
   let applied = 0, skipped = 0;
+  const cap = await catchupCap();
   for (const gap of [11, 120, 8640]) {
     for (let i = 0; i < 200; i++) {
       await c.query('begin');
@@ -411,7 +415,7 @@ test('18. catch-up is applied in at least 98% of random steps and gaps, and ever
         const moves = (await c.query(`select pool_cash_delta d, (select cash from public.pools p where p.ticker_id = l.ticker_id) after
                                         from public.ledger l where type = 'engine_catchup' and step_no = $1`, [String(base + i * 7)])).rows;
         assert.equal(moves.reduce((a: bigint, m: any) => a + BigInt(m.d), 0n), 0n, 'zero-sum');
-        for (const m of moves) assert.ok((BigInt(m.d) < 0n ? -BigInt(m.d) : BigInt(m.d)) <= ((BigInt(m.after) - BigInt(m.d)) * 2000n) / 10000n, `within the 20% cap of the cash before the move: ${m.d} of ${m.after}`);   // the cap applies to cash BEFORE the move
+        for (const m of moves) assert.ok((BigInt(m.d) < 0n ? -BigInt(m.d) : BigInt(m.d)) <= ((BigInt(m.after) - BigInt(m.d)) * BigInt(cap)) / 10000n, `within the cap of the cash before the move: ${m.d} of ${m.after}`);   // the cap applies to cash BEFORE the move
       }
       await c.query('rollback');
     }

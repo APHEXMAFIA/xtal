@@ -58,7 +58,7 @@ test('the band is asymmetric: pushing a pool up to the up limit passes, one more
   assert.deepEqual(await invariants(c), []);
 });
 
-test('events: direction follows the kind (crash always down, spike always up), crashes outnumber spikes', async () => {
+test('events: direction follows the kind (crash always down, spike always up), crashes outnumber spikes (3 Nov 2026 kinds: 30/20/50)', async () => {
   const w = await world();
   const d0 = (await q1(`select xtal_private.engine_la_day($1, 15) d`, [(await MON()).toString()])).d as number;
   const rows = (await c.query(`select e.kind, e.up, count(*)::int n
@@ -68,10 +68,10 @@ test('events: direction follows the kind (crash always down, spike always up), c
   assert.equal(n(0, true), 0, 'a crash never goes up');
   assert.equal(n(1, false), 0, 'a spike never goes down');
   const crashes = n(0, false), spikes = n(1, true);
-  assert.ok(crashes > 2 * spikes && spikes > 0, `${crashes} crashes vs ${spikes} spikes in 400 days`);
+  assert.ok(crashes > 1.2 * spikes && crashes < 2 * spikes && spikes > 0, `${crashes} crashes vs ${spikes} spikes in 400 days (weights 30:20)`);
   const runs = rows.filter((r) => r.kind === 2);
   const up = runs.filter((r) => r.up).reduce((a, r) => a + r.n, 0), tot = runs.reduce((a, r) => a + r.n, 0);
-  assert.ok(up / tot > 0.38 && up / tot < 0.52, `runs go up ${(up / tot).toFixed(2)} (configured 45%)`);
+  assert.ok(up / tot > 0.43 && up / tot < 0.57, `runs go up ${(up / tot).toFixed(2)} (configured 50%)`);
 });
 
 test('rounds and targets: deterministic, targets add up to the seed cash (others pay), inside the band, rounds last 1-8 blocks', async () => {
@@ -147,7 +147,9 @@ test('catch-up with swings: zero-sum, within the swing cap and band, determinist
   const go = async () => {
     await c.query('begin');
     await c.query(`select xtal_private.engine_catchup($1, $2, 5000, decode('${SECRET}', 'hex'), ${w.live})`, [w.seasonId, step]);
-    const rows = (await c.query(`select ticker_id::int t, pool_cash_delta::text d from public.ledger where type = 'engine_catchup' order by ticker_id`)).rows;
+    const rows = (await c.query(`select l.ticker_id::int t, l.pool_cash_delta::text d, (p.cash - l.pool_cash_delta)::text before
+                                   from public.ledger l join public.pools p on p.ticker_id = l.ticker_id
+                                  where l.type = 'engine_catchup' order by l.ticker_id`)).rows;
     const sum = rows.reduce((s, r) => s + BigInt(r.d), 0n);
     await c.query('rollback');
     return { rows, sum };
@@ -155,5 +157,10 @@ test('catch-up with swings: zero-sum, within the swing cap and band, determinist
   const a = await go(), b = await go();
   assert.deepEqual(a.rows, b.rows);
   assert.equal(a.sum, 0n);
-  for (const r of a.rows) assert.ok(Math.abs(Number(r.d)) <= 0.2 * 100000 * 100, `catch-up move ${r.d}`);
+  // the configured cap applies to each pool's cash before the move (this bound was 20x the pool before 3 Nov 2026)
+  const cap = BigInt((await q1(`select swing_catchup_cap_bps v from xtal_private.engine_config`)).v);
+  for (const r of a.rows) {
+    const d = BigInt(r.d) < 0n ? -BigInt(r.d) : BigInt(r.d);
+    assert.ok(d <= (BigInt(r.before) * cap) / 10000n, `catch-up move ${r.d} of ${r.before} (cap ${cap} bps)`);
+  }
 });
