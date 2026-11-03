@@ -17,20 +17,20 @@ export default function Rules() {
         <p>Each trade has a 1% fee, rounded up to the next 0.01 XT, and a minimum value of 1 XT. The maximum is the greater of 5% of the coin’s pool cash or 50 XT. The trade form shows the current maximum, fee and estimated amount received.</p>
         <p>Review the quote before confirming. Confirmation allows up to 2% less output than the estimate. If the price moves beyond that, review a new quote. An unconfirmed outcome must be checked against your receipts before placing another order.</p>
         <h2>Cooldowns and pauses</h2>
-        <p>You must wait five minutes after your latest buy of a coin before selling it. Another buy starts that holding’s cooldown again. The trade form shows when you can sell.</p>
+        <p>You must wait two minutes after your latest buy of a coin before selling it. Another buy starts that holding’s cooldown again. The trade form shows when you can sell.</p>
         <p>A trade that moves a coin’s price at least 25% from its reference price over five minutes triggers a three-minute pause on player trading in that coin. The triggering trade stands. The engine can still move its price during the pause.</p>
         <h2>Market movement</h2>
         <p>
-          Trades and the market engine both move prices. While players are watching, the engine checks for moves in 15-second steps. Activity, daily moods and larger rising or falling events affect movement. A quiet period can produce one catch-up move when someone returns. Prices can move sharply; gains are not guaranteed.
+          Trades and the market engine both move prices. While players are watching, the engine checks for moves in 15-second steps. Coins drift toward hidden targets that change every few hours, and one coin’s rise is paid for by the others (the four coins share one pool of money). Between 8 AM and 9 PM Pacific, each coin can have up to two big moves a day. Each is announced about 5 minutes ahead, with its direction hidden. After a quiet period, one catch-up move of at most 5% per coin happens when someone returns. Prices can move sharply; gains are not guaranteed.
         </p>
         <p>Charts connect recorded observations and may group activity into time buckets. Dashed segments identify catch-up moves. A ticker’s percentage and chart colour describe the selected time window. A price can fall on its latest update and still be up over that window. If the window’s reference price is missing, its change is unavailable.</p>
         <h2>Accounts and seasons</h2>
         <p>One account per person. Extra accounts are removed.</p>
         <p>XTAL keeps a random note in this browser to spot shared accounts. It isn't used for anything else.</p>
         <p>
-          Seasons reset Sundays at 6 PM Pacific. Each new season starts eligible players with 50 XT. Return rankings value your cash plus selling each full holding after fees and price impact. The leaderboard also supports completed trade count; it does not show other players’ wealth.
+          Seasons reset Sundays at 6 PM Pacific. Each new season starts eligible players with 50 XT. Return rankings value your cash plus selling each full holding after fees and price impact. The leaderboard also ranks by completed trade count, and there is an available-cash ranking; holdings stay private.
         </p>
-        <p>Temporary beta access ends November 1, 2026 at 6 PM Pacific. Public entry opens November 2, 2026 at 7 AM Pacific, after the fresh season is ready. Queued players enter in order; reaching zero on the countdown alone does not grant access.</p>
+        <p><strong>Comeback cash.</strong> If your cash plus the sale value of your coins falls below 10 XT, once per Pacific day you can top it back up to 10 XT from your Portfolio. The top-up counts as starting money for your season return.</p>
         <p><Link href="/privacy">Privacy and account-removal information</Link>.</p>
       </main>
     </>
