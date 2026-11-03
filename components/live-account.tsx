@@ -7,6 +7,7 @@ import { PreferencesProvider } from "./preferences-provider";
 import { ProfilePage } from "./profile-page";
 import { SettingsPage } from "./settings-page";
 import { FriendsPage } from "./friends-page";
+import { liveFriendsSource } from "@/lib/social-live";
 import { Brand } from "./brand";
 import Link from "next/link";
 export function profileDisplay(profile: WireProfile) {
@@ -128,7 +129,7 @@ export function LiveAccount({
       {page === "profile" ? (
         <ProfilePage preview={false} source={liveProfileSource} />
       ) : page === "friends" ? (
-        <FriendsPage username={profile.username} />
+        <FriendsPage username={profile.username} source={liveFriendsSource} />
       ) : (
         <SettingsPage
           preview={false}
