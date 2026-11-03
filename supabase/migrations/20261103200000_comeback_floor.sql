@@ -7,6 +7,8 @@
 -- anyone who stayed at the floor or above, and each further claim lowers the claimant's return.
 -- COMEBACK_FLOOR_CASH = 0 turns claims off. Once a claim exists, the ledger rows are permanent (append-only), so
 -- turning it off is the only rollback; check_invariants below keeps reconciling the rows either way.
+-- One transaction whichever way this is applied (the Supabase CLI runs statements one by one).
+begin;
 select set_config('lock_timeout', '3s', true);
 
 -- Preflight: the definitions this migration replaces or relies on are exactly the ones it was written against.
@@ -310,3 +312,5 @@ begin
 end $$;
 
 notify pgrst, 'reload schema';
+
+commit;

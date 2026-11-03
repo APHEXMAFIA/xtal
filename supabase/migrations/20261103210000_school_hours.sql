@@ -8,6 +8,8 @@
 -- Thursday 8, Friday 16, Saturday 32, Sunday 64; 31 = Monday to Friday). Holidays: pause or switch off by hand.
 -- Applying this reshapes today's event schedule, so like 20261103190000 it refuses to run between 07:45 and 21:05
 -- Los Angeles time while a season is open.
+-- One transaction whichever way this is applied (the Supabase CLI runs statements one by one).
+begin;
 select set_config('lock_timeout', '3s', true);
 
 do $$
@@ -35,6 +37,9 @@ select pg_advisory_xact_lock(xtal_private.engine_lock_key());
 
 insert into public.config (key, value) values
   ('SCHOOL_HOURS_ENABLED', 1), ('SCHOOL_CLOSE_START_MIN', 465), ('SCHOOL_CLOSE_END_MIN', 855), ('SCHOOL_DAYS', 31);
+-- School days get a new event window: event anchoring restarts from now, so earlier events of the old schedule never
+-- count as moves (20261103180000, swing_anchor_since_step).
+update xtal_private.engine_config set swing_anchor_since_step = floor(extract(epoch from now()) / step_seconds)::bigint where true;
 
 -- Is this Los Angeles date a school day with the closure switched on?
 create function xtal_private.market_school_day(p_day date) returns boolean
@@ -182,3 +187,5 @@ begin
 end $$;
 
 notify pgrst, 'reload schema';
+
+commit;

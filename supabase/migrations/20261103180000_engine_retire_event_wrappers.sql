@@ -16,6 +16,8 @@
 --    handlers (the trade or read goes ahead at the current prices); a statement-timeout cancel would not be.
 -- 4. Column defaults for tiers and poll_quiet_ms match production, so test and simulator databases (which rebuild
 --    engine_config from defaults) run the production jump sizes. No effect on the live row.
+-- One transaction whichever way this is applied (the Supabase CLI runs statements one by one).
+begin;
 select set_config('lock_timeout', '3s', true);
 
 do $$
@@ -38,7 +40,9 @@ begin
   end if;
 end $$;
 
--- No engine step runs while the definitions are swapped.
+-- No engine step runs while the definitions are swapped. engine_config first: advance_market reads it before it takes
+-- the engine lock, so taking them in the other order could deadlock with a poll (found in review).
+lock table xtal_private.engine_config in access exclusive mode;
 select pg_advisory_xact_lock(xtal_private.engine_lock_key());
 
 -- 5. Optional flow-neutral swings (off by default; nothing changes until an operator turns it on). Swing targets add up
@@ -60,7 +64,10 @@ alter table xtal_private.engine_config add column swing_flow_neutral boolean not
 --    event that has finished in the current round moves the coin's target by the event's planned size, so the move sticks.
 alter table xtal_private.engine_config
   add column swing_relative boolean not null default false,
-  add column swing_event_anchor boolean not null default false;
+  add column swing_event_anchor boolean not null default false,
+  -- The step from which the two options apply. Rounds that began earlier keep v4 targets, and only events that start
+  -- from here count, so turning the options on (or changing the event schedule) never adds moves that did not happen.
+  add column swing_anchor_since_step bigint;
 
 create table xtal_private.engine_round_anchor (
   season_id bigint not null references public.seasons (id),
@@ -89,7 +96,8 @@ language sql stable set search_path = '' as $$
     from rs,
          generate_series(xtal_private.engine_la_day(rs.s0, rs.step_seconds), xtal_private.engine_la_day(rs.s1, rs.step_seconds)) d,
          lateral xtal_private.engine_day_events(p_secret, p_season, d, p_live) e
-   where e.start_step >= rs.s0 and e.end_step <= rs.s1
+   where e.start_step >= greatest(rs.s0, coalesce((select swing_anchor_since_step from xtal_private.engine_config), rs.s0))
+     and e.end_step <= rs.s1
    group by e.ticker_id
 $$;
 
@@ -99,16 +107,20 @@ create function xtal_private.engine_round_targets(p_secret bytea, p_season bigin
                                                   p_live bigint[])
 returns table (ticker_id bigint, mult double precision)
 language plpgsql set search_path = '' as $$
-declare c xtal_private.engine_config%rowtype; lo double precision; hi double precision;
+declare c xtal_private.engine_config%rowtype; lo double precision; hi double precision; v_rel boolean;
 begin
   select * into c from xtal_private.engine_config;
-  if not c.swing_relative and not c.swing_event_anchor then
+  -- Relative targets only for rounds that began after the options were switched on: a round already under way was
+  -- partly travelled toward its v4 target, and drawing again around the current price would apply its draw twice.
+  v_rel := c.swing_relative
+           and (p_round * c.swing_block_minutes * 60 / c.step_seconds)::bigint >= coalesce(c.swing_anchor_since_step, 0);
+  if not v_rel and not c.swing_event_anchor then
     return query select t.ticker_id, t.mult from xtal_private.engine_swing_targets(p_secret, p_season, p_round, p_live) t;
     return;
   end if;
   lo := 1 - c.band_bps / 10000.0 + 0.05;
   hi := 1 + c.band_up_bps / 10000.0 - 0.05;
-  if c.swing_relative then
+  if v_rel then
     insert into xtal_private.engine_round_anchor (season_id, round, ticker_id, mult)
     select p_season, p_round, p.ticker_id,
            (case when c.swing_flow_neutral then (p.seed_cash + p.rot_net)::double precision else p.cash::double precision end)
@@ -140,7 +152,7 @@ begin
      where c.swing_event_anchor
   ), pre as (
     select b.ticker_id, d.ov is not null as fixed, p.seed_cash::double precision as seed,
-           (case when c.swing_relative and r.m is not null then r.m else b.mult end) * coalesce(e.f, 1) as m
+           (case when v_rel and r.m is not null then r.m else b.mult end) * coalesce(e.f, 1) as m
       from base b
       join draw d on d.ticker_id = b.ticker_id
       join public.pools p on p.ticker_id = b.ticker_id
@@ -150,7 +162,7 @@ begin
     -- The targets must add up to what the market holds (the round's anchors, or the seed cash for absolute targets),
     -- or every coin is pulled the same way and the zero-sum catch-up cancels to nothing. Glide coins keep their target;
     -- the others share the rest in proportion, so an event's move stays relative to the other coins.
-    select coalesce(case when c.swing_relative then (select sum(an.seed * an.a) from anc an) end, sum(pre.seed)) as t,
+    select coalesce(case when v_rel then (select sum(an.seed * an.a) from anc an) end, sum(pre.seed)) as t,
            coalesce(sum(pre.seed * pre.m) filter (where pre.fixed), 0) as fx,
            sum(pre.seed * pre.m) filter (where not pre.fixed) as fr
       from pre
@@ -192,7 +204,7 @@ begin
   if c.swings_enabled then
     select array_agg(t.ticker_id), array_agg(t.mult) into v_tt, v_tm
       from xtal_private.engine_round_targets(p_secret, p_season,
-             xtal_private.engine_swing_round(p_secret, p_season, v_from), p_step, p_live) t;
+             xtal_private.engine_swing_round(p_secret, p_season, v_from), v_from, p_live) t;   -- events that ran
   end if;
   for i in 1 .. n loop
     k := p_live[i];
@@ -490,3 +502,5 @@ begin
 end $$;
 
 notify pgrst, 'reload schema';
+
+commit;

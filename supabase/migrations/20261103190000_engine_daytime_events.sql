@@ -15,6 +15,8 @@
 -- events_per_coin = 1 with the old event settings reproduces the previous schedule exactly.
 -- Applying this changes today's schedule, so it refuses to run between 07:45 and 21:05 Los Angeles time while a
 -- season is open (events and their warnings live inside 07:55-21:00).
+-- One transaction whichever way this is applied (the Supabase CLI runs statements one by one).
+begin;
 select set_config('lock_timeout', '3s', true);
 
 do $$
@@ -89,7 +91,8 @@ revoke all on function xtal_private.engine_day_events(bytea, bigint, integer, bi
 update xtal_private.engine_config set
   events_per_coin = 2, events_min = 5, events_max = 8, event_warn_minutes = 5,
   event_kinds = '[[30,18,35,2500,4000,0],[20,18,35,2500,4000,100],[50,30,90,1500,3000,50]]'::jsonb,
-  swing_catchup_cap_bps = 500, swing_relative = true, swing_event_anchor = true, updated_at = now()
+  swing_catchup_cap_bps = 500, swing_relative = true, swing_event_anchor = true,
+  swing_anchor_since_step = floor(extract(epoch from now()) / step_seconds)::bigint, updated_at = now()
  where true;
 alter table xtal_private.engine_config
   alter column events_per_coin set default 2,
@@ -102,3 +105,5 @@ alter table xtal_private.engine_config
   alter column swing_event_anchor set default true;
 
 notify pgrst, 'reload schema';
+
+commit;
