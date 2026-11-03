@@ -99,10 +99,11 @@ export function evaluateTrade(
     coins: amount,
     maxCash,
   };
+  const entireHolding = heldCoins !== null && amount === heldCoins;
   const code =
     heldCoins !== null && heldCoins < amount
       ? "INSUFFICIENT_HOLDINGS"
-      : s.gross < rules.minTrade
+      : !entireHolding && s.gross < rules.minTrade
         ? "BELOW_MINIMUM"
         : s.gross > maxCash
           ? "ABOVE_MAXIMUM"

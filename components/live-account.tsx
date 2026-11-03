@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { liveApi, WireError, handleSession } from "@/lib/wire-api";
 import { validateProfile, type ProfileSource } from "@/lib/profile";
-import type { WireProfile } from "@/lib/wire";
+import { seasonLabel, type WireProfile } from "@/lib/wire";
 import { PreferencesProvider } from "./preferences-provider";
 import { ProfilePage } from "./profile-page";
 import { SettingsPage } from "./settings-page";
@@ -16,7 +16,7 @@ export function profileDisplay(profile: WireProfile) {
     currentSeason: profile.current.season
       ? {
           id: profile.current.season.id,
-          label: `Season ${profile.current.season.id}`,
+          label: seasonLabel(profile.current.season),
           rank: profile.current.ranked ? profile.current.rank : null,
           returnBps: profile.current.ranked
             ? profile.current.pct_return_bps
@@ -25,7 +25,7 @@ export function profileDisplay(profile: WireProfile) {
       : null,
     history: profile.history.map((h) => ({
       id: h.season_id,
-      label: `Season ${h.season_id}`,
+      label: seasonLabel({ id: h.season_id, number: h.number }),
       rank: h.rank,
       returnBps: h.pct_return_bps,
     })),

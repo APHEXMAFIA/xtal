@@ -15,13 +15,15 @@ import {
   validateTick,
   validateQuote,
   validateExecution,
+  validateMarket,
   wireRequest,
   WireError,
   liveApi,
 } from "../lib/wire-api";
 import { signInDestination } from "../lib/auth-client";
+import { seasonLabel, type SnapshotResponse } from "../lib/wire";
 const at = "2026-10-27T20:00:00Z";
-const sample = () => ({
+const sample = (): SnapshotResponse & { v: 1 } => ({
   v: 1,
   snapshot: {
     server_time: at,
@@ -144,6 +146,78 @@ test("snapshot preserves authoritative ranks and rejects malformed values or ide
       },
     }),
   );
+});
+test("season display number is optional and does not replace the id", () => {
+  const plain = sample();
+  assert.equal(validateSnapshot(plain).seasons[0].number, undefined);
+  assert.equal(seasonLabel(plain.seasons[0]), "Season 1");
+  const unlabeled = sample();
+  const unlabeledSeason = unlabeled.snapshot.season;
+  assert.ok(unlabeledSeason);
+  unlabeled.seasons[0].number = null;
+  unlabeledSeason.number = null;
+  assert.equal(validateSnapshot(unlabeled).snapshot.season?.number, null);
+  assert.equal(seasonLabel({ id: "1", number: null }), "Season 1");
+  const labeled = sample();
+  const labeledSeason = labeled.snapshot.season;
+  assert.ok(labeledSeason);
+  labeled.seasons[0] = { ...labeled.seasons[0], id: "2", number: 1 };
+  labeled.snapshot.season = { ...labeledSeason, id: "2", number: 1 };
+  const parsed = validateSnapshot(labeled);
+  assert.equal(parsed.seasons[0].id, "2");
+  assert.equal(parsed.seasons[0].number, 1);
+  assert.equal(seasonLabel(parsed.seasons[0]), "Season 1");
+  assert.throws(() =>
+    validateSnapshot({
+      ...labeled,
+      seasons: [{ ...labeled.seasons[0], number: "1" }],
+    }),
+  );
+  assert.throws(() =>
+    validateSnapshot({
+      ...labeled,
+      seasons: [{ ...labeled.seasons[0], number: 1.5 }],
+    }),
+  );
+  const market = validateMarket({
+    version: "2",
+    changed: false,
+    season: { id: "2", status: "open", number: 1 },
+  });
+  assert.equal(market.season?.id, "2");
+  assert.equal(market.season?.number, 1);
+  assert.equal(
+    validateMarket({ version: "2", changed: false, season: { id: "2", status: "open" } }).season
+      ?.number,
+    undefined,
+  );
+  assert.throws(() =>
+    validateMarket({
+      version: "2",
+      changed: false,
+      season: { id: "2", status: "open", number: "1" },
+    }),
+  );
+  const profile = validateProfileWire({
+    username: "orbit_test",
+    current: {
+      season: {
+        id: "2",
+        starts_at: at,
+        ends_at: "2026-11-02T02:00:00Z",
+        status: "open",
+        number: 1,
+      },
+      ranked: false,
+      rank: null,
+      pct_return_bps: null,
+      players: "4",
+    },
+    history: [],
+  });
+  assert.equal(profile.current.season?.id, "2");
+  assert.equal(profile.current.season?.number, 1);
+  assert.equal(seasonLabel(profile.current.season!), "Season 1");
 });
 test("profile absence and null unranked values remain distinct", () => {
   const p = {

@@ -77,6 +77,10 @@ export function validateTick(v: unknown): WireTick {
   );
   return r as WireTick;
 }
+function seasonNumber(v: unknown) {
+  if (v !== undefined)
+    check(v === null || (typeof v === "number" && Number.isInteger(v)));
+}
 function season(v: unknown) {
   const s = record(v);
   check(
@@ -85,6 +89,7 @@ function season(v: unknown) {
       time(s.ends_at) &&
       ["open", "closed", "halted", "pending", "none"].includes(s.status),
   );
+  seasonNumber(s.number);
   return s;
 }
 export function validateSnapshot(v: unknown): SnapshotResponse {
@@ -162,6 +167,7 @@ export function validateMarket(v: unknown): WireMarket {
       integer(s.id) &&
         ["open", "closed", "halted", "pending", "none"].includes(s.status),
     );
+    seasonNumber(s.number);
   }
   if (r.server_time !== undefined) check(time(r.server_time));
   // The server tunes these in its config; accept its whole allowed range rather than a fixed list.
@@ -220,6 +226,7 @@ export function validateProfileWire(v: unknown): WireProfile {
         time(h.starts_at) &&
         time(h.ends_at),
     );
+  for (const h of p.history) seasonNumber(h.number);
   return p as WireProfile;
 }
 export function validateTrade(v: unknown): WireTrade {

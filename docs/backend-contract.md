@@ -61,7 +61,7 @@ Never convert these strings to JavaScript `Number`. Requests send amounts as str
     "holdings": [ { "ticker_id", "coins", "liquidation_value" } ]
   },
   "leaderboard": [ { "rank": "1", "username": "…", "pct_return_bps": "0", "is_you": false } ],
-  "seasons": [ { "id", "starts_at", "ends_at", "status": "open" | "closed" } ]
+  "seasons": [ { "id", "starts_at", "ends_at", "status": "open" | "closed", "number": 1 | null } ]
 }
 ```
 
@@ -78,6 +78,11 @@ Never convert these strings to JavaScript `Number`. Requests send amounts as str
 - `net_worth` = cash + Σ full-position liquidation value after fees (see decisions).
 - Leaderboard exposes only rank, username, percent return and `is_you` — never other players' cash, holdings or net worth.
 - Empty market: `tickers: []`. Not in this season: `player.in_season = false`, numeric fields null.
+- **`number` (additive, `20261102022207_season_display_number.sql`):** public display integer on each
+  `get_seasons()` row and on `/market`'s `season` object. `null` means unlabeled (the beta season). Older
+  payloads omit it. Show `Season ${number ?? id}`. Leaderboard, trades, and quotes still key off `id`.
+  `get_profile()` has no display number; the `/profile` route copies it from `get_seasons()` onto
+  `current.season` and each `history` row (null when the season is not listed, then labels use the id).
 
 ### GET /leaderboard?season=ID&sort=return|trades — `{ seasonId, sort, leaderboard: [...] }` (closed seasons read the final snapshot)
 - **Rows:** `{ rank: "1", username, pct_return_bps: "125", trades: "3", is_you }`. `trades` = that player's completed
@@ -115,7 +120,8 @@ Never convert these strings to JavaScript `Number`. Requests send amounts as str
 - sell: `coins` = amount sold, `gross_cash` leaves the pool, `fee` burned, `net_cash` received.
 
 ### GET /market?since=VERSION — cheap poll (live market, 2026-10-27)
-- Unchanged since `since`: `{ market: { version, changed: false, season: { id, status } | null } }`.
+- Unchanged since `since`: `{ market: { version, changed: false, season: { id, status, number? } | null } }`.
+  `number` is the same display integer as `get_seasons()`, or null.
 - Changed (or no `since`): adds `pools: [{ ticker_id, cash, coins }]` for the open season and
   `ticks: [{ version, ticker_id, cash, coins, at }]` after `since` (oldest first). More than 500 new
   ticks: `ticks: []`, `ticks_truncated: true` — refetch charts with `/ticks`.
