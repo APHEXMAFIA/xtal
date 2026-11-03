@@ -78,14 +78,18 @@ create function xtal_private.engine_event_target_factors(p_secret bytea, p_seaso
                                                          p_live bigint[])
 returns table (ticker_id bigint, f double precision)
 language sql stable set search_path = '' as $$
-  with c as (select step_seconds, swing_block_minutes from xtal_private.engine_config),
-       rs as (select (p_round * c.swing_block_minutes * 60 / c.step_seconds)::bigint as s0, c.step_seconds from c)
+  -- Only events inside the round count, and a round lasts at most swing_max_blocks blocks: the scan is bounded
+  -- even when p_step is far past the round (a long outage).
+  with c as (select step_seconds, swing_block_minutes, swing_max_blocks from xtal_private.engine_config),
+       rs as (select (p_round * c.swing_block_minutes * 60 / c.step_seconds)::bigint as s0,
+                     least(p_step, ((p_round + c.swing_max_blocks) * c.swing_block_minutes * 60 / c.step_seconds)::bigint) as s1,
+                     c.step_seconds from c)
   select e.ticker_id,
          exp(sum(ln(case when e.up then 1 + e.total_bps / 10000.0 else 1 - e.total_bps / 10000.0 end)))::double precision
     from rs,
-         generate_series(xtal_private.engine_la_day(rs.s0, rs.step_seconds), xtal_private.engine_la_day(p_step, rs.step_seconds)) d,
+         generate_series(xtal_private.engine_la_day(rs.s0, rs.step_seconds), xtal_private.engine_la_day(rs.s1, rs.step_seconds)) d,
          lateral xtal_private.engine_day_events(p_secret, p_season, d, p_live) e
-   where e.start_step >= rs.s0 and e.end_step <= p_step
+   where e.start_step >= rs.s0 and e.end_step <= rs.s1
    group by e.ticker_id
 $$;
 

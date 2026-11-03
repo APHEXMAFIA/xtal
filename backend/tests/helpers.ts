@@ -101,6 +101,8 @@ export const TEST_CONFIG: Record<string, number> = {
   TRADING_HALTED: 0, JOIN_RATE_LIMIT: 10, JOIN_RATE_WINDOW_SECONDS: 900, TRADE_MIN_INTERVAL_MS: 0,
   SELL_COOLDOWN_SECONDS: 0, PRICE_BAND_BPS: 0, PRICE_BAND_WINDOW_SECONDS: 300, PRICE_BAND_PAUSE_SECONDS: 180,
   COMEBACK_FLOOR_CASH: 1000,
+  // School hours off by default in tests (school-hours.test.ts switches them on); production: 1, 465, 855, 31.
+  SCHOOL_HOURS_ENABLED: 0, SCHOOL_CLOSE_START_MIN: 465, SCHOOL_CLOSE_END_MIN: 855, SCHOOL_DAYS: 31,
 };
 
 export async function wipe(c: pg.Client) {
