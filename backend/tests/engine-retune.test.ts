@@ -125,7 +125,7 @@ test('events (new defaults): 5-8 a day, at most two per coin in opposite halves,
       assert.ok(e.st >= '08:00' && e.en <= '21:00', `window ${e.st}-${e.en}`);
       const minutes = Number(BigInt(e.e) - BigInt(e.s)) / 4;
       if (e.kind === 0) assert.ok(minutes >= 18 && minutes <= 35 && e.total_bps >= 2500 && e.total_bps <= 4000 && !e.up, JSON.stringify(e));
-      else if (e.kind === 1) assert.ok(minutes >= 14 && minutes <= 25 && e.total_bps >= 2500 && e.total_bps <= 4000 && e.up, JSON.stringify(e));
+      else if (e.kind === 1) assert.ok(minutes >= 18 && minutes <= 35 && e.total_bps >= 2500 && e.total_bps <= 4000 && e.up, JSON.stringify(e));
       else assert.ok(minutes >= 30 && minutes <= 90 && e.total_bps >= 1500 && e.total_bps <= 3000, JSON.stringify(e));
     }
   }

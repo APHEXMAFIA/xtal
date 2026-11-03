@@ -621,7 +621,7 @@ keeps everyone in the game.
 | Setting | v4 | 3 Nov 2026 |
 |---|---|---|
 | events per day (4 coins) | `events_min`..`events_max` 3-6, at most 1 per coin, so 3.8 on average | **5-8**, `events_per_coin` **2** (opposite halves of the day), 6.5 on average |
-| event kinds | crash 8-25 min 30-50% (40), spike 8-20 min 30-50% (12), run 20-90 min 10-25% 45% up (48) | **crash 18-35 min 25-40% (30), spike 14-25 min 25-40% (20), run 30-90 min 15-30% 50% up (50)** |
+| event kinds | crash 8-25 min 30-50% (40), spike 8-20 min 30-50% (12), run 20-90 min 10-25% 45% up (48) | **crash 18-35 min 25-40% (30), spike 18-35 min 25-40% (20), run 30-90 min 15-30% 50% up (50)**; crashes and spikes share a duration range so the end time hides the direction |
 | warning | 4 minutes | **5 minutes**, now shown on the ticker cards |
 | event-minutes per day | about 133 | **about 275** |
 | share of events going up | 35% | **46%** (a warning no longer says "probably a crash") |

@@ -2,10 +2,11 @@
 -- * Up to two big moves per coin a day (events_per_coin), 5-8 a day across four coins instead of 3-4, each announced
 --   5 minutes ahead with the direction hidden. A coin's two events sit in opposite halves of the 08:00-21:00 window,
 --   so its warning and active flags never overlap.
--- * Events are slower and a little smaller at the top (25-40% instead of 30-50% over 14-35 minutes instead of 8-25):
+-- * Events are slower and a little smaller at the top (25-40% instead of 30-50% over 18-35 minutes instead of 8-25):
 --   a 50% move in 8 minutes ran about 2% per step and tripped the 25%/5-minute price-band pause almost every time,
 --   freezing player trading in the coin at the most interesting moment. Runs are bigger (15-30%, 50/50 direction).
 --   Crash/spike/run weights 30/20/50, so a warning no longer says "probably a crash" (about 55% down, was 66%).
+--   Crashes and spikes share one duration range, so an event's end time does not give its direction away either.
 -- * The catch-up after a quiet period moves each coin by at most 5% (was 20%): the biggest moves no longer land in
 --   one jump on the first poll after a night nobody could trade.
 -- events_per_coin = 1 with the old event settings reproduces the previous schedule exactly.
@@ -84,7 +85,7 @@ revoke all on function xtal_private.engine_day_events(bytea, bigint, integer, bi
 
 update xtal_private.engine_config set
   events_per_coin = 2, events_min = 5, events_max = 8, event_warn_minutes = 5,
-  event_kinds = '[[30,18,35,2500,4000,0],[20,14,25,2500,4000,100],[50,30,90,1500,3000,50]]'::jsonb,
+  event_kinds = '[[30,18,35,2500,4000,0],[20,18,35,2500,4000,100],[50,30,90,1500,3000,50]]'::jsonb,
   swing_catchup_cap_bps = 500, updated_at = now()
  where true;
 alter table xtal_private.engine_config
@@ -92,7 +93,7 @@ alter table xtal_private.engine_config
   alter column events_min set default 5,
   alter column events_max set default 8,
   alter column event_warn_minutes set default 5,
-  alter column event_kinds set default '[[30,18,35,2500,4000,0],[20,14,25,2500,4000,100],[50,30,90,1500,3000,50]]'::jsonb,
+  alter column event_kinds set default '[[30,18,35,2500,4000,0],[20,18,35,2500,4000,100],[50,30,90,1500,3000,50]]'::jsonb,
   alter column swing_catchup_cap_bps set default 500;
 
 notify pgrst, 'reload schema';
