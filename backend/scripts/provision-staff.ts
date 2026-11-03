@@ -47,15 +47,26 @@ async function ask(question: string, hidden = false): Promise<string> {
 console.log(`\nXTAL ${role} login setup for ${url}\n`);
 const secret = await ask('Supabase secret key (hidden): ', true);
 if (!secret) throw new Error('no secret key given');
+if (secret === publishable || secret.startsWith('sb_publishable_'))
+  throw new Error('that is the publishable key. Use a key from the "Secret keys" section; it starts with sb_secret_');
 const admin = createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } });
+// Check the key before step 1, so a wrong key never uses up the five-minute window.
+const probe = await admin.auth.admin.listUsers({ page: 1, perPage: 1 });
+if (probe.error) {
+  throw new Error(`that key was not accepted (${probe.error.message}). ` + (secret.startsWith('sb_secret_')
+    ? 'It looks like a secret key but is incomplete, deleted, or from another project. Copy it again with its copy button.'
+    : `It starts with "${secret.slice(0, 10)}"; a secret key starts with "sb_secret_". Copy it with the copy button in the "Secret keys" section.`));
+}
+console.log(`Key accepted (${secret.slice(0, 10)}…).`);
 
 // Step 1: a one-use capability. Only its SHA-256 digest goes to the database; the token itself stays in memory.
 const token = randomBytes(32).toString('hex');
 const digest = createHash('sha256').update(token).digest('hex');
-console.log(`\nStep 1 of 3. Run this SQL now (it is good for five minutes once run):\n
-update xtal_private.${kind}_identity set bootstrap_digest = '${digest}', bootstrap_expires_at = now() + interval '5 minutes'
+console.log(`\nStep 1 of 3. Run this SQL now in the Supabase SQL editor (it is good for fifteen minutes once run):\n
+update xtal_private.${kind}_identity set bootstrap_digest = '${digest}', bootstrap_expires_at = now() + interval '15 minutes'
  where singleton and user_id is null and not enabled;\n`);
-await ask('Press Enter once it has run (it must report 1 row updated) ');
+// A typed word, not just Enter: a stray Enter left over from pasting the key must not skip this step.
+while ((await ask('Type done and press Enter once it has run (it must report 1 row updated): ')).toLowerCase() !== 'done');
 
 // Step 2: the login itself. The database consumes the capability and strips it from the account on creation.
 const login = `${randomUUID()}@example.invalid`, password = randomBytes(24).toString('base64url');
@@ -88,7 +99,8 @@ console.log(`\nStep 2 of 3. Add XTAL ${role} to your authenticator app: scan the
 try {
   let verified = false;
   for (let attempt = 1; attempt <= 3 && !verified; attempt++) {
-    const code = await ask('6-digit code from the app: ');
+    let code = '';
+    while (!/^\d{6}$/.test(code)) code = (await ask('6-digit code from the app: ')).replace(/\s/g, '');
     const challenge = await client.auth.mfa.challenge({ factorId });
     if (challenge.error) throw new Error(`challenge failed: ${challenge.error.message}`);
     const result = await client.auth.mfa.verify({ factorId, challengeId: challenge.data.id, code });
