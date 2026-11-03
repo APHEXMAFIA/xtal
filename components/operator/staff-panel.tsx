@@ -14,7 +14,7 @@ export type Overview = {
 };
 type Trade = { at: string; username: string; symbol: string; side: string; cash: string; coins: string; receipt: string };
 type Coin = { symbol: string; name: string; startPrice: string; price: string; paused: boolean;
-  glide: { targetPrice: string; glideUntil: string; holdUntil: string } | null };
+  glide: { targetPrice: string; glideUntil: string; holdUntil: string; oneTime?: boolean } | null };
 type Call = (operation: string, body?: Record<string, unknown>) => Promise<{ ok: boolean; status: number; data: any }>;
 
 const xt = (atoms: string, scale = 2) => formatAmount({ atoms, scale, unit: "" });
@@ -263,7 +263,7 @@ function MarketTab({ run, done }: { run: (op: string, b?: Record<string, unknown
               const pct = (Number(c.price) / Number(c.startPrice) - 1) * 100;
               return <tr key={c.symbol}><th scope="row">{c.symbol}</th><td>{xt(c.price)}</td><td>{xt(c.startPrice)}</td>
                 <td className={pct >= 0 ? "up" : "down"}>{pct >= 0 ? "+" : ""}{pct.toFixed(1)}%</td>
-                <td>{c.glide ? `to ${xt(c.glide.targetPrice)} by ${new Date(c.glide.glideUntil).toLocaleString()}` : "—"}</td></tr>;
+                <td>{c.glide ? `${c.glide.oneTime ? "One-time event " : ""}to ${xt(c.glide.targetPrice)} by ${new Date(c.glide.glideUntil).toLocaleString()}` : "—"}</td></tr>;
             })}</tbody>
           </table></div>
           <label className="staff-code">Authenticator code (needed for the actions below)<input inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={6} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} /></label>
@@ -279,9 +279,9 @@ function MarketTab({ run, done }: { run: (op: string, b?: Record<string, unknown
             <label className="staff-toggle"><input type="checkbox" checked={announce} onChange={(e) => setAnnounce(e.target.checked)} /> Announce it in the banner</label>
             {announce && <label>Announcement<textarea value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} /></label>}
             <div className="staff-actions">
-              <button className="button" disabled={busy || !coin}>Start glide</button>
+              <button className="button" disabled={busy || !coin || coin.glide?.oneTime}>Start glide</button>
               <button type="button" className="button secondary-button" disabled={busy || !coin?.glide}
-                onClick={() => coin && void withCode("glide-stop", { symbol: coin.symbol }, `${coin.symbol} glide stopped.`)}>Stop glide</button>
+                onClick={() => coin && void withCode("glide-stop", { symbol: coin.symbol }, `${coin.symbol} adjustment stopped.`)}>Stop glide</button>
             </div>
           </form>
           <div className="staff-form">

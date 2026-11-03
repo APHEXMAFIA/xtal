@@ -4,8 +4,13 @@
 // staff panel, where a player session in the same browser would otherwise show its banner above the controls.
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { readMarketEvent, type MarketEvent } from "@/lib/market-event";
 
-type Banner = { id: string; message: string; style: "info" | "warning" | "success" };
+type Banner = {
+  id: string;
+  message: string;
+  style: "info" | "warning" | "success";
+};
 type Notice = { id: string; title: string; body: string; at: string };
 const DISMISSED = "xtal:banner-dismissed";
 
@@ -13,6 +18,7 @@ export function SiteNotices() {
   const staffPage = usePathname()?.startsWith("/operator") ?? false;
   const [banner, setBanner] = useState<Banner | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
+  const [marketEvent, setMarketEvent] = useState<MarketEvent | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // One check at a time, and none scheduled after unmount: otherwise a tab coming back into view during a check
@@ -25,14 +31,23 @@ export function SiteNotices() {
     if (document.hidden || busy.current) return;
     busy.current = true;
     try {
-      const r = await fetch("/api/xtal/notices", { cache: "no-store", credentials: "same-origin" });
+      const r = await fetch("/api/xtal/notices", {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
       if (r.ok) {
-        const n = (await r.json()).notices as { banner: Banner | null; notices: Notice[] };
+        const n = (await r.json()).notices as {
+          banner: Banner | null;
+          notices: Notice[];
+          marketEvent?: unknown;
+        };
         setBanner(n.banner);
+        setMarketEvent(readMarketEvent(n.marketEvent));
         setNotices(Array.isArray(n.notices) ? n.notices.slice(0, 3) : []);
       } else if (r.status === 401) {
         setBanner(null);
         setNotices([]);
+        setMarketEvent(null);
       }
     } catch {
       // keep what is shown; try again next time
@@ -42,6 +57,15 @@ export function SiteNotices() {
     clearTimeout(timer.current);
     if (!stopped.current) timer.current = setTimeout(check, 60_000);
   }, []);
+
+  useEffect(() => {
+    if (!marketEvent) return;
+    const expiry = setTimeout(
+      () => setMarketEvent(null),
+      Math.max(0, Date.parse(marketEvent.endsAt) - Date.now()),
+    );
+    return () => clearTimeout(expiry);
+  }, [marketEvent]);
 
   useEffect(() => {
     if (staffPage) return;
@@ -82,10 +106,34 @@ export function SiteNotices() {
   if (staffPage) return null;
   return (
     <>
+      {marketEvent && (
+        <div
+          className="site-banner site-banner-warning market-event-notice"
+          role="status"
+        >
+          <p>
+            <strong>One-time LOSI market event.</strong> Administrator-directed
+            adjustment toward 50 XT over 15 minutes. Ends at{" "}
+            {new Date(marketEvent.endsAt).toLocaleTimeString([], {
+              hour: "numeric",
+              minute: "2-digit",
+            })}
+            . Trades and safety limits can affect the outcome. Other coin pools
+            can be affected.
+          </p>
+        </div>
+      )}
       {banner && banner.id !== dismissed && (
-        <div className={`site-banner site-banner-${banner.style}`} role="status">
+        <div
+          className={`site-banner site-banner-${banner.style}`}
+          role="status"
+        >
           <p>{banner.message}</p>
-          <button type="button" aria-label="Hide this message" onClick={() => hideBanner(banner.id)}>
+          <button
+            type="button"
+            aria-label="Hide this message"
+            onClick={() => hideBanner(banner.id)}
+          >
             ×
           </button>
         </div>
@@ -93,10 +141,19 @@ export function SiteNotices() {
       {notices.length > 0 && (
         <div className="site-notices" aria-live="polite">
           {notices.map((n) => (
-            <section key={n.id} className="site-notice" role="alertdialog" aria-labelledby={`notice-${n.id}`}>
+            <section
+              key={n.id}
+              className="site-notice"
+              role="alertdialog"
+              aria-labelledby={`notice-${n.id}`}
+            >
               <h2 id={`notice-${n.id}`}>{n.title}</h2>
               <p>{n.body}</p>
-              <button type="button" className="button" onClick={() => void read(n.id)}>
+              <button
+                type="button"
+                className="button"
+                onClick={() => void read(n.id)}
+              >
                 Got it
               </button>
             </section>
