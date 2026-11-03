@@ -54,6 +54,8 @@ test('retired: engine entry points no longer reference the LOSI event; advance_m
   const d = await q1(`select tiers, poll_quiet_ms, events_per_coin, events_min, events_max, event_warn_minutes, swing_catchup_cap_bps from xtal_private.engine_config`);
   assert.deepEqual(d.tiers, PROD_TIERS);
   assert.deepEqual([d.poll_quiet_ms, d.events_per_coin, d.events_min, d.events_max, d.event_warn_minutes, d.swing_catchup_cap_bps], [15000, 2, 5, 8, 5, 500]);
+  const sw = await q1(`select swing_relative, swing_event_anchor, swing_flow_neutral from xtal_private.engine_config`);
+  assert.deepEqual([sw.swing_relative, sw.swing_event_anchor, sw.swing_flow_neutral], [true, true, false]);
   // the expired event's history stays readable and inert
   assert.equal((await q1(`select xtal_private.losi_event_notice() is null as v`)).v, true);
 });
@@ -224,6 +226,72 @@ test('swing_flow_neutral: player buying stays in the coin instead of being moved
   // Same secret, same steps: the only difference is how position is measured.
   assert.ok(off.moved < on.moved, `engine moved ${off.moved} (cash basis) vs ${on.moved} (flow-neutral) of a ${off.inflow} inflow`);
   assert.ok(on.moved - off.moved > 0.3 * off.inflow, `flow-neutral keeps at least 30% more of the inflow: ${on.moved - off.moved} of ${off.inflow}`);
+});
+
+test('swing_relative: targets no longer pull a crashed coin back to its start or a pumped one down to it', async () => {
+  const w = await world();
+  const seed = Number((await q1(`select seed_cash from public.pools where ticker_id = $1`, [w.ids[0]])).seed_cash);
+  // A at 0.5x, B at 1.8x, the others pay the difference (zero-sum engine-style transfer)
+  const a = -Math.round(seed * 0.5), b = Math.round(seed * 0.8), rest = -(a + b);
+  await transfer(w.seasonId, 1, w.ids, [a, b, -Math.floor(rest / 2), -(rest - Math.floor(rest / 2))]);
+  const pull = async (fn: string) => (await c.query(`
+      select t.ticker_id::int t, avg(ln(t.mult / (p.cash::float8 / p.seed_cash))) l
+        from generate_series(3000, 3299) r, lateral xtal_private.${fn} t join public.pools p on p.ticker_id = t.ticker_id
+       group by 1 order by 1`)).rows.map((x) => Number(x.l));
+  await cfg('swing_relative = false, swing_event_anchor = false');
+  const abs = await pull(`engine_swing_targets(decode('${SECRET}', 'hex'), ${w.seasonId}, r, ${w.live})`);
+  const off = await pull(`engine_round_targets(decode('${SECRET}', 'hex'), ${w.seasonId}, r, 0, ${w.live})`);
+  assert.deepEqual(off.map((x) => x.toFixed(9)), abs.map((x) => x.toFixed(9)), 'with both options off the targets are exactly the v4 ones');
+  assert.ok(abs[0] > 0.4 && abs[1] < -0.4, `absolute targets pull A up ${abs[0].toFixed(2)} and B down ${abs[1].toFixed(2)}`);
+  await cfg('swing_relative = true');
+  const rel = await pull(`engine_round_targets(decode('${SECRET}', 'hex'), ${w.seasonId}, r, 0, ${w.live})`);
+  assert.ok(Math.abs(rel[0]) < 0.15 && Math.abs(rel[1]) < 0.15, `relative targets: A ${rel[0].toFixed(2)}, B ${rel[1].toFixed(2)}`);
+  assert.equal((await q1(`select count(distinct round)::int n from xtal_private.engine_round_anchor where season_id = $1`, [w.seasonId])).n, 300);
+  assert.deepEqual(await invariants(c), []);
+});
+
+test('swing_event_anchor: a finished crash or spike moves its coin\'s target by the planned size for the rest of the round', async () => {
+  const w = await world();
+  await cfg('swing_relative = false, swing_event_anchor = true');
+  const d0 = Number((await q1(`select xtal_private.engine_la_day($1, 15) d`, [String(await dayStep('2026-11-14 12:00 America/Los_Angeles'))])).d);
+  const evs = (await c.query(`select e.* from generate_series($2::int, $2::int + 20) d,
+      lateral xtal_private.engine_day_events(decode('${SECRET}', 'hex'), $1, d, ${w.live}) e order by e.start_step`, [w.seasonId, d0])).rows;
+  let checked = 0;
+  for (const e of evs) {
+    const after = BigInt(e.end_step) + 1n;
+    const round = BigInt((await q1(`select xtal_private.engine_swing_round(decode('${SECRET}', 'hex'), $1, $2) r`, [w.seasonId, String(after)])).r);
+    if (BigInt(e.start_step) < round * 960n) continue;            // the event began before this round
+    const base = Number((await q1(`select mult from xtal_private.engine_swing_targets(decode('${SECRET}', 'hex'), $1, $2, ${w.live}) where ticker_id = $3`, [w.seasonId, String(round), e.ticker_id])).mult);
+    const moved = Number((await q1(`select mult from xtal_private.engine_round_targets(decode('${SECRET}', 'hex'), $1, $2, $3, ${w.live}) where ticker_id = $4`, [w.seasonId, String(round), String(after), e.ticker_id])).mult);
+    const planned = e.up ? 1 + e.total_bps / 10000 : 1 - e.total_bps / 10000;
+    if (base * planned < 0.41 || base * planned > 2.24) continue;   // clamped at the band margin
+    assert.ok(Math.abs(moved / base - planned) < 0.03, `event ${JSON.stringify(e)}: target moved ${(moved / base).toFixed(3)}, planned ${planned}`);
+    checked++;
+  }
+  assert.ok(checked >= 5, `${checked} events checked`);
+});
+
+test('with the anchors on, an event is not undone in the next hour (no strong negative correlation)', async () => {
+  const w = await world();
+  const d0 = Number((await q1(`select xtal_private.engine_la_day($1, 15) d`, [String(await dayStep('2026-11-16 12:00 America/Los_Angeles'))])).d);
+  const ev = (await c.query(`select e.ticker_id::int t, e.start_step::bigint s, e.end_step::bigint e from generate_series($2::int, $2::int + 5) d,
+      lateral xtal_private.engine_day_events(decode('${SECRET}', 'hex'), $1, d, ${w.live}) e order by e.start_step`, [w.seasonId, d0])).rows;
+  const ranges = ev.map((e) => [BigInt(e.s) - 20n, BigInt(e.e) + 240n] as [bigint, bigint]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  const merged: [bigint, bigint][] = [];
+  for (const r of ranges) { const l = merged[merged.length - 1]; if (l && r[0] <= l[1] + 1n) { if (r[1] > l[1]) l[1] = r[1]; } else merged.push([r[0], r[1]]); }
+  for (const [a, b] of merged) await runSteps(w.seasonId, w.live, a, b);
+  const cashAt = async (t: number, s: bigint) => Number((await q1(`select sum(pool_cash_delta)::float8 v from public.ledger where ticker_id = $1 and (step_no is null or step_no <= $2)`, [t, String(s)])).v);
+  const xs: number[] = [], ys: number[] = [];
+  for (const e of ev) {
+    const p0 = await cashAt(e.t, BigInt(e.s) - 1n), p1 = await cashAt(e.t, BigInt(e.e)), p2 = await cashAt(e.t, BigInt(e.e) + 240n);
+    xs.push(p1 / p0 - 1); ys.push(p2 / p1 - 1);
+  }
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+  const mx = mean(xs), my = mean(ys);
+  const corr = xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / Math.sqrt(xs.reduce((a, x) => a + (x - mx) ** 2, 0) * ys.reduce((a, y) => a + (y - my) ** 2, 0));
+  assert.ok(xs.length >= 30, `${xs.length} events`);
+  assert.ok(corr > -0.4, `correlation between an event and the hour after it: ${corr.toFixed(2)} (about -0.8 to -0.9 before the anchors)`);
+  assert.deepEqual(await invariants(c), []);
 });
 
 test('a trade completes in about a second while another session holds the engine lock, and the skipped advance is logged', async () => {

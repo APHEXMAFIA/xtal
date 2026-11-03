@@ -636,6 +636,23 @@ morning and afternoon in draw order; the second pass gives coins a second event 
 by `14:30 - event_warn_minutes`, afternoon events start at 14:30 or later, so one coin's flags never overlap.
 `events_per_coin = 1` reproduces the v4 schedule exactly (tested over 365 days and three secrets).
 
+**Targets around where coins are (`swing_relative`).** The 3 Nov audit measured that a coin's public price against its
+start predicted its next hours: every v4 target averages the seed, so coins under 0.6x of their start returned +17% in
+the next 2 hours on average and coins above 1.3x returned -6.6%, on every one of 20 secrets, and buying the cheapest coin
+turned 50 XT into about 209 XT over 6 days. With `swing_relative`, the first step of each round stores every coin's
+position in `xtal_private.engine_round_anchor`, and the round's targets are those positions times the same
+left-skewed draws as before, rescaled so the seed-weighted total is unchanged, then clamped to the band margins. Coins
+wander from where they are instead of snapping back to their start; only the band edges still push back. A coin with a
+glide keeps its absolute glide target. Measured on a 0.5x / 1.8x market: the average log pull is +0.62 / -0.62 with
+absolute targets and +0.06 / -0.06 with relative ones.
+
+**Events stick (`swing_event_anchor`).** While an event ran its coin's target stayed put, so the pull undid every crash
+and spike within about an hour (correlation between an event and the hour after it about -0.8 to -0.9), which made the
+event badge a buy/sell signal (+30% average buying at the end of a crash). With `swing_event_anchor`, every event that
+started in the current round and has finished multiplies its coin's target by the event's planned move
+(`engine_event_target_factors`), so the move holds for the rest of the round. The catch-up uses the same targets, so an
+event nobody was online for is partly realised by the next catch-up (within its 5% cap).
+
 **Donors.** `max_jump_bps` now caps every pool in a jump, not just the mover: only donors that can pay a full
 `max_jump_bps` share inside their band take part, the amount is capped at `max_jump_bps` of the donors' cash, each donor
 pays the floor of its share, and the mover receives exactly what the donors pay. A coin sitting at its band edge
@@ -666,6 +683,7 @@ account could farm 10 XT a day; extra accounts are already against the rules.
 **Not changed mid-season:** `band_bps` / `band_up_bps` (pools keep their season-open limits), `POOL_SEED_CASH`,
 `START_BALANCE`, `step_seconds`.
 
-**Rollback.** Events and catch-up: `events_per_coin = 1, events_min = 3, events_max = 6, event_warn_minutes = 4,
+**Rollback.** Swings: `swing_relative = false, swing_event_anchor = false` (exactly the v4 targets again). Events and
+catch-up: `events_per_coin = 1, events_min = 3, events_max = 6, event_warn_minutes = 4,
 event_kinds = [[40,8,25,3000,5000,0],[12,8,20,3000,5000,100],[48,20,90,1000,2500,45]], swing_catchup_cap_bps = 2000`
 (at night), or `events_enabled = false`. Floor: `COMEBACK_FLOOR_CASH = 0`.

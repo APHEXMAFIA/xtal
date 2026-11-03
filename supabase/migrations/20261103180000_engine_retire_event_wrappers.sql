@@ -49,36 +49,190 @@ select pg_advisory_xact_lock(xtal_private.engine_lock_key());
 -- flow stays where players put it. A coin with an active glide keeps the cash basis so the glide lands on its price.
 alter table xtal_private.engine_config add column swing_flow_neutral boolean not null default false;
 
--- 1a. engine_catchup: the pre-event algorithm (engine v4, 20261101130000_engine_swings.sql) with one change: its two
--- noise draws and its swing round are keyed on the step the quiet period began (p_step - p_gap), not the current step. Keyed on the
--- current step, every new 15 s step redrew the catch-up, and a rejected trade rolls back the catch-up it triggered, so
--- a scripted player could preview pending moves for free and wait for a draw that suited them before committing it
--- (reproduced in the 3 Nov audit). Now the noise is fixed for the whole quiet period; waiting only grows the drift
--- toward the targets, smoothly. Everything else is byte for byte.
-do $$
-declare
-  v_src text := (select prosrc from pg_proc
-                  where oid = 'xtal_private.engine_catchup_before_losi_event(bigint,bigint,bigint,bytea,bigint[])'::regprocedure);
-  n1 text := $n$xtal_private.rand_u(p_secret, p_season, p_step, k, 'z1')$n$;
-  n2 text := $n$xtal_private.rand_u(p_secret, p_season, p_step, k, 'z2')$n$;
-  n3 text := $n$ln(v_tm[array_position(v_tt, k)] / (p.cash::double precision / p.seed_cash))$n$;
-  n4 text := $n$xtal_private.engine_swing_round(p_secret, p_season, p_step)$n$;
+-- 6. Optional swing anchoring (off here; 20261103190000 turns both on at night). Found in the 3 Nov audit:
+--  * Every coin's swing target averages its start price, so a coin's public price against its start predicted its
+--    next hours (under 0.6x: +17% in 2 h on average; above 1.3x: -6.6%), and "buy the cheapest coin" turned 50 XT into
+--    about 209 XT over 6 days. With swing_relative, each round's targets are drawn around where the coins were when
+--    the round began (stored in engine_round_anchor), rescaled so the total stays the same: coins wander instead of
+--    snapping back to their start. Glides keep their absolute target.
+--  * While an event ran the target did not move, so the pull undid every crash and spike within about an hour and the
+--    event badge became a buy/sell signal (+30% average buying at the end of a crash). With swing_event_anchor, an
+--    event that has finished in the current round moves the coin's target by the event's planned size, so the move sticks.
+alter table xtal_private.engine_config
+  add column swing_relative boolean not null default false,
+  add column swing_event_anchor boolean not null default false;
+
+create table xtal_private.engine_round_anchor (
+  season_id bigint not null references public.seasons (id),
+  round bigint not null,
+  ticker_id bigint not null references public.tickers (id) on delete cascade,
+  mult double precision not null check (mult > 0),
+  created_at timestamptz not null default now(),
+  primary key (season_id, round, ticker_id)
+);
+alter table xtal_private.engine_round_anchor enable row level security;
+revoke all on xtal_private.engine_round_anchor from public, anon, authenticated, service_role;
+
+-- Product of the planned moves of every event that started in this round and has finished by p_step, per coin.
+create function xtal_private.engine_event_target_factors(p_secret bytea, p_season bigint, p_round bigint, p_step bigint,
+                                                         p_live bigint[])
+returns table (ticker_id bigint, f double precision)
+language sql stable set search_path = '' as $$
+  with c as (select step_seconds, swing_block_minutes from xtal_private.engine_config),
+       rs as (select (p_round * c.swing_block_minutes * 60 / c.step_seconds)::bigint as s0, c.step_seconds from c)
+  select e.ticker_id,
+         exp(sum(ln(case when e.up then 1 + e.total_bps / 10000.0 else 1 - e.total_bps / 10000.0 end)))::double precision
+    from rs,
+         generate_series(xtal_private.engine_la_day(rs.s0, rs.step_seconds), xtal_private.engine_la_day(p_step, rs.step_seconds)) d,
+         lateral xtal_private.engine_day_events(p_secret, p_season, d, p_live) e
+   where e.start_step >= rs.s0 and e.end_step <= p_step
+   group by e.ticker_id
+$$;
+
+-- The targets engine_step and engine_catchup steer toward. With both options off this is exactly engine_swing_targets.
+-- Writes the round's anchors the first time a round is used (callers hold the engine lock).
+create function xtal_private.engine_round_targets(p_secret bytea, p_season bigint, p_round bigint, p_step bigint,
+                                                  p_live bigint[])
+returns table (ticker_id bigint, mult double precision)
+language plpgsql set search_path = '' as $$
+declare c xtal_private.engine_config%rowtype; lo double precision; hi double precision;
 begin
-  if md5(v_src) <> 'fab39171e5ecc4b44746dde68a0c8761'
-     or (length(v_src) - length(replace(v_src, n1, ''))) <> length(n1)
-     or (length(v_src) - length(replace(v_src, n2, ''))) <> length(n2) then
-    raise exception 'engine_retire: unexpected engine_catchup source';
+  select * into c from xtal_private.engine_config;
+  if not c.swing_relative and not c.swing_event_anchor then
+    return query select t.ticker_id, t.mult from xtal_private.engine_swing_targets(p_secret, p_season, p_round, p_live) t;
+    return;
   end if;
-  v_src := replace(replace(v_src, n1, replace(n1, 'p_step,', 'p_step - p_gap,')), n2, replace(n2, 'p_step,', 'p_step - p_gap,'));
-  -- the swing round (which sets the targets) is also taken where the quiet period began: otherwise waiting across a
-  -- 4-hour round boundary would let a player pick between two sets of targets (up to 40 points, 3 Nov audit)
-  if (length(v_src) - length(replace(v_src, n4, ''))) <> length(n4) then raise exception 'engine_retire: catch-up round not found'; end if;
-  v_src := replace(v_src, n4, replace(n4, 'p_step)', 'p_step - p_gap)'));
-  -- the same optional flow-neutral position as engine_step (5)
-  if (length(v_src) - length(replace(v_src, n3, ''))) <> length(n3) then raise exception 'engine_retire: catch-up position not found'; end if;
-  v_src := replace(v_src, n3, $r$ln(v_tm[array_position(v_tt, k)] / ((case when c.swing_flow_neutral and xtal_private.engine_override_mult(p_season, k) is null then (p.seed_cash + p.rot_net)::double precision else p.cash::double precision end) / p.seed_cash))$r$);
-  execute format($f$create or replace function xtal_private.engine_catchup(p_season bigint, p_step bigint, p_gap bigint,
-    p_secret bytea, p_live bigint[]) returns integer language plpgsql set search_path = '' as %L$f$, v_src);
+  lo := 1 - c.band_bps / 10000.0 + 0.05;
+  hi := 1 + c.band_up_bps / 10000.0 - 0.05;
+  if c.swing_relative then
+    insert into xtal_private.engine_round_anchor (season_id, round, ticker_id, mult)
+    select p_season, p_round, p.ticker_id,
+           (case when c.swing_flow_neutral then (p.seed_cash + p.rot_net)::double precision else p.cash::double precision end)
+             / p.seed_cash
+      from public.pools p where p.ticker_id = any (p_live)
+    on conflict do nothing;
+  end if;
+  return query
+  with base as (
+    select t.ticker_id, t.mult from xtal_private.engine_swing_targets(p_secret, p_season, p_round, p_live) t
+  ), draw as (
+    -- the same left-skewed draw engine_swing_targets uses for this round and coin
+    select k as ticker_id,
+           -c.swing_sigma * (-ln(greatest(1 - xtal_private.rand_u(p_secret, p_season, p_round, k, 'swing_z1'), 1e-12)) - 1) as x,
+           xtal_private.engine_override_mult(p_season, k) as ov
+      from unnest(p_live) k
+  ), anc as (
+    select a.ticker_id, a.mult as a, p.seed_cash::double precision as seed
+      from xtal_private.engine_round_anchor a join public.pools p on p.ticker_id = a.ticker_id
+     where a.season_id = p_season and a.round = p_round and a.ticker_id = any (p_live)
+  ), rel as (
+    -- around each coin's level at the round's start, rescaled so the seed-weighted total is unchanged
+    select d.ticker_id,
+           an.a * exp(d.x) * sum(an.seed * an.a) over () / sum(an.seed * an.a * exp(d.x)) over () as m
+      from draw d join anc an on an.ticker_id = d.ticker_id
+     where d.ov is null
+  ), ev as (
+    select ef.ticker_id, ef.f from xtal_private.engine_event_target_factors(p_secret, p_season, p_round, p_step, p_live) ef
+     where c.swing_event_anchor
+  )
+  select b.ticker_id,
+         greatest(lo, least(hi,
+           (case when c.swing_relative and r.m is not null then r.m else b.mult end) * coalesce(e.f, 1)))::double precision
+    from base b
+    left join rel r on r.ticker_id = b.ticker_id
+    left join ev e on e.ticker_id = b.ticker_id;
+end $$;
+
+-- 1a. engine_catchup: engine v4's catch-up (20261101130000_engine_swings.sql) with three changes:
+--  * its two noise draws and its swing round are keyed on the step the quiet period began (p_step - p_gap), not the
+--    current step. Keyed on the current step, every new 15 s step redrew the catch-up, and a rejected trade rolls back
+--    the catch-up it triggered, so a scripted player could preview pending moves for free and commit the draw (and,
+--    across a 4-hour round boundary, the set of targets) that suited them (reproduced in the 3 Nov audit). Now a quiet
+--    period has one outcome; waiting only grows the drift toward the targets, smoothly;
+--  * targets come from engine_round_targets (6), and the position basis follows swing_flow_neutral (5);
+--  * everything else is unchanged.
+create or replace function xtal_private.engine_catchup(p_season bigint, p_step bigint, p_gap bigint, p_secret bytea, p_live bigint[])
+returns integer
+language plpgsql set search_path = '' as $$
+declare
+  c xtal_private.engine_config%rowtype;
+  n integer := array_length(p_live, 1); i integer; k bigint;
+  v_hours double precision; v_sd double precision; v_cap double precision;
+  v_cash double precision[] := '{}'; v_rot double precision[] := '{}'; v_ld double precision[] := '{}'; v_lu double precision[] := '{}';
+  v_d double precision[] := '{}'; v_z double precision; v_edge double precision; v_g double precision;
+  v_sumd double precision := 0; v_sumc double precision := 0; v_f double precision := 1; v_nb double precision;
+  v_di bigint[] := '{}'; v_res bigint; v_big integer; p public.pools%rowtype; ok boolean;
+  v_moves jsonb := '[]'::jsonb;
+  v_tt bigint[]; v_tm double precision[]; v_pull double precision;
+  v_from bigint := p_step - p_gap;   -- where the quiet period began
+begin
+  select * into c from xtal_private.engine_config;
+  if n is null or n < 2 then return 0; end if;
+  v_hours := least(p_gap * c.step_seconds / 3600.0, 168);
+  v_sd := c.quiet_sigma_bps / 10000.0 * sqrt(v_hours);
+  v_cap := case when c.swings_enabled then c.swing_catchup_cap_bps else c.quiet_cap_bps end / 10000.0;
+  if c.swings_enabled then
+    select array_agg(t.ticker_id), array_agg(t.mult) into v_tt, v_tm
+      from xtal_private.engine_round_targets(p_secret, p_season,
+             xtal_private.engine_swing_round(p_secret, p_season, v_from), p_step, p_live) t;
+  end if;
+  for i in 1 .. n loop
+    k := p_live[i];
+    select * into p from public.pools where ticker_id = k;
+    v_cash := v_cash || p.cash::double precision; v_rot := v_rot || p.rot_net::double precision;
+    v_ld := v_ld || p.rot_limit::double precision; v_lu := v_lu || p.rot_up_limit::double precision;
+    v_z := sqrt(-2 * ln(greatest(xtal_private.rand_u(p_secret, p_season, v_from, k, 'z1'), 1e-12)))
+           * cos(2 * pi() * xtal_private.rand_u(p_secret, p_season, v_from, k, 'z2'));
+    v_edge := case when p.rot_net >= 0
+                   then case when p.rot_up_limit > 0 then least(1, p.rot_net::double precision / p.rot_up_limit) else 0 end
+                   else case when p.rot_limit > 0 then greatest(-1, p.rot_net::double precision / p.rot_limit) else 0 end end;
+    v_pull := 0;
+    if c.swings_enabled then
+      v_pull := (1 - exp(-v_hours / c.swing_catchup_hours))
+                * ln(v_tm[array_position(v_tt, k)]
+                     / ((case when c.swing_flow_neutral and xtal_private.engine_override_mult(p_season, k) is null
+                              then (p.seed_cash + p.rot_net)::double precision else p.cash::double precision end) / p.seed_cash));
+    end if;
+    v_g := greatest(-v_cap, least(v_cap, v_sd * v_z - c.quiet_revert * v_cap * v_edge + v_pull));
+    v_d := v_d || (v_g * p.cash);
+    v_sumd := v_sumd + v_g * p.cash; v_sumc := v_sumc + p.cash;
+  end loop;
+  -- zero-sum, then one common scale factor so every move stays within the cap and the band
+  for i in 1 .. n loop
+    v_d[i] := v_d[i] - v_cash[i] * v_sumd / v_sumc;
+    if abs(v_d[i]) > v_cap * v_cash[i] then v_f := least(v_f, v_cap * v_cash[i] / abs(v_d[i])); end if;
+    v_nb := v_rot[i] + v_d[i];
+    if v_nb > v_lu[i] then v_f := least(v_f, greatest(0, (v_lu[i] - v_rot[i]) / v_d[i])); end if;
+    if v_nb < -v_ld[i] then v_f := least(v_f, greatest(0, (-v_ld[i] - v_rot[i]) / v_d[i])); end if;
+  end loop;
+  for i in 1 .. n loop v_di := v_di || trunc(v_d[i] * v_f)::bigint; end loop;
+  -- Exact zero sum: the integer residual (a few hundredths of XT) goes to the largest pool that can take it
+  -- without passing its cap, its band, zero or the cash ceiling. If none can, the catch-up is skipped.
+  select sum(x) into v_res from unnest(v_di) x;
+  if v_res <> 0 then
+    select dd.i into v_big
+      from unnest(p_live, v_di) with ordinality dd(ticker_id, delta, i)
+      join public.pools pp on pp.ticker_id = dd.ticker_id
+     where abs(dd.delta - v_res) <= floor(pp.cash * v_cap)
+       and pp.rot_net + dd.delta - v_res between -pp.rot_limit and pp.rot_up_limit
+       and pp.cash + dd.delta - v_res > 0 and pp.cash + dd.delta - v_res < 1000000000000
+     order by pp.cash desc, pp.ticker_id limit 1;
+    if not found then return 0; end if;
+    v_di[v_big] := v_di[v_big] - v_res;
+  end if;
+  select bool_and(pp.rot_net + dd.delta between -pp.rot_limit and pp.rot_up_limit and pp.cash + dd.delta > 0
+                  and pp.cash + dd.delta < 1000000000000 and abs(dd.delta) <= floor(pp.cash * v_cap))
+    into ok from unnest(p_live, v_di) dd(ticker_id, delta) join public.pools pp on pp.ticker_id = dd.ticker_id;
+  if not ok or (select bool_and(x = 0) from unnest(v_di) x) then return 0; end if;
+  for i in 1 .. n loop
+    v_moves := v_moves || jsonb_build_object('ticker_id', p_live[i]::text,
+                                             'bps', round(v_di[i] * 10000.0 / v_cash[i])::integer);
+  end loop;
+  perform xtal_private.engine_apply(p_season, p_step, 0::smallint, 'engine_catchup', p_live, v_di);
+  update xtal_private.market_state set last_catchup = jsonb_build_object(
+    'step_no', p_step::text, 'gap_minutes', round(p_gap * c.step_seconds / 60.0)::integer,
+    'version', version::text, 'at', now(), 'moves', v_moves) where true;
+  return 1;
 end $$;
 
 -- 1b. advance_market: the pre-event definition (20261029060000_engine_api_safe_updates.sql), unchanged.
@@ -172,7 +326,7 @@ begin
   if v_swing then
     v_round := xtal_private.engine_swing_round(p_secret, p_season, p_step);
     select array_agg(t.ticker_id), array_agg(t.mult) into v_tt, v_tm
-      from xtal_private.engine_swing_targets(p_secret, p_season, v_round, p_live) t;
+      from xtal_private.engine_round_targets(p_secret, p_season, v_round, p_step, p_live) t;
   end if;
 
   foreach k in array p_live loop
@@ -288,7 +442,9 @@ declare f text;
 begin
   foreach f in array array['xtal_private.engine_step(bigint, bigint, boolean, bytea, bigint[])',
                            'xtal_private.engine_catchup(bigint, bigint, bigint, bytea, bigint[])',
-                           'xtal_private.advance_market(boolean)'] loop
+                           'xtal_private.advance_market(boolean)',
+                           'xtal_private.engine_round_targets(bytea, bigint, bigint, bigint, bigint[])',
+                           'xtal_private.engine_event_target_factors(bytea, bigint, bigint, bigint, bigint[])'] loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
   end loop;
   if md5((select prosrc from pg_proc where oid = 'xtal_private.advance_market(boolean)'::regprocedure))

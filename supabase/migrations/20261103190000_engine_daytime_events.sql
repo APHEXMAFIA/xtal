@@ -9,6 +9,9 @@
 --   Crashes and spikes share one duration range, so an event's end time does not give its direction away either.
 -- * The catch-up after a quiet period moves each coin by at most 5% (was 20%): the biggest moves no longer land in
 --   one jump on the first poll after a night nobody could trade.
+-- * Swing targets are drawn around where each coin is when a round begins (swing_relative), and a finished event moves
+--   its coin's target (swing_event_anchor), both added off in 20261103180000: a coin's price against its start no
+--   longer predicts its next hours, and crashes and spikes stick instead of being undone within the hour.
 -- events_per_coin = 1 with the old event settings reproduces the previous schedule exactly.
 -- Applying this changes today's schedule, so it refuses to run between 07:45 and 21:05 Los Angeles time while a
 -- season is open (events and their warnings live inside 07:55-21:00).
@@ -86,7 +89,7 @@ revoke all on function xtal_private.engine_day_events(bytea, bigint, integer, bi
 update xtal_private.engine_config set
   events_per_coin = 2, events_min = 5, events_max = 8, event_warn_minutes = 5,
   event_kinds = '[[30,18,35,2500,4000,0],[20,18,35,2500,4000,100],[50,30,90,1500,3000,50]]'::jsonb,
-  swing_catchup_cap_bps = 500, updated_at = now()
+  swing_catchup_cap_bps = 500, swing_relative = true, swing_event_anchor = true, updated_at = now()
  where true;
 alter table xtal_private.engine_config
   alter column events_per_coin set default 2,
@@ -94,6 +97,8 @@ alter table xtal_private.engine_config
   alter column events_max set default 8,
   alter column event_warn_minutes set default 5,
   alter column event_kinds set default '[[30,18,35,2500,4000,0],[20,18,35,2500,4000,100],[50,30,90,1500,3000,50]]'::jsonb,
-  alter column swing_catchup_cap_bps set default 500;
+  alter column swing_catchup_cap_bps set default 500,
+  alter column swing_relative set default true,
+  alter column swing_event_anchor set default true;
 
 notify pgrst, 'reload schema';
