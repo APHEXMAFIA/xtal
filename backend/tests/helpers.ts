@@ -93,8 +93,8 @@ export async function tradeError(c: pg.Client, userId: string, tickerId: string,
 }
 
 // Wipe all XTAL data (test-only; disables the ledger trigger inside one transaction).
-// Test values for every config key. These are TEST overrides, not the launch values (production on 31 Oct 2026:
-// START_BALANCE 5000, POOL_SEED_CASH 150000, TRADE_MIN_INTERVAL_MS 2000, SELL_COOLDOWN_SECONDS 300,
+// Test values for every config key. These are TEST overrides, not the launch values (production on 2 Nov 2026:
+// START_BALANCE 5000, POOL_SEED_CASH 150000, TRADE_MIN_INTERVAL_MS 2000, SELL_COOLDOWN_SECONDS 120,
 // PRICE_BAND_BPS 2500, JOIN_RATE_LIMIT 60). Suites that test a rule set it themselves.
 export const TEST_CONFIG: Record<string, number> = {
   START_BALANCE: 10000, FEE_BPS: 100, MAX_TRADE_PCT_BPS: 500, MIN_TRADE: 100, POOL_SEED_CASH: 100000,
