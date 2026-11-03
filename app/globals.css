@@ -2332,3 +2332,9 @@ body:has(.sidebar) .site-banner { margin-left:var(--sidebar-width); }
 }
 /* Settings: a second setting in the same section starts with space above it. */
 .settings-section select + label { display:block; margin-top:28px; }
+/* Phones: small text links and player names still get a 44 px tap area. */
+@media (max-width:700px) {
+  .player-name-button { display:inline-flex; align-items:center; min-height:44px; }
+  .profile-topbar .brand { display:inline-flex; align-items:center; min-height:44px; }
+  .settings-account-card a { display:inline-flex; align-items:center; min-height:44px; }
+}
