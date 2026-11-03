@@ -19,6 +19,7 @@
      --green and --red so blue never reads as a trading result. */
   --accent: var(--ink);
   --accent-soft: #f2f2f2;
+  --accent-ink: var(--surface); /* text on an accent background */
   --radius-card: 18px;
   --radius-control: 8px;
   --sidebar-width: 224px;
@@ -28,6 +29,7 @@
 html[data-accent="blue"] {
   --accent: #2158d0;
   --accent-soft: #edf3fd;
+  --accent-ink: #fff;
 }
 * {
   box-sizing: border-box;
@@ -550,7 +552,7 @@ button {
   padding: 11px 18px;
   text-decoration: none;
   background: var(--accent);
-  color: var(--surface);
+  color: var(--accent-ink);
   border: 1px solid var(--accent);
 }
 .secondary-button {
@@ -1251,7 +1253,7 @@ button {
 .chart-ranges button[aria-pressed="true"] {
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--surface);
+  color: var(--accent-ink);
 }
 .market-chart-toolbar {
   display: flex;
@@ -2084,7 +2086,9 @@ html[data-motion="reduce"]::view-transition-old(xtal-page), html[data-motion="re
    The attribute is set on <html> by LiveMarket from the server's `regime`; sign-in and join pages stay light. */
 .after-hours-badge { display:inline-flex; align-items:center; gap:6px; font-size:11px; font-weight:700; padding:4px 10px; border:1px solid var(--strong-line); border-radius:999px; color:var(--ink); white-space:nowrap; }
 .after-hours-badge svg { width:13px; height:13px; flex:none; }
-html[data-after-hours] { --surface:#101417; --ink:#e8ecec; --muted:#98a2a3; --line:#262d31; --strong-line:#4a5559; --green:#46d08f; --red:#ff7a7a; color-scheme:dark; }
+html[data-after-hours] { --surface:#101417; --ink:#e8ecec; --muted:#98a2a3; --line:#262d31; --strong-line:#4a5559; --green:#46d08f; --red:#ff7a7a; color-scheme:dark; --accent-soft:#1b2226; }
+/* Blue at night: a lighter blue that reads on the dark surface, with dark text on it. */
+html[data-after-hours][data-accent="blue"] { --accent:#6f9cf5; --accent-soft:#16233a; --accent-ink:#0b1220; }
 html[data-after-hours] .sidebar-balance { background:var(--surface); border-color:var(--strong-line); box-shadow:none; }
 html[data-after-hours] .portfolio-chart-heading select { background:var(--surface); color:var(--ink); }
 html[data-after-hours] .market-pause, html[data-after-hours] .catchup-banner { background:var(--surface); color:var(--ink); border-color:var(--line); }
@@ -2266,7 +2270,7 @@ html[data-density="compact"] .ticker-card .trend { height:72px; }
 .friends-card ul { list-style:none; padding:0; margin:0; }
 .friends-requests { border-color:var(--accent); }
 .friends-empty { font-size:13px; line-height:1.6; color:var(--muted); }
-.friend-actions button.friend-primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+.friend-actions button.friend-primary { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
 .friends-toggle { display:inline-flex; align-items:center; gap:8px; min-height:44px; margin:6px 0; padding:8px 4px; border:0; background:none; color:var(--muted); font:inherit; font-size:13px; font-weight:750; cursor:pointer; }
 .friends-toggle:hover { color:var(--ink); }
 .friends-toggle:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:6px; }
@@ -2318,7 +2322,7 @@ body:has(.sidebar) .site-banner { margin-left:var(--sidebar-width); }
 .topbar-cash { display:none; font-size:15px; font-weight:800; font-variant-numeric:tabular-nums; white-space:nowrap; }
 @media (max-width:700px) {
   .market-topbar .topbar-end { display:flex; }
-  .market-topbar .topbar-end > :not(.topbar-cash) { display:none; }
+  .market-topbar .topbar-end > :not(.topbar-cash):not(.topbar-inbox) { display:none; }
   .topbar-cash { display:inline; }
 }
 /* Tables: headings and numbers never break mid-word; player names may wrap. Phones: tighter cells, and the
@@ -2338,3 +2342,31 @@ body:has(.sidebar) .site-banner { margin-left:var(--sidebar-width); }
   .profile-topbar .brand { display:inline-flex; align-items:center; min-height:44px; }
   .settings-account-card a { display:inline-flex; align-items:center; min-height:44px; }
 }
+/* Inbox (components/inbox-page.tsx): unread counts on the sidebar item, the phone bell and the account menu. The
+   count uses the accent colour, never red or green, which mean losses and gains. */
+.inbox-count { display:inline-grid; place-items:center; min-width:20px; height:20px; padding:0 6px; border-radius:999px; background:var(--accent); color:var(--accent-ink); font-size:11px; font-weight:800; font-variant-numeric:tabular-nums; line-height:1; }
+.nav-button .inbox-count { margin-left:auto; }
+.sidebar-collapsed .nav-button .inbox-count { position:absolute; top:4px; right:4px; min-width:16px; height:16px; padding:0 4px; font-size:10px; }
+.account-dropdown .inbox-count { margin-left:8px; }
+.account-control { position:relative; }
+.account-unread { position:absolute; top:2px; left:30px; width:10px; height:10px; border-radius:50%; background:var(--accent); border:2px solid var(--surface); }
+.topbar-inbox { display:none; position:relative; }
+.topbar-inbox .inbox-count { position:absolute; top:-6px; right:-8px; }
+@media (max-width:700px) { .topbar-inbox { display:grid; } .market-topbar .topbar-end { gap:12px; } }
+.inbox-main { max-width:760px; }
+.inbox-list { list-style:none; margin:20px 0 0; padding:0; border:1px solid var(--line); border-radius:var(--radius-card); overflow:hidden; }
+.inbox-item + .inbox-item { border-top:1px solid var(--line); }
+.inbox-item > a, .inbox-item > div { display:flex; align-items:flex-start; gap:12px; min-height:64px; padding:14px 18px; color:inherit; text-decoration:none; }
+.inbox-item > a:hover { background:rgb(127 127 127 / 8%); }
+.inbox-item > a:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.inbox-dot { flex:none; width:8px; height:8px; margin-top:7px; border-radius:50%; background:transparent; }
+.inbox-item.unread .inbox-dot { background:var(--accent); }
+.inbox-item.unread { background:var(--accent-soft); }
+.inbox-text { flex:1; min-width:0; display:grid; gap:3px; }
+.inbox-text strong { font-size:14px; font-weight:750; overflow-wrap:anywhere; }
+.inbox-item.unread .inbox-text strong { font-weight:850; }
+.inbox-text > span { font-size:12px; color:var(--muted); }
+.inbox-item time { flex:none; font-size:12px; color:var(--muted); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.inbox-more { margin-top:16px; }
+.inbox-main .context-note { margin-top:16px; }
+@media (max-width:700px) { .inbox-item > a, .inbox-item > div { padding:14px; } }

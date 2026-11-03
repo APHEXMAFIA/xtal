@@ -7,6 +7,7 @@ import { PreferencesProvider } from "./preferences-provider";
 import { ProfilePage } from "./profile-page";
 import { SettingsPage } from "./settings-page";
 import { FriendsPage } from "./friends-page";
+import { InboxPage } from "./inbox-page";
 import { liveFriendsSource } from "@/lib/social-live";
 import { Brand } from "./brand";
 import Link from "next/link";
@@ -54,7 +55,7 @@ export function LiveAccount({
   page,
   initialUsername,
 }: {
-  page: "profile" | "settings" | "friends";
+  page: "profile" | "settings" | "friends" | "inbox";
   initialUsername?: string;
 }) {
   const [profile, setProfile] = useState<WireProfile | null>(null),
@@ -99,7 +100,9 @@ export function LiveAccount({
               ? "Profile"
               : page === "friends"
                 ? "Friends"
-                : "Settings"}
+                : page === "inbox"
+                  ? "Inbox"
+                  : "Settings"}
           </h1>
           {error ? (
             <section className="empty-state">
@@ -130,6 +133,8 @@ export function LiveAccount({
     >
       {page === "profile" ? (
         <ProfilePage preview={false} source={liveProfileSource} />
+      ) : page === "inbox" ? (
+        <InboxPage username={profile.username} />
       ) : page === "friends" ? (
         <FriendsPage
           username={profile.username}
