@@ -1,5 +1,6 @@
 import { env } from '@/lib/server/env';
 import { safeEqual } from '@/lib/server/http';
+import { open, prismConfig, unlinkKey } from '@/lib/server/prism';
 import { secretClient } from '@/lib/server/supabase';
 
 // Runs daily so Auth deletion is retried after a transient provider failure.
@@ -9,6 +10,7 @@ export async function GET(request: Request) {
     return new Response('Unauthorized', { status: 401 });
   }
   const admin = secretClient();
+  await retryPrismUnlinks(admin);
   const { data, error } = await admin.rpc('server_beta_cleanup_targets');
   if (error || !Array.isArray(data)) return Response.json({ ok: false }, { status: 500 });
   let failed = false;
@@ -24,4 +26,22 @@ export async function GET(request: Request) {
     if (marked.error) failed = true;
   }
   return Response.json({ ok: !failed }, { status: failed ? 500 : 200 });
+}
+
+// Prism unlinks that failed at Unlink time or were queued by an account erasure. Kept separate from the
+// beta result: a Prism outage must not fail the beta cleanup.
+async function retryPrismUnlinks(admin: ReturnType<typeof secretClient>) {
+  const cfg = prismConfig();
+  if (!cfg) return;
+  const { data, error } = await admin.rpc('server_prism_queue_take', { p_limit: 50 });
+  if (error || !Array.isArray(data)) return;
+  for (const item of data as { id: number; key_enc: string }[]) {
+    let done = false;
+    try {
+      done = await unlinkKey(cfg, open(item.key_enc, cfg.encKey));
+    } catch {
+      done = true; // undecryptable with the current key: nobody can use it, drop it
+    }
+    await admin.rpc('server_prism_queue_done', { p_id: item.id, p_ok: done });
+  }
 }

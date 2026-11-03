@@ -14,9 +14,10 @@ const COMMON = [
 const nextConfig: NextConfig = {
   async headers() {
     return [
-      // /join carries the invite code in its URL: never send it as a referrer.
+      // /join carries the invite code in its URL, /link/prism Prism's one-time code: never send them as a referrer.
       { source: '/join', headers: [...COMMON, { key: 'Referrer-Policy', value: 'no-referrer' }] },
-      { source: '/((?!join$).*)', headers: [...COMMON, { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }] },
+      { source: '/link/prism', headers: [...COMMON, { key: 'Referrer-Policy', value: 'no-referrer' }] },
+      { source: '/((?!join$|link/prism$).*)', headers: [...COMMON, { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }] },
     ];
   },
 };

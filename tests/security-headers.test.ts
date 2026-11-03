@@ -14,14 +14,17 @@ test('every page and API route refuses framing and sniffing', async () => {
   }
 });
 
-test('/join never leaks its URL (invite code) as a referrer; other pages send origin only', async () => {
+test('/join and /link/prism never leak their URLs (invite code, Prism code) as a referrer; other pages send origin only', async () => {
   const rules = await config.headers!();
   assert.equal(val(rules.find((r) => r.source === '/join')!.headers, 'Referrer-Policy'), 'no-referrer');
-  const rest = rules.find((r) => r.source !== '/join')!;
+  assert.equal(val(rules.find((r) => r.source === '/link/prism')!.headers, 'Referrer-Policy'), 'no-referrer');
+  const rest = rules.find((r) => r.source.startsWith('/(('))!;
   assert.equal(val(rest.headers, 'Referrer-Policy'), 'strict-origin-when-cross-origin');
-  // the catch-all must not match /join, or two Referrer-Policy values would collide
+  // the catch-all must not match them, or two Referrer-Policy values would collide
   const re = new RegExp(`^${rest.source}$`);
   assert.equal(re.test('/join'), false);
+  assert.equal(re.test('/link/prism'), false);
+  assert.equal(re.test('/link/prism/start'), true);
   assert.equal(re.test('/'), true);
   assert.equal(re.test('/api/xtal/trade'), true);
 });

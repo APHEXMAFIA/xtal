@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Brand } from "./brand";
 import { AccountControl } from "./account-control";
+import { PrismLink } from "./prism-link";
 import { formatRank, formatReturn, type PlayerProfile } from "@/lib/profile";
 import { SUPPORT_HREF } from "@/lib/support";
 import { useInterfacePreferences } from "./preferences-provider";
@@ -331,6 +332,7 @@ export function SettingsPage({
                     </p>
                   )}
                 </form>
+                {!preview && <PrismLink />}
                 <section
                   className="settings-resources"
                   aria-labelledby="privacy-support-title"
