@@ -75,11 +75,13 @@ export function PreferencesProvider({
   useEffect(() => {
     document.documentElement.dataset.motion = preferences.motion;
     document.documentElement.dataset.density = preferences.density ?? "comfortable";
+    document.documentElement.dataset.accent = preferences.accent ?? "graphite";
     return () => {
       delete document.documentElement.dataset.motion;
       delete document.documentElement.dataset.density;
+      delete document.documentElement.dataset.accent;
     };
-  }, [preferences.motion, preferences.density]);
+  }, [preferences.motion, preferences.density, preferences.accent]);
   const save = useCallback(
     (next: InterfacePreferences) => {
       if (!scope || !ready) return false;

@@ -72,15 +72,14 @@ export function InspectTicker({
               <Trend ticker={ticker} large range={range} />
               <div className="chart-axis">
                 <span>
-                  {range === 1440 ? "1 day" : range === 60 ? "1 hour" : `${range} minutes`} ·{" "}
-                  {preview ? "sample window" : "history window"}
+                  {range === 1440 ? "1 day" : range === 60 ? "1 hour" : `${range} minutes`} ago
                 </span>
-                <span>{preview ? "Sample end" : "Latest snapshot"}</span>
+                <span>{preview ? "Sample end" : "Now"}</span>
               </div>
               <p className="disclosure">
                 {preview
                   ? "Demo chart. Range controls show illustrative portions of sample data, not timestamped market prices."
-                  : "Historical prices from this season. No real money."}
+                  : "Prices from the current season."}
               </p>
             </section>
           </>

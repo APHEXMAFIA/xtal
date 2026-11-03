@@ -245,6 +245,18 @@ test("old browser preferences survive new optional chart/density controls", () =
     1440,
   );
   assert.equal(readPreferences(storage, "one").preferences.density, "compact");
+  writePreferences(storage, "one", { ...legacy, accent: "blue" });
+  assert.equal(readPreferences(storage, "one").preferences.accent, "blue");
+  // An unknown accent is rejected, and a bad stored value falls back to the defaults with a warning.
+  assert.throws(() =>
+    writePreferences(storage, "one", { ...legacy, accent: "purple" as "blue" }),
+  );
+  map.set(
+    preferenceKey("one"),
+    JSON.stringify({ version: 1, preferences: { ...legacy, accent: "neon" } }),
+  );
+  assert.equal(readPreferences(storage, "one").preferences.accent, "graphite");
+  assert.match(readPreferences(storage, "one").warning, /could not be read/);
 });
 test("session return links allow only the approved internal account pages", () => {
   for (const page of ["/profile", "/settings", "/friends"])

@@ -169,8 +169,14 @@ export function LiveTradeTicket({
               setQuote(result.quote.ok ? result.quote : null);
               setError("Price moved, check the new quote");
             }
-          } else {
-            if (mounted.current) setExecution(result.execution);
+          } else if (mounted.current) {
+            setExecution(result.execution);
+            // After selling, a leftover amount larger than what is still held can't be sold again.
+            if (
+              side === "sell" &&
+              BigInt(atoms) > BigInt(result.execution.holding_coins)
+            )
+              setAmounts((old) => ({ ...old, sell: "" }));
           }
           await session.refresh().catch(() => {});
         } catch (e) {
@@ -299,10 +305,9 @@ export function LiveTradeTicket({
             ? `Available cash: ${data.snapshot.player.cash === null ? "unavailable" : formatAmount(cash(data.snapshot.player.cash)) + " XT"}`
             : `Coins held: ${displayCoins(data.snapshot.holdings.find((h) => h.ticker_id === ticker.id)?.coins || "0")}`}
         </p>
-        {side === "sell" && (
+        {sellDisplay?.rounded && (
           <p className="field-help">
-            The full coin amount is used for this trade; the display may be
-            rounded.
+            Shown rounded. The exact amount is sold.
           </p>
         )}
         <div className="trade-amount-tools">
@@ -373,12 +378,22 @@ export function LiveTradeTicket({
                 : "—"}
             </dd>
           </div>
-          <div>
-            <dt>Executed result</dt>
-            <dd>
-              {execution
-                ? `Receipt #${execution.receipt_id}: ${side === "buy" ? displayCoins(execution.coins) + " coins" : formatAmount(cash(execution.net_cash)) + " XT"}`
-                : "No confirmed order"}
+          <div className={execution ? "quote-confirmed" : undefined}>
+            <dt>Confirmed order</dt>
+            <dd role="status">
+              {execution ? (
+                <>
+                  {execution.side === "buy"
+                    ? `Bought ${displayCoins(execution.coins)} ${ticker.symbol} for ${formatAmount(cash(execution.gross_cash))} XT`
+                    : `Sold ${displayCoins(execution.coins)} ${ticker.symbol} for ${formatAmount(cash(execution.net_cash))} XT`}
+                  <small>
+                    Fee {formatAmount(cash(execution.fee))} XT · receipt #
+                    {execution.receipt_id}
+                  </small>
+                </>
+              ) : (
+                "None yet"
+              )}
             </dd>
           </div>
         </dl>
@@ -387,17 +402,14 @@ export function LiveTradeTicket({
           disabled={pending || unavailable || !!session.uncertain}
         >
           {pending
-            ? "Please wait…"
+            ? "Placing order…"
             : quote
               ? `Confirm ${side}`
-              : side === "buy"
-                ? "Buy"
-                : "Sell"}
+              : `Review ${side}`}
         </button>
         <p className="disclosure">
-          Estimates include fees and price impact. Buy or Sell previews this
-          order on your device. Confirming allows up to 2% price movement. The
-          server calculates the final result. No real money.
+          Estimates include the fee and price impact. Your order fills only if
+          the price stays within 2% of the estimate. No real money.
         </p>
       </form>
       {session.uncertain && (

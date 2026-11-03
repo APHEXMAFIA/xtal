@@ -15,8 +15,15 @@ test("coin amounts display with two decimals and keep the exact stored atoms", (
 });
 
 test("small and rounded holdings remain visible and labelled", () => {
-  assert.equal(displayCoins("4"), "<0.01");
-  assert.equal(displayCoins("334829"), "≈0.33");
+  // below one coin: four significant digits, at most six decimals
+  assert.equal(displayCoins("4"), "0.000004");
+  assert.equal(displayCoins("4975"), "0.004975");
+  assert.equal(displayCoins("49751"), "≈0.04975");
+  assert.equal(displayCoins("334829"), "≈0.3348");
+  assert.equal(displayCoins("100000"), "0.10");
+  assert.equal(displayCoins("999999"), "≈1.00");
+  // one coin and up: two decimals
+  assert.equal(displayCoins("2034567"), "≈2.03");
   assert.equal(displayCoins("1000000"), "1.00");
   assert.equal(displayCoins("0"), "0.00");
 });

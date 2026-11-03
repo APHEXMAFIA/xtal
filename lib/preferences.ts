@@ -4,6 +4,7 @@ export type InterfacePreferences = {
   motion: "system" | "reduce";
   defaultChartRange?: 10 | 60 | 1440;
   density?: "comfortable" | "compact";
+  accent?: "graphite" | "blue";
   sidebar: "expanded" | "collapsed";
 };
 export const DEFAULT_PREFERENCES: InterfacePreferences = {
@@ -12,6 +13,7 @@ export const DEFAULT_PREFERENCES: InterfacePreferences = {
   sidebar: "expanded",
   defaultChartRange: 60,
   density: "comfortable",
+  accent: "graphite",
 };
 export const DEMO_PREFERENCE_SCOPE = "demo:orbit";
 export type PreferenceStorage = Pick<
@@ -35,6 +37,7 @@ export function validPreferences(
     (p.motion === "system" || p.motion === "reduce") &&
     (p.defaultChartRange === undefined || [10,60,1440].includes(p.defaultChartRange)) &&
     (p.density === undefined || p.density === "comfortable" || p.density === "compact") &&
+    (p.accent === undefined || p.accent === "graphite" || p.accent === "blue") &&
     (p.sidebar === "expanded" || p.sidebar === "collapsed")
   );
 }

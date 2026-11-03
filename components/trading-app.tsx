@@ -255,6 +255,11 @@ export function TradingApp({
           </div>
           <div className="topbar-end">
             <AfterHoursBadge />
+            {live && !live.error && live.data.snapshot.player.cash !== null && (
+              <span className="topbar-cash" aria-label="Available cash">
+                {formatAmount(cash(live.data.snapshot.player.cash))} XT
+              </span>
+            )}
             {preview ? (
               <span
                 className="demo-indicator"

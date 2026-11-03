@@ -253,6 +253,24 @@ export function SettingsPage({
                     </section>
                     <section className="settings-section">
                       <h2>Display</h2>
+                      <label htmlFor="accent-colour">Accent colour</label>
+                      <p id="accent-help">
+                        Colours selected items, focus rings and main buttons.
+                        Gains stay green and losses red.
+                      </p>
+                      <select
+                        id="accent-colour"
+                        aria-describedby="accent-help"
+                        value={draft.accent ?? "graphite"}
+                        onChange={(e) =>
+                          edit({
+                            accent: e.target.value as "graphite" | "blue",
+                          })
+                        }
+                      >
+                        <option value="graphite">Graphite</option>
+                        <option value="blue">Blue</option>
+                      </select>
                       <label htmlFor="display-density">Market layout</label>
                       <p id="density-help">
                         Compact spacing fits more market cards on screen.
@@ -352,7 +370,7 @@ export function SettingsPage({
                 <section className="settings-reset">
                   <h2>Reset preferences</h2>
                   <p>
-                    Restore the default trade, chart, layout and motion
+                    Restore the default trade, chart, display and motion
                     preferences. This does not reset cash, holdings, trades, or
                     season results.
                   </p>

@@ -44,8 +44,9 @@ test("a 28 XT wallet cannot bypass a 13.75 XT per-trade cap; copy distinguishes 
 });
 
  test("short sell display retains the exact amount including small holdings", () => {
-  assert.deepEqual(sellInputDisplay("0.334829"), { text: "0.33", rounded: true });
-  assert.deepEqual(sellInputDisplay("0.000004"), { text: "<0.01", rounded: true });
+  assert.deepEqual(sellInputDisplay("0.334829"), { text: "0.3348", rounded: true });
+  assert.deepEqual(sellInputDisplay("0.000004"), { text: "0.000004", rounded: false });
+  assert.deepEqual(sellInputDisplay("1234.5678"), { text: "1234.57", rounded: true });
   assert.deepEqual(sellInputDisplay("1"), { text: "1.00", rounded: false });
   assert.deepEqual(sellInputDisplay(""), { text: "", rounded: false });
 });

@@ -11,12 +11,25 @@ export const coins = (atoms: string, symbol: string): Amount => ({
   scale: 6,
   unit: symbol,
 });
-/** Display coin quantities to two places without presenting a small holding as zero. */
-export function displayCoins(atoms: string): string {
+/** Coin quantities for display; the exact atoms are always what gets traded. From one coin up: two decimals. Below one
+ *  coin: four significant digits, never more than the six decimals the ledger keeps, so a typical fractional holding
+ *  reads 0.004975 rather than "<0.01". `exact` is false when the text is rounded. */
+export function coinText(atoms: string): { text: string; exact: boolean } {
   const amount = BigInt(atoms);
-  if (amount > 0n && amount < 10000n) return "<0.01";
-  const rounded = formatRoundedAmount(coins(atoms, ""));
-  return amount % 10000n === 0n ? rounded : `≈${rounded}`;
+  if (amount <= 0n || amount >= 1_000_000n)
+    return {
+      text: formatRoundedAmount(coins(atoms, "")),
+      exact: amount % 10_000n === 0n,
+    };
+  const places = Math.min(6, 10 - amount.toString().length);
+  return {
+    text: formatRoundedAmount(coins(atoms, ""), places).replace(/(\.\d\d\d*?)0+$/, "$1"),
+    exact: amount % 10n ** BigInt(6 - places) === 0n,
+  };
+}
+export function displayCoins(atoms: string): string {
+  const { text, exact } = coinText(atoms);
+  return exact ? text : `≈${text}`;
 }
 export const price = (atoms: string): Amount => ({
   atoms,

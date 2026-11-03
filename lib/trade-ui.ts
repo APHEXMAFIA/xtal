@@ -1,5 +1,5 @@
 import { formatAmount, formatRoundedAmount } from "./format";
-import { cash, coins, toAtoms } from "./live-display";
+import { cash, coins, coinText, toAtoms } from "./live-display";
 import type { Side, WireQuote, WireSnapshot } from "./wire";
 import { calcSell } from "./economy";
 
@@ -15,10 +15,8 @@ export function atomsToInput(atoms: string, scale: number): string {
 export function sellInputDisplay(text: string): { text: string; rounded: boolean } {
   const atoms = toAtoms(text, 6);
   if (!atoms) return { text, rounded: false };
-  const quantity = BigInt(atoms);
-  if (quantity < 10000n) return { text: "<0.01", rounded: true };
-  const display = formatRoundedAmount(coins(atoms, "")).replaceAll(",", "");
-  return { text: display, rounded: toAtoms(display, 6) !== atoms };
+  const { text: display, exact } = coinText(atoms);
+  return { text: display.replaceAll(",", ""), rounded: !exact };
 }
 
 export function tradeLimitMessage(quote: WireQuote | null, side: Side): string | null {

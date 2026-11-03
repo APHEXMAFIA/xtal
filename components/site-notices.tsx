@@ -15,10 +15,15 @@ export function SiteNotices() {
   const [notices, setNotices] = useState<Notice[]>([]);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // One check at a time, and none scheduled after unmount: otherwise a tab coming back into view during a check
+  // would start a second one-minute loop.
+  const busy = useRef(false);
+  const stopped = useRef(false);
 
   const check = useCallback(async () => {
     clearTimeout(timer.current);
-    if (document.hidden) return;
+    if (document.hidden || busy.current) return;
+    busy.current = true;
     try {
       const r = await fetch("/api/xtal/notices", { cache: "no-store", credentials: "same-origin" });
       if (r.ok) {
@@ -31,12 +36,16 @@ export function SiteNotices() {
       }
     } catch {
       // keep what is shown; try again next time
+    } finally {
+      busy.current = false;
     }
-    timer.current = setTimeout(check, 60_000);
+    clearTimeout(timer.current);
+    if (!stopped.current) timer.current = setTimeout(check, 60_000);
   }, []);
 
   useEffect(() => {
     if (staffPage) return;
+    stopped.current = false;
     try {
       setDismissed(localStorage.getItem(DISMISSED));
     } catch {}
@@ -46,6 +55,7 @@ export function SiteNotices() {
     };
     document.addEventListener("visibilitychange", visible);
     return () => {
+      stopped.current = true;
       clearTimeout(timer.current);
       document.removeEventListener("visibilitychange", visible);
     };

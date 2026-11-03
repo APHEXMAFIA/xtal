@@ -87,10 +87,11 @@ test("live trade ticket needs an explicit quote and blocks execution while stale
     ticker: liveTicker(data.snapshot.tickers[0], "open"),
   });
   const html = render(child);
-  assert.match(html, /class="button trade-button buy"[^>]*>Buy<\/button>/);
+  assert.match(html, /class="button trade-button buy"[^>]*>Review buy<\/button>/);
   assert.ok(!html.includes("Get quote"));
   assert.ok(!html.includes("Confirm buy"));
-  assert.ok(html.includes("No confirmed order"));
+  assert.ok(html.includes("None yet"));
+  assert.ok(html.includes("Review buy"));
   assert.ok(render(child, { error: "stale" }).includes('disabled=""'));
   assert.ok(
     render(child, {
