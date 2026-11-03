@@ -1,4 +1,6 @@
 "use client";
+// Friends: one quick-add box, then the people who matter (requests waiting for you, your friends). Sent
+// requests and blocked players sit behind one toggle. Every change waits for the server's answer.
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Brand } from "./brand";
@@ -6,6 +8,7 @@ import { AccountControl } from "./account-control";
 import { PlayerSummaryDialog } from "./player-summary";
 import { formatRank, formatReturn, returnDirection } from "@/lib/profile";
 import {
+  addFriend,
   exactUsername,
   friendActionMessage,
   SocialFault,
@@ -13,13 +16,22 @@ import {
   usernameFromInput,
   unavailableFriendsSource,
   validateFriends,
-  validateLookup,
+  type AddFriendOutcome,
   type FriendAction,
   type FriendsOverview,
   type FriendsSource,
-  type PlayerLookup,
   type SocialPlayer,
 } from "@/lib/social";
+
+const added = (outcome: AddFriendOutcome, name: string): string =>
+  ({
+    sent: `Request sent to @${name}.`,
+    friends: `You and @${name} are now friends.`,
+    "already-friends": `You and @${name} are already friends.`,
+    "already-sent": `You already asked @${name}. Waiting for them to accept.`,
+    "blocked-by-you": `You blocked @${name}. Unblock them below first.`,
+    unavailable: `No player called @${name} can be added. Check the spelling.`,
+  })[outcome];
 
 export function FriendsPage({
   username,
@@ -35,24 +47,24 @@ export function FriendsPage({
   const [data, setData] = useState<FriendsOverview | null>(null),
     [fault, setFault] = useState(""),
     [message, setMessage] = useState("");
-  const [query, setQuery] = useState(initialUsername),
-    [lookup, setLookup] = useState<PlayerLookup | null | undefined>(undefined),
-    [searching, setSearching] = useState(false),
+  const [query, setQuery] = useState(() => usernameFromInput(initialUsername)),
     [busy, setBusy] = useState(false),
     [mustRefresh, setMustRefresh] = useState(false),
-    [confirming, setConfirming] = useState("");
-  const autoSearched = useRef(false);
+    [confirming, setConfirming] = useState(""),
+    [menu, setMenu] = useState(""),
+    [showMore, setShowMore] = useState(false);
   const [selected, setSelected] = useState<{
     player: SocialPlayer;
     trigger: HTMLButtonElement;
   } | null>(null);
   const lock = useRef(false),
     mounted = useRef(true),
+    input = useRef<HTMLInputElement>(null),
     readRequest = useRef<AbortController | null>(null),
-    searchRequest = useRef<AbortController | null>(null),
     actionRequest = useRef<AbortController | null>(null);
   const unavailable = fault === "unavailable",
     expired = fault === "session";
+
   const load = useCallback(async () => {
     readRequest.current?.abort();
     const request = new AbortController();
@@ -63,7 +75,6 @@ export function FriendsPage({
         setData(result);
         setFault("");
         setMustRefresh(false);
-        setLookup(undefined);
       }
     } catch (e) {
       if (!request.signal.aborted && mounted.current)
@@ -76,150 +87,98 @@ export function FriendsPage({
     return () => {
       mounted.current = false;
       readRequest.current?.abort();
-      searchRequest.current?.abort();
       actionRequest.current?.abort();
     };
   }, [load]);
+  // Opened from a player card: the name is ready in the box; one tap on Add sends the request.
   useEffect(() => {
-    if (!data || autoSearched.current || !initialUsername) return;
-    autoSearched.current = true;
-    if (exactUsername(usernameFromInput(initialUsername))) void search(undefined, initialUsername);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (data && initialUsername) input.current?.focus();
   }, [data, initialUsername]);
-  async function search(event?: React.FormEvent, typed = query) {
-    event?.preventDefault();
-    const name = usernameFromInput(typed);
-    setMessage("");
+
+  // Shared failure handling: session ends, definite refusals (nothing changed), unknown outcomes.
+  function failed(e: unknown) {
+    if (e instanceof SocialFault && e.kind === "session") setFault("session");
+    else if (e instanceof SocialFault && e.kind === "unavailable" && e.code) setFault("unavailable");
+    else if (e instanceof SocialFault && e.code && definiteRefusals[e.code]) {
+      setMessage(definiteRefusals[e.code]);
+      void load();
+    } else if (e instanceof SocialFault && e.kind === "rate-limit") {
+      setMessage(definiteRefusals.RATE_LIMITED);
+    } else {
+      setMustRefresh(true);
+      setMessage("The change could not be confirmed. Refresh the list before trying again.");
+    }
+  }
+
+  async function quickAdd(event: React.FormEvent) {
+    event.preventDefault();
+    if (lock.current || mustRefresh) return;
+    const name = usernameFromInput(query);
     if (!exactUsername(name)) {
-      setMessage(
-        "Enter an exact username of 3–20 letters, numbers or underscores.",
-      );
+      setMessage("Type a username: 3–20 letters, numbers or underscores.");
       return;
     }
     if (name === username.toLowerCase()) {
-      setMessage("That is your username. Search for another player.");
-      setLookup(undefined);
+      setMessage("That’s you. Type a friend’s username.");
       return;
     }
-    searchRequest.current?.abort();
-    const request = new AbortController();
-    searchRequest.current = request;
-    setSearching(true);
-    setLookup(undefined);
-    try {
-      const result = validateLookup(await source.find(name, request.signal));
-      if (!request.signal.aborted && mounted.current) setLookup(result);
-    } catch (e) {
-      if (!request.signal.aborted && mounted.current) {
-        if (e instanceof SocialFault && e.kind === "session")
-          setFault("session");
-        else
-          setMessage(
-            e instanceof SocialFault && e.kind === "rate-limit"
-              ? "Search is temporarily limited. Try again shortly."
-              : "Search is unavailable. Try again.",
-          );
-      }
-    } finally {
-      if (!request.signal.aborted && mounted.current) setSearching(false);
-    }
-  }
-  async function act(
-    kind: FriendAction["kind"],
-    p: SocialPlayer,
-    requestId?: string,
-  ) {
-    if (lock.current || mustRefresh) return;
     lock.current = true;
     setBusy(true);
     setMessage("");
     const controller = new AbortController();
     actionRequest.current = controller;
-    searchRequest.current?.abort();
-    setSearching(false);
     try {
-      const result = validateFriends(
-        await source.act(
-          {
-            kind,
-            targetId: p.id,
-            requestId,
-            idempotencyKey: crypto.randomUUID(),
-          },
-          controller.signal,
-        ),
-      );
-      if (!controller.signal.aborted && mounted.current) {
-        setData(result);
-        setLookup(undefined);
-        setMessage(friendActionMessage(kind, p.id, result));
-      }
+      const outcome = await addFriend(source, name, controller.signal);
+      if (controller.signal.aborted || !mounted.current) return;
+      setMessage(added(outcome, name));
+      if (outcome !== "unavailable") setQuery("");
+      await load();
     } catch (e) {
-      if (!controller.signal.aborted && mounted.current) {
-        if (e instanceof SocialFault && e.kind === "session")
-          setFault("session");
-        else if (e instanceof SocialFault && e.kind === "unavailable" && e.code)
-          setFault("unavailable");
-        else if (e instanceof SocialFault && e.code && definiteRefusals[e.code]) {
-          // The server refused; nothing changed. Show why and reload the list.
-          setMessage(definiteRefusals[e.code]);
-          void load();
-        } else {
-          setMustRefresh(true);
-          setMessage(
-            "The change could not be confirmed. Refresh the list before trying again.",
-          );
-        }
-      }
+      if (!controller.signal.aborted && mounted.current) failed(e);
     } finally {
       lock.current = false;
       if (mounted.current) setBusy(false);
     }
   }
-  function open(p: SocialPlayer, e: React.MouseEvent<HTMLButtonElement>) {
-    setSelected({ player: p, trigger: e.currentTarget });
+
+  async function act(kind: FriendAction["kind"], p: SocialPlayer, requestId?: string) {
+    if (lock.current || mustRefresh) return;
+    lock.current = true;
+    setBusy(true);
+    setMessage("");
+    setMenu("");
+    const controller = new AbortController();
+    actionRequest.current = controller;
+    try {
+      const result = validateFriends(
+        await source.act(
+          { kind, targetId: p.id, requestId, idempotencyKey: crypto.randomUUID() },
+          controller.signal,
+        ),
+      );
+      if (!controller.signal.aborted && mounted.current) {
+        setData(result);
+        setMessage(friendActionMessage(kind, p.id, result));
+      }
+    } catch (e) {
+      if (!controller.signal.aborted && mounted.current) failed(e);
+    } finally {
+      lock.current = false;
+      if (mounted.current) setBusy(false);
+    }
   }
-  function row(p: SocialPlayer, actions: React.ReactNode) {
-    return (
-      <li key={p.id} className="friend-row">
-        <span className="account-initial" aria-hidden="true">
-          {p.username.slice(0, 2).toUpperCase()}
-        </span>
-        <div className="friend-person">
-          <button
-            type="button"
-            className="player-name-button"
-            onClick={(e) => open(p, e)}
-          >
-            {p.username}
-          </button>
-          <span>
-            {formatRank(p.rank)}{" "}
-            <span className={returnDirection(p.returnBps)}>
-              {formatReturn(p.returnBps)}
-            </span>
-          </span>
-        </div>
-        <div className="friend-actions">{actions}</div>
-      </li>
-    );
-  }
+
   const disabled = busy || mustRefresh;
   // Remove and Block take a second tap, so one slip can't end a friendship.
-  function action(
-    label: string,
-    kind: FriendAction["kind"],
-    p: SocialPlayer,
-    requestId?: string,
-  ) {
+  function action(label: string, kind: FriendAction["kind"], p: SocialPlayer, requestId?: string, primary = false) {
     const careful = kind === "remove" || kind === "block";
     const armed = careful && confirming === `${kind}:${p.id}`;
     return (
       <button
         type="button"
         disabled={disabled}
-        className={armed ? "friend-confirm" : undefined}
-        aria-label={armed ? `Confirm: ${label.toLowerCase()} ${p.username}` : undefined}
+        className={armed ? "friend-confirm" : primary ? "friend-primary" : undefined}
+        aria-label={armed ? `Confirm: ${label.toLowerCase()} ${p.username}` : `${label} ${p.username}`}
         onClick={() => {
           if (careful && !armed) {
             setConfirming(`${kind}:${p.id}`);
@@ -233,6 +192,53 @@ export function FriendsPage({
       </button>
     );
   }
+  function row(p: SocialPlayer, actions: React.ReactNode) {
+    return (
+      <li key={p.id} className="friend-row">
+        <span className="account-initial" aria-hidden="true">
+          {p.username.slice(0, 2).toUpperCase()}
+        </span>
+        <div className="friend-person">
+          <button
+            type="button"
+            className="player-name-button"
+            onClick={(e) => setSelected({ player: p, trigger: e.currentTarget })}
+          >
+            {p.username}
+          </button>
+          <span>
+            {formatRank(p.rank)}{" "}
+            <span className={returnDirection(p.returnBps)}>{formatReturn(p.returnBps)}</span>
+          </span>
+        </div>
+        <div className="friend-actions">{actions}</div>
+      </li>
+    );
+  }
+  // A friend's less common actions stay behind "More" until asked for.
+  function friendMenu(p: SocialPlayer) {
+    const open = menu === p.id;
+    return open ? (
+      <>
+        {action("Remove", "remove", p)}
+        {action("Block", "block", p)}
+        <button type="button" onClick={() => { setMenu(""); setConfirming(""); }}>
+          Done
+        </button>
+      </>
+    ) : (
+      <button
+        type="button"
+        disabled={disabled}
+        aria-label={`More options for ${p.username}`}
+        aria-expanded={false}
+        onClick={() => { setMenu(p.id); setConfirming(""); }}
+      >
+        More
+      </button>
+    );
+  }
+
   return (
     <div className="profile-page friends-page">
       <a className="skip-link" href="#friends-main">
@@ -241,35 +247,22 @@ export function FriendsPage({
       <header className="profile-topbar">
         <Brand preview={preview} />
         <div className="topbar-end">
-          <AccountControl
-            username={username}
-            preview={preview}
-            active="friends"
-          />
+          <AccountControl username={username} preview={preview} active="friends" />
           {preview && <span className="demo-indicator">Demo</span>}
         </div>
       </header>
       <main className="profile-main friends-main" id="friends-main">
-        <Link
-          className="profile-back"
-          href={preview ? "/?preview=1&review=1" : "/"}
-        >
+        <Link className="profile-back" href={preview ? "/?preview=1&review=1" : "/"}>
           ← Back to Market
         </Link>
         <h1>Friends</h1>
         {preview && (
-          <p className="profile-demo-note">
-            Demo players and simulated requests. No live friendships are
-            changed.
-          </p>
+          <p className="profile-demo-note">Demo players and simulated requests. No live friendships are changed.</p>
         )}
         {unavailable ? (
           <section className="profile-state">
             <h2>Friends isn’t available yet</h2>
-            <p>
-              Friend requests and player search will appear here when they are
-              ready.
-            </p>
+            <p>Friend requests and player search will appear here when they are ready.</p>
           </section>
         ) : expired ? (
           <section className="profile-state">
@@ -281,187 +274,114 @@ export function FriendsPage({
           </section>
         ) : (
           <>
-            <p className="secondary friends-intro">
-              Find an exact username. Both players accept before becoming
-              friends.
-            </p>
-            <form className="friend-search" onSubmit={search}>
-              <label htmlFor="friend-username">Find a player</label>
+            <form className="friend-add" onSubmit={quickAdd}>
+              <label htmlFor="friend-username">Add a friend</label>
               <div>
                 <input
+                  ref={input}
                   id="friend-username"
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
-                  maxLength={20}
-                  placeholder="Exact username"
+                  maxLength={24}
+                  placeholder="Their username"
                   value={query}
                   disabled={!data || busy}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    setLookup(undefined);
-                    searchRequest.current?.abort();
-                    setSearching(false);
-                  }}
+                  onChange={(e) => setQuery(e.target.value)}
                 />
-                <button
-                  className="button"
-                  disabled={!data || busy || searching}
-                >
-                  {searching ? "Searching…" : "Search"}
+                <button className="button" disabled={!data || disabled || !query.trim()}>
+                  {busy ? "Adding…" : "Add"}
                 </button>
               </div>
+              <p className="friend-hint">They’ll get a request. You’re friends once they accept.</p>
             </form>
             <p className="friend-status" role="status">
               {busy ? "Updating…" : message}
             </p>
             {mustRefresh && (
-              <button
-                type="button"
-                className="button secondary-button"
-                onClick={() => void load()}
-              >
+              <button type="button" className="button secondary-button" onClick={() => void load()}>
                 Refresh list
               </button>
             )}
-            {!!fault &&
-              !["unavailable", "session"].includes(fault) &&
-              !mustRefresh && (
-                <section className="profile-state">
-                  <p role="alert">Friends could not be loaded.</p>
-                  <button className="button" onClick={() => void load()}>
-                    Retry
-                  </button>
-                </section>
-              )}
-            {lookup === null && (
-              <p role="status">Player unavailable. Check the exact username.</p>
-            )}
-            {lookup && (
-              <section className="friends-section">
-                <h2>Search result</h2>
-                <ul>
-                  {row(
-                    lookup.player,
-                    <>
-                      {lookup.relationship === "none" ? (
-                        action("Send request", "request", lookup.player)
-                      ) : lookup.relationship === "incoming" ? (
-                        <>
-                          {action(
-                            "Accept",
-                            "accept",
-                            lookup.player,
-                            lookup.requestId,
-                          )}
-                          {action(
-                            "Decline",
-                            "decline",
-                            lookup.player,
-                            lookup.requestId,
-                          )}
-                        </>
-                      ) : lookup.relationship === "outgoing" ? (
-                        action(
-                          "Cancel request",
-                          "cancel",
-                          lookup.player,
-                          lookup.requestId,
-                        )
-                      ) : lookup.relationship === "friend" ? (
-                        action("Remove friend", "remove", lookup.player)
-                      ) : (
-                        action("Unblock", "unblock", lookup.player)
-                      )}
-                      {lookup.relationship !== "blocked" &&
-                        action("Block", "block", lookup.player)}
-                    </>,
-                  )}
-                </ul>
+            {!!fault && !["unavailable", "session"].includes(fault) && !mustRefresh && (
+              <section className="profile-state">
+                <p role="alert">Friends could not be loaded.</p>
+                <button className="button" onClick={() => void load()}>
+                  Retry
+                </button>
               </section>
             )}
             {!data && !fault && <p role="status">Loading Friends…</p>}
             {data && (
               <>
-                <section className="friends-section">
-                  <h2>
-                    Friend requests <span>{data.incoming.length}</span>
-                  </h2>
-                  {data.incoming.length ? (
+                {data.incoming.length > 0 && (
+                  <section className="friends-card friends-requests" aria-labelledby="friend-requests-title">
+                    <h2 id="friend-requests-title">
+                      Wants to be friends <span>{data.incoming.length}</span>
+                    </h2>
                     <ul>
                       {data.incoming.map((r) =>
                         row(
                           r.player,
                           <>
-                            {action("Accept", "accept", r.player, r.id)}
+                            {action("Accept", "accept", r.player, r.id, true)}
                             {action("Decline", "decline", r.player, r.id)}
                             {action("Block", "block", r.player)}
                           </>,
                         ),
                       )}
                     </ul>
-                  ) : (
-                    <p>No pending requests.</p>
-                  )}
-                </section>
-                <section className="friends-section">
-                  <h2>
+                  </section>
+                )}
+                <section className="friends-card" aria-labelledby="friend-list-title">
+                  <h2 id="friend-list-title">
                     Your friends <span>{data.friends.length}</span>
                   </h2>
                   {data.friends.length ? (
-                    <ul>
-                      {data.friends.map((p) =>
-                        row(
-                          p,
-                          <>
-                            {action("Remove", "remove", p)}
-                            {action("Block", "block", p)}
-                          </>,
-                        ),
-                      )}
-                    </ul>
+                    <ul>{data.friends.map((p) => row(p, friendMenu(p)))}</ul>
                   ) : (
-                    <p>
-                      No friends yet. Search for a username above, or tap a
-                      player’s name on the Leaderboard and choose Add friend.
+                    <p className="friends-empty">
+                      No friends yet. Add someone by username above, or tap a name on the Leaderboard.
                     </p>
                   )}
                 </section>
-                <section className="friends-section">
-                  <h2>
-                    Sent requests <span>{data.outgoing.length}</span>
-                  </h2>
-                  {data.outgoing.length ? (
-                    <ul>
-                      {data.outgoing.map((r) =>
-                        row(
-                          r.player,
-                          action("Cancel request", "cancel", r.player, r.id),
-                        ),
+                <button
+                  type="button"
+                  className="friends-toggle"
+                  aria-expanded={showMore}
+                  aria-controls="friends-more"
+                  onClick={() => setShowMore((v) => !v)}
+                >
+                  <span aria-hidden="true">{showMore ? "▾" : "▸"}</span> Sent requests ({data.outgoing.length}) and blocked (
+                  {data.blocked.length})
+                </button>
+                {showMore && (
+                  <div id="friends-more" className="friends-more">
+                    <section className="friends-card" aria-labelledby="friend-sent-title">
+                      <h2 id="friend-sent-title">
+                        Sent requests <span>{data.outgoing.length}</span>
+                      </h2>
+                      {data.outgoing.length ? (
+                        <ul>
+                          {data.outgoing.map((r) => row(r.player, action("Cancel", "cancel", r.player, r.id)))}
+                        </ul>
+                      ) : (
+                        <p className="friends-empty">No requests waiting.</p>
                       )}
-                    </ul>
-                  ) : (
-                    <p>No sent requests.</p>
-                  )}
-                </section>
-                <section className="friends-section">
-                  <h2>
-                    Blocked players <span>{data.blocked.length}</span>
-                  </h2>
-                  <p>
-                    Blocking prevents new requests and hides that player from
-                    your friends list.
-                  </p>
-                  {data.blocked.length ? (
-                    <ul>
-                      {data.blocked.map((p) =>
-                        row(p, action("Unblock", "unblock", p)),
+                    </section>
+                    <section className="friends-card" aria-labelledby="friend-blocked-title">
+                      <h2 id="friend-blocked-title">
+                        Blocked <span>{data.blocked.length}</span>
+                      </h2>
+                      <p className="friend-hint">Blocked players can’t send you requests and don’t show in your list.</p>
+                      {data.blocked.length ? (
+                        <ul>{data.blocked.map((p) => row(p, action("Unblock", "unblock", p)))}</ul>
+                      ) : (
+                        <p className="friends-empty">No one blocked.</p>
                       )}
-                    </ul>
-                  ) : (
-                    <p>No blocked players.</p>
-                  )}
-                </section>
+                    </section>
+                  </div>
+                )}
               </>
             )}
           </>

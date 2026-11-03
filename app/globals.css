@@ -2240,3 +2240,29 @@ html[data-density="compact"] .ticker-card .trend { height:72px; }
 .public-player-actions .button { flex:1; min-width:140px; }
 .public-player-status { min-height:20px; margin-top:12px; font-size:13px; color:var(--muted); }
 .friend-row button.friend-confirm { border-color:var(--red); color:var(--red); font-weight:800; }
+/* Friends, simplified: quick add, then requests and friends; sent and blocked behind one toggle. */
+.friends-main { max-width:720px; }
+.friend-add { padding:20px; border:1px solid var(--strong-line); border-radius:16px; }
+.friend-add label { display:block; font-size:18px; font-weight:800; margin-bottom:12px; }
+.friend-add > div { display:flex; gap:10px; }
+.friend-add input { min-width:0; flex:1; min-height:48px; border:1px solid var(--strong-line); border-radius:10px; padding:10px 14px; font-size:16px; }
+.friend-add input:focus-visible { outline:2px solid var(--ink); outline-offset:1px; }
+.friend-add .button { min-width:96px; min-height:48px; }
+.friend-hint { margin-top:10px; font-size:12px; line-height:1.6; color:var(--muted); }
+.friends-card { margin:18px 0; border:1px solid var(--line); border-radius:16px; padding:20px; }
+.friends-card h2 { display:flex; align-items:center; gap:10px; font-size:18px; margin-bottom:14px; }
+.friends-card h2 > span { font-size:12px; font-weight:700; color:var(--muted); border:1px solid var(--line); border-radius:20px; padding:2px 8px; }
+.friends-card ul { list-style:none; padding:0; margin:0; }
+.friends-requests { border-color:var(--ink); }
+.friends-empty { font-size:13px; line-height:1.6; color:var(--muted); }
+.friend-actions button.friend-primary { background:var(--ink); border-color:var(--ink); color:#fff; }
+.friends-toggle { display:inline-flex; align-items:center; gap:8px; min-height:44px; margin:6px 0; padding:8px 4px; border:0; background:none; color:var(--muted); font:inherit; font-size:13px; font-weight:750; cursor:pointer; }
+.friends-toggle:hover { color:var(--ink); }
+.friends-toggle:focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:6px; }
+.friends-more .friends-card { margin-top:8px; }
+@media (max-width:640px) {
+  .friend-add, .friends-card { padding:16px; }
+  .friend-row .friend-actions { width:100%; }
+  .friend-row .friend-actions button { flex:1; }
+}
+.friends-main .friend-status:empty { min-height:0; margin:8px 0; }
