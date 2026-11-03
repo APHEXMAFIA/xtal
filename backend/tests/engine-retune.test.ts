@@ -182,10 +182,11 @@ test('the new events stay under the 25%/5-minute price-band trigger: an event co
   assert.deepEqual(await invariants(c), []);
 });
 
-test('a pending catch-up does not reroll as time passes: waiting 10 minutes changes it by far less than a new draw would', async () => {
+test('a pending catch-up does not reroll as time passes, even across a 4-hour swing-round boundary', async () => {
   const w = await world();
-  const last = await dayStep('2026-11-12 23:00 America/Los_Angeles');
+  // 40 polls from 07:55 to 08:05 UTC: the window crosses the 08:00 UTC round boundary.
   const gap0 = 1744n;   // the 436-minute production gap
+  const last = (await dayStep('2026-11-13 07:55+00')) - gap0;
   const moves: number[][] = [];
   for (let i = 0n; i < 40n; i++) {
     await c.query('begin');

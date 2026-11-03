@@ -50,7 +50,7 @@ select pg_advisory_xact_lock(xtal_private.engine_lock_key());
 alter table xtal_private.engine_config add column swing_flow_neutral boolean not null default false;
 
 -- 1a. engine_catchup: the pre-event algorithm (engine v4, 20261101130000_engine_swings.sql) with one change: its two
--- noise draws are keyed on the step the quiet period began (p_step - p_gap) instead of the current step. Keyed on the
+-- noise draws and its swing round are keyed on the step the quiet period began (p_step - p_gap), not the current step. Keyed on the
 -- current step, every new 15 s step redrew the catch-up, and a rejected trade rolls back the catch-up it triggered, so
 -- a scripted player could preview pending moves for free and wait for a draw that suited them before committing it
 -- (reproduced in the 3 Nov audit). Now the noise is fixed for the whole quiet period; waiting only grows the drift
@@ -62,6 +62,7 @@ declare
   n1 text := $n$xtal_private.rand_u(p_secret, p_season, p_step, k, 'z1')$n$;
   n2 text := $n$xtal_private.rand_u(p_secret, p_season, p_step, k, 'z2')$n$;
   n3 text := $n$ln(v_tm[array_position(v_tt, k)] / (p.cash::double precision / p.seed_cash))$n$;
+  n4 text := $n$xtal_private.engine_swing_round(p_secret, p_season, p_step)$n$;
 begin
   if md5(v_src) <> 'fab39171e5ecc4b44746dde68a0c8761'
      or (length(v_src) - length(replace(v_src, n1, ''))) <> length(n1)
@@ -69,6 +70,10 @@ begin
     raise exception 'engine_retire: unexpected engine_catchup source';
   end if;
   v_src := replace(replace(v_src, n1, replace(n1, 'p_step,', 'p_step - p_gap,')), n2, replace(n2, 'p_step,', 'p_step - p_gap,'));
+  -- the swing round (which sets the targets) is also taken where the quiet period began: otherwise waiting across a
+  -- 4-hour round boundary would let a player pick between two sets of targets (up to 40 points, 3 Nov audit)
+  if (length(v_src) - length(replace(v_src, n4, ''))) <> length(n4) then raise exception 'engine_retire: catch-up round not found'; end if;
+  v_src := replace(v_src, n4, replace(n4, 'p_step)', 'p_step - p_gap)'));
   -- the same optional flow-neutral position as engine_step (5)
   if (length(v_src) - length(replace(v_src, n3, ''))) <> length(n3) then raise exception 'engine_retire: catch-up position not found'; end if;
   v_src := replace(v_src, n3, $r$ln(v_tm[array_position(v_tt, k)] / ((case when c.swing_flow_neutral and xtal_private.engine_override_mult(p_season, k) is null then (p.seed_cash + p.rot_net)::double precision else p.cash::double precision end) / p.seed_cash))$r$);
