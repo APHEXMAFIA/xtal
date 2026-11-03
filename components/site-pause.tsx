@@ -1,8 +1,11 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-export function SitePause({ initialPaused, children }: { initialPaused: boolean; children: React.ReactNode }) {
+export function SitePause({ initialPaused, initialClosed = false, initialReopensAt = null, children }:
+  { initialPaused: boolean; initialClosed?: boolean; initialReopensAt?: string | null; children: React.ReactNode }) {
   const [paused, setPaused] = useState(initialPaused);
+  const [closed, setClosed] = useState({ closed: initialClosed, reopensAt: initialReopensAt });
+  useEffect(() => setClosed({ closed: initialClosed, reopensAt: initialReopensAt }), [initialClosed, initialReopensAt]);
   const heading = useRef<HTMLHeadingElement>(null);
   const router = useRouter();
   useEffect(() => setPaused(initialPaused), [initialPaused]);
@@ -20,6 +23,7 @@ export function SitePause({ initialPaused, children }: { initialPaused: boolean;
         const response = await fetch('/api/site-status', { cache: 'no-store', signal: request.signal });
         const status = response.ok ? await response.json() : { paused: true };
         const next = status.paused !== false;
+        if (!stopped) setClosed({ closed: status.closed === true, reopensAt: typeof status.reopensAt === 'string' ? status.reopensAt : null });
         if (!stopped && next !== paused) {
           if (next) setPaused(true);
           router.refresh();
@@ -43,6 +47,18 @@ export function SitePause({ initialPaused, children }: { initialPaused: boolean;
   }, [paused, router]);
   if (!paused) return children;
   return <main style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: 24, background: '#fff', color: '#111' }}>
-    <h1 ref={heading} tabIndex={-1} style={{ margin: 0, textAlign: 'center', fontSize: 'clamp(1.75rem, 5vw, 3rem)', outline: 'none' }}>XTAL is paused</h1>
+    <div style={{ textAlign: 'center' }}>
+      <h1 ref={heading} tabIndex={-1} style={{ margin: 0, fontSize: 'clamp(1.75rem, 5vw, 3rem)', outline: 'none' }}>
+        {closed.closed ? 'XTAL is closed during school hours' : 'XTAL is paused'}
+      </h1>
+      {closed.closed && <p style={{ margin: '12px 0 0', fontSize: '1.125rem' }}>{closedNote(closed.reopensAt)}</p>}
+    </div>
   </main>;
+}
+
+/** "Back at 2:15 PM." in the reader's local time, or a plain line when the time is unknown. */
+export function closedNote(reopensAt: string | null): string {
+  const at = reopensAt ? Date.parse(reopensAt) : NaN;
+  if (Number.isNaN(at)) return 'Back after school.';
+  return `Back at ${new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.`;
 }

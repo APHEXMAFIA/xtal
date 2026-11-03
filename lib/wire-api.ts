@@ -30,6 +30,7 @@ export const messages: Record<string, string> = {
   SEASON_CLOSED: "The season is closed.",
   TICKER_UNAVAILABLE: "Ticker unavailable. Refresh the market.",
   TRADING_HALTED: "Trading is halted.",
+  MARKET_CLOSED: "XTAL is closed during school hours.",
   NOT_A_PLAYER: "You are not in this season.",
   RATE_LIMITED: "Wait a moment before trading again.",
   TICKER_PAUSED: "Trading on this coin is paused for a few minutes because its price moved too fast.",

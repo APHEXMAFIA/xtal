@@ -687,3 +687,12 @@ account could farm 10 XT a day; extra accounts are already against the rules.
 catch-up: `events_per_coin = 1, events_min = 3, events_max = 6, event_warn_minutes = 4,
 event_kinds = [[40,8,25,3000,5000,0],[12,8,20,3000,5000,100],[48,20,90,1000,2500,45]], swing_catchup_cap_bps = 2000`
 (at night), or `events_enabled = false`. Floor: `COMEBACK_FLOOR_CASH = 0`.
+
+**School hours** (`20261103210000_school_hours.sql`, owner request after teachers raised XTAL being played in class).
+Closed on school days 07:45-14:15 Los Angeles time (`SCHOOL_HOURS_ENABLED`, `SCHOOL_CLOSE_START_MIN`,
+`SCHOOL_CLOSE_END_MIN`, `SCHOOL_DAYS`). `market_closed_at(ts)` gates `advance_market` (no movement; the baseline moves to
+now), trades and comeback claims (`MARKET_CLOSED`), event flags and `server_site_paused` / `server_site_status` (closed
+screen). When a quiet period spans today's closure, `advance_market` starts it at the closure's end, so 14:15 never
+brings a catch-up of the school day. `engine_day_events` starts school-day windows at the closure end plus the warning
+time (14:20) and centres the two halves on the remaining window; the draws are unchanged, so with the closure off the
+schedule is exactly the section 17 one.

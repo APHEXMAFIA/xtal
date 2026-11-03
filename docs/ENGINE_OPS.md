@@ -21,6 +21,24 @@ retune and comeback floor section 17). It runs in production (`nabjcpynsvmafijkn
 - **pg_cron jobs** (`jobs on`): `xtal-season-clock` at :01 hourly (the Sunday reset), `xtal-invariants` at :31 hourly
   (reconcile), `xtal-cleanup` daily. The leaderboard refreshes lazily, at most once per 60 seconds, on read.
 
+## School hours
+
+XTAL is closed on school days (Monday to Friday) from 07:45 to 14:15 Los Angeles time
+(`20261103210000_school_hours.sql`). While closed: every page shows "XTAL is closed during school hours" with the
+reopening time, trades and comeback claims are refused with `MARKET_CLOSED`, the engine does not move, and there are no
+event warnings. The closure is not market time: the first poll after 14:15 does not catch up the closed hours. On school
+days the big moves are scheduled from 14:20 to 21:00; weekends keep 08:00-21:00.
+
+```sql
+update public.config set value = 0 where key = 'SCHOOL_HOURS_ENABLED';   -- off (e.g. a holiday week); 1 = on
+update public.config set value = 465 where key = 'SCHOOL_CLOSE_START_MIN';   -- minutes after midnight LA (07:45)
+update public.config set value = 855 where key = 'SCHOOL_CLOSE_END_MIN';     -- 14:15
+update public.config set value = 31 where key = 'SCHOOL_DAYS';               -- bit mask: Mon 1, Tue 2, Wed 4, Thu 8, Fri 16, Sat 32, Sun 64
+```
+
+Changing these mid-day reshapes that day's event schedule; change them in the evening. A one-off day off is easiest
+with the owner pause (`admin_set_trading_halted`).
+
 ## Kill switches
 
 ```bash
