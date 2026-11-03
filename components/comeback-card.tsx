@@ -75,30 +75,45 @@ export function ComebackCard() {
   useEffect(() => {
     if (!wanted) return;
     const controller = new AbortController();
+    let retry: ReturnType<typeof setTimeout> | undefined;
     comebackApi.status(controller.signal).then(
       (next) => {
         if (!controller.signal.aborted) setFetched({ season: seasonId, round, status: next });
       },
       (e) => {
-        // Nothing is shown on failure; the next round or visit asks again.
-        if (!controller.signal.aborted) handleSession(e);
+        // Nothing is shown on failure; ask again in 30 seconds (unless the session ended).
+        if (controller.signal.aborted || handleSession(e)) return;
+        retry = setTimeout(() => setRound((n) => n + 1), 30_000);
       },
     );
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (retry) clearTimeout(retry);
+    };
   }, [wanted, seasonId, round]);
 
-  // After midnight Pacific a new top-up may be available. At least a minute apart, in case this clock is wrong.
-  const nextAt = status?.enabled ? status.nextAt : null;
+  // After midnight Pacific a new top-up may be available. The timer re-arms after every read, at least a minute
+  // apart, so a device clock that runs ahead of the server keeps checking instead of stopping after one early read.
+  // A claim made on this page ends with the day too, so the next day's offer is read again.
+  const nextAt = added?.nextAt ?? (status?.enabled ? status.nextAt : null);
   useEffect(() => {
     if (!nextAt) return;
     const delay = Math.min(2_000_000_000, Math.max(60_000, Date.parse(nextAt) - Date.now() + 2000));
-    const timer = setTimeout(() => setRound((n) => n + 1), delay);
+    const timer = setTimeout(() => {
+      if (Date.now() >= Date.parse(nextAt)) setAdded(null);
+      setRound((n) => n + 1);
+    }, delay);
     return () => clearTimeout(timer);
-  }, [nextAt]);
+  }, [nextAt, round]);
 
-  if (!session || !snapshot) return null;
-  const view = added || below ? comebackView(status, snapshot.player.net_worth, added) : null;
-  if (!view) return null;
+  const view = session && snapshot && (added || below) ? comebackView(status, snapshot.player.net_worth, added) : null;
+  // An error belongs to the offer it was shown with: drop it once the offer is gone.
+  const viewKind = view?.kind;
+  useEffect(() => {
+    if (viewKind !== "eligible") setError("");
+  }, [viewKind]);
+
+  if (!session || !snapshot || !view) return null;
 
   async function claim() {
     if (pending || !session) return;

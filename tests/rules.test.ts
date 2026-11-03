@@ -13,7 +13,7 @@ test("rules state the production cooldown, engine, ranking and comeback rules", 
   for (const phrase of [
     "the engine checks for moves in 15-second steps",
     "Coins drift toward hidden targets that change every few hours",
-    "one coin’s rise is paid for by the others (the four coins share one pool of money)",
+    "the engine only moves money between the coins’ pools, so one coin’s engine rise is paid for by the others",
     "Between 8 AM and 9 PM Pacific, each coin can have up to two big moves a day",
     "announced about 5 minutes ahead, with its direction hidden",
     "one catch-up move of at most 5% per coin happens when someone returns",

@@ -661,9 +661,6 @@ button {
 .comeback-card .button {
   margin-top: 16px;
 }
-.comeback-result:empty {
-  display: none;
-}
 .comeback-error {
   margin-top: 10px;
   font-weight: 650;

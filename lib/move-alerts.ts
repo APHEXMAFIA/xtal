@@ -49,7 +49,8 @@ export function moveBadge(items: readonly WireMarketEvent[], tickerId: string, s
     return { phase: "active", text: `Big move now · until ${end}`, detail: null, announce: `${symbol}: big move now, until ${end}.`, nextChange: until };
   }
   if (until <= now)
-    return { phase: "active", text: "Big move now", detail: null, announce: `${symbol}: big move now.`, nextChange: until + START_GRACE_MS };
+    // Keep the warning's announcement until the poll reports the move, so its start is announced once, not twice.
+    return { phase: "active", text: "Big move now", detail: null, announce: `${symbol}: big move expected at ${clockTime(e.until)}, direction unknown.`, nextChange: until + START_GRACE_MS };
   const minutes = Math.max(1, Math.ceil((until - now) / 60_000));
   return {
     phase: "warning",
