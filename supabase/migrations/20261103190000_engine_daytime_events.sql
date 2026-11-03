@@ -92,7 +92,8 @@ update xtal_private.engine_config set
   events_per_coin = 2, events_min = 5, events_max = 8, event_warn_minutes = 5,
   event_kinds = '[[30,18,35,2500,4000,0],[20,18,35,2500,4000,100],[50,30,90,1500,3000,50]]'::jsonb,
   swing_catchup_cap_bps = 500, swing_relative = true, swing_event_anchor = true,
-  swing_anchor_since_step = floor(extract(epoch from now()) / step_seconds)::bigint, updated_at = now()
+  swing_anchor_since_step = floor(extract(epoch from now()) / step_seconds)::bigint,
+  swing_event_since_step = floor(extract(epoch from now()) / step_seconds)::bigint, updated_at = now()
  where true;
 alter table xtal_private.engine_config
   alter column events_per_coin set default 2,

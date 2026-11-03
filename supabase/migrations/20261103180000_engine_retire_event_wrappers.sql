@@ -65,9 +65,12 @@ alter table xtal_private.engine_config add column swing_flow_neutral boolean not
 alter table xtal_private.engine_config
   add column swing_relative boolean not null default false,
   add column swing_event_anchor boolean not null default false,
-  -- The step from which the two options apply. Rounds that began earlier keep v4 targets, and only events that start
-  -- from here count, so turning the options on (or changing the event schedule) never adds moves that did not happen.
-  add column swing_anchor_since_step bigint;
+  -- Rounds that began before this step keep v4 targets: a round already under way was partly travelled toward its
+  -- target, and drawing again around the current price would apply its draw twice. Set once, when the options go on.
+  add column swing_anchor_since_step bigint,
+  -- Only events that start from this step move a target. Set it again whenever the event schedule changes (event
+  -- settings, school hours): the schedule is recomputed, and its earlier events never ran.
+  add column swing_event_since_step bigint;
 
 create table xtal_private.engine_round_anchor (
   season_id bigint not null references public.seasons (id),
@@ -96,7 +99,7 @@ language sql stable set search_path = '' as $$
     from rs,
          generate_series(xtal_private.engine_la_day(rs.s0, rs.step_seconds), xtal_private.engine_la_day(rs.s1, rs.step_seconds)) d,
          lateral xtal_private.engine_day_events(p_secret, p_season, d, p_live) e
-   where e.start_step >= greatest(rs.s0, coalesce((select swing_anchor_since_step from xtal_private.engine_config), rs.s0))
+   where e.start_step >= greatest(rs.s0, coalesce((select swing_event_since_step from xtal_private.engine_config), rs.s0))
      and e.end_step <= rs.s1
    group by e.ticker_id
 $$;
@@ -151,7 +154,7 @@ begin
     select ef.ticker_id, ef.f from xtal_private.engine_event_target_factors(p_secret, p_season, p_round, p_step, p_live) ef
      where c.swing_event_anchor
   ), pre as (
-    select b.ticker_id, d.ov is not null as fixed, p.seed_cash::double precision as seed,
+    select b.ticker_id, d.ov is not null as fixed, p.seed_cash::double precision as seed, b.mult as bm,
            (case when v_rel and r.m is not null then r.m else b.mult end) * coalesce(e.f, 1) as m
       from base b
       join draw d on d.ticker_id = b.ticker_id
@@ -159,10 +162,11 @@ begin
       left join rel r on r.ticker_id = b.ticker_id
       left join ev e on e.ticker_id = b.ticker_id
   ), tot as (
-    -- The targets must add up to what the market holds (the round's anchors, or the seed cash for absolute targets),
-    -- or every coin is pulled the same way and the zero-sum catch-up cancels to nothing. Glide coins keep their target;
-    -- the others share the rest in proportion, so an event's move stays relative to the other coins.
-    select coalesce(case when v_rel then (select sum(an.seed * an.a) from anc an) end, sum(pre.seed)) as t,
+    -- The targets must add up to what the market holds (the round's anchors), or every coin is pulled the same way and
+    -- the zero-sum catch-up cancels to nothing. Absolute targets keep the v4 targets' own total (clamping at the band
+    -- can leave it off the seed cash), so a round without events is exactly v4. Glide coins keep their target; the
+    -- others share the rest in proportion, so an event's move stays relative to the other coins.
+    select coalesce(case when v_rel then (select sum(an.seed * an.a) from anc an) end, sum(pre.seed * pre.bm)) as t,
            coalesce(sum(pre.seed * pre.m) filter (where pre.fixed), 0) as fx,
            sum(pre.seed * pre.m) filter (where not pre.fixed) as fr
       from pre

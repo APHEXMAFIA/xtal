@@ -650,8 +650,14 @@ absolute targets and +0.06 / -0.06 with relative ones.
 and spike within about an hour (correlation between an event and the hour after it about -0.8 to -0.9), which made the
 event badge a buy/sell signal (+30% average buying at the end of a crash). With `swing_event_anchor`, every event that
 started in the current round and has finished multiplies its coin's target by the event's planned move
-(`engine_event_target_factors`), so the move holds for the rest of the round. The catch-up uses the same targets, so an
-event nobody was online for is partly realised by the next catch-up (within its 5% cap).
+(`engine_event_target_factors`), so the move holds for the rest of the round. The catch-up counts only events that
+finished before its quiet period began (events that ran), within its 5% cap.
+
+**Switching on mid-round.** Two cutoffs keep the switch from rewriting the round under way. Rounds that began before
+`swing_anchor_since_step` keep the v4 targets exactly (it is set once, when the options go on). Only events that start
+at or after `swing_event_since_step` move a target; it is set again whenever the event schedule changes (event settings,
+school hours), because the schedule is recomputed and its earlier events never ran. `admin.ts engine set` moves it for
+every event setting. Absolute-target rounds keep the v4 targets' own total, so without events they are exactly v4.
 
 **Donors.** `max_jump_bps` now caps every pool in a jump, not just the mover: only donors that can pay a full
 `max_jump_bps` share inside their band take part, the amount is capped at `max_jump_bps` of the donors' cash, each donor

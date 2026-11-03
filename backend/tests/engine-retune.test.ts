@@ -275,11 +275,43 @@ test('swing_event_anchor: a finished crash or spike moves its coin\'s target by 
     // every coin's target is its plain target times its own events, times one common factor that keeps the total
     const scales = w.ids.map((t) => moved.get(t)! / (base.get(t)! * planned(t)));
     assert.ok(Math.max(...scales) / Math.min(...scales) - 1 < 1e-6, `event ${JSON.stringify(e)}: scales ${scales.map((s) => s.toFixed(4))}`);
+    // absolute targets keep the v4 targets' own total (clamping at the band can leave it off the seed cash)
     const total = w.ids.reduce((s, t) => s + moved.get(t)! * seed, 0);
-    assert.ok(Math.abs(total / (seed * w.ids.length) - 1) < 1e-6, `targets add up to the seed cash: ${total}`);
+    const v4total = w.ids.reduce((s, t) => s + base.get(t)! * seed, 0);
+    assert.ok(Math.abs(total / v4total - 1) < 1e-6, `targets add up to the v4 total: ${total} vs ${v4total}`);
     checked++;
   }
   assert.ok(checked >= 3, `${checked} events checked`);
+});
+
+test('switching the options on mid-round: earlier rounds stay exactly v4 (clamped ones too); moving the event cutoff leaves relative rounds alone', async () => {
+  const w = await world();
+  const seed = Number((await q1(`select seed_cash from public.pools where ticker_id = $1`, [w.ids[0]])).seed_cash);
+  await transfer(w.seasonId, 1, w.ids, [Math.round(seed * 0.6), -Math.round(seed * 0.5), Math.round(seed * 0.3), -Math.round(seed * 0.4)]);
+  const S = 3161 * 960 + 100;                       // switched on 25 minutes into round 3161
+  await cfg(`swing_relative = true, swing_event_anchor = true, swing_anchor_since_step = ${S}, swing_event_since_step = ${S}`);
+  const r = (await q1(`
+      with r as (select g rnd from generate_series(3000, 3161) g),
+           v4 as (select r.rnd, t.* from r, xtal_private.engine_swing_targets(decode('${SECRET}', 'hex'), $1, r.rnd, ${w.live}) t),
+           now_ as (select r.rnd, t.* from r, xtal_private.engine_round_targets(decode('${SECRET}', 'hex'), $1, r.rnd,
+                                                                               least(r.rnd * 960 + 959, ${S}), ${w.live}) t),
+           tot as (select rnd, sum(mult) s from v4 group by rnd)
+      select count(distinct v4.rnd) filter (where abs(v4.mult - now_.mult) > 1e-12)::int changed,
+             (select count(*) from tot where abs(s - 4) > 1e-9)::int clamped
+        from v4 join now_ using (rnd, ticker_id)`, [w.seasonId]));
+  assert.equal(r.changed, 0, 'rounds that began before the switch keep the v4 targets');
+  assert.ok(r.clamped > 0, `some of those rounds have v4 targets that do not add up to the seed (${r.clamped}), so the check is not vacuous`);
+  // A round after the switch is relative. Moving only the event cutoff (A4, an event-settings change) keeps it relative.
+  const R = 3200, at = R * 960 + 1;
+  const targets = async () => (await c.query(`select ticker_id::int t, mult from xtal_private.engine_round_targets(decode('${SECRET}', 'hex'), $1, $2, $3, ${w.live}) order by 1`,
+                                             [w.seasonId, R, at])).rows.map((x) => Number(x.mult));
+  const absolute = (await c.query(`select mult from xtal_private.engine_swing_targets(decode('${SECRET}', 'hex'), $1, $2, ${w.live}) order by ticker_id`,
+                                  [w.seasonId, R])).rows.map((x) => Number(x.mult));
+  const before = await targets();
+  assert.ok(before.some((m, i) => Math.abs(m - absolute[i]) > 1e-6), 'the round after the switch uses relative targets');
+  await cfg(`swing_event_since_step = ${at + 100}`);
+  assert.deepEqual((await targets()).map((m) => m.toFixed(12)), before.map((m) => m.toFixed(12)));
+  assert.deepEqual(await invariants(c), []);
 });
 
 test('with the anchors on, events are undone in the next hour much less than with them off (same secret, same steps)', async () => {

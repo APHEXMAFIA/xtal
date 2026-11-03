@@ -36,8 +36,14 @@ update public.config set value = 855 where key = 'SCHOOL_CLOSE_END_MIN';     -- 
 update public.config set value = 31 where key = 'SCHOOL_DAYS';               -- bit mask: Mon 1, Tue 2, Wed 4, Thu 8, Fri 16, Sat 32, Sun 64
 ```
 
-Changing these mid-day reshapes that day's event schedule; change them in the evening. A one-off day off is easiest
-with the owner pause (`admin_set_trading_halted`).
+Changing these mid-day reshapes that day's event schedule; change them in the evening, and restart event anchoring in
+the same statement batch so the recomputed schedule's earlier events never count as moves:
+
+```sql
+update xtal_private.engine_config set swing_event_since_step = floor(extract(epoch from now()) / step_seconds)::bigint where true;
+```
+
+A one-off day off is easiest with the owner pause (`admin_set_trading_halted`).
 
 ## Kill switches
 
@@ -65,7 +71,9 @@ npx tsx scripts/admin.ts engine set swing_catchup_cap_bps 500
 - The table's CHECK constraints refuse unsafe values (jumps above 400 bps, catch-up above 5000 bps, band down above
   8000 bps, bad event kinds).
 - **Event settings** (`events_*`, `event_*`) reshape the current day's schedule immediately: change them between 21:05
-  and 07:45 Los Angeles time, never while a warning or event is showing.
+  and 07:45 Los Angeles time, never while a warning or event is showing, and set `swing_event_since_step` to the
+  current step at the same time (School hours above). `swing_anchor_since_step` is set once, when relative targets go on;
+  leave it alone.
 - **Band settings** (`band_bps`, `band_up_bps`) reach pools only at the next season open (pools keep the limits set when
   the season opened). Change them at the Sunday reset.
 - **Never change `step_seconds` mid-season**: nothing rebases the step baseline.

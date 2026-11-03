@@ -38,8 +38,8 @@ select pg_advisory_xact_lock(xtal_private.engine_lock_key());
 insert into public.config (key, value) values
   ('SCHOOL_HOURS_ENABLED', 1), ('SCHOOL_CLOSE_START_MIN', 465), ('SCHOOL_CLOSE_END_MIN', 855), ('SCHOOL_DAYS', 31);
 -- School days get a new event window: event anchoring restarts from now, so earlier events of the old schedule never
--- count as moves (20261103180000, swing_anchor_since_step).
-update xtal_private.engine_config set swing_anchor_since_step = floor(extract(epoch from now()) / step_seconds)::bigint where true;
+-- count as moves (20261103180000, swing_event_since_step). Which rounds use relative targets does not change.
+update xtal_private.engine_config set swing_event_since_step = floor(extract(epoch from now()) / step_seconds)::bigint where true;
 
 -- Is this Los Angeles date a school day with the closure switched on?
 create function xtal_private.market_school_day(p_day date) returns boolean

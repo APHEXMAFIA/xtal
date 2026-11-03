@@ -378,10 +378,13 @@ const commands: Record<string, () => Promise<void>> = {
           // Pools keep the band limits set when the season opened; a mid-season change only moves the swing targets.
           console.warn('Warning: band changes take effect on pools only at the next season open. Change bands at the Sunday reset.');
         }
-        if (/^event|^events_/.test(key)) {
+        const eventKey = /^event|^events_/.test(key);
+        if (eventKey) {
           console.warn('Warning: event settings reshape today\'s schedule immediately. Change them between 21:05 and 07:45 Los Angeles time.');
         }
-        await c.query(`update xtal_private.engine_config set ${key} = $1${cast}, updated_at = now() where true`, [value]);
+        // The recomputed schedule's earlier events never ran, so event anchoring restarts from now (ENGINE_SPEC section 17).
+        const restart = eventKey ? ', swing_event_since_step = floor(extract(epoch from now()) / step_seconds)::bigint' : '';
+        await c.query(`update xtal_private.engine_config set ${key} = $1${cast}${restart}, updated_at = now() where true`, [value]);
         console.log(`Engine ${key} = ${value}. Prefer changing settings at the Sunday reset so the week stays fair.`);
       } else {
         const r = await c.query(`select to_jsonb(c) - 'id' cfg, xtal_private.engine_regime() regime,
