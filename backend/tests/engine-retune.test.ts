@@ -209,7 +209,8 @@ test('swing_flow_neutral: player buying stays in the coin instead of being moved
     const w = await world();
     await c.query(`update public.config set value = 1000000 where key = 'START_BALANCE'`);
     const buyers = [await addPlayer(c, `fn_a_${neutral}`), await addPlayer(c, `fn_b_${neutral}`), await addPlayer(c, `fn_c_${neutral}`)];
-    await cfg(`events_enabled = false, swing_flow_neutral = ${neutral}`);
+    // swing_relative already leaves a buy made before a round alone; switch it off to measure flow-neutral by itself
+    await cfg(`events_enabled = false, swing_relative = false, swing_flow_neutral = ${neutral}`);
     const coin = w.ids[0];
     for (const b of buyers) for (let i = 0; i < 2; i++) {
       await asUser(c, b, async () => c.query(`select public.execute_trade($1, 'buy', 5000)`, [coin]));
@@ -233,7 +234,7 @@ test('swing_relative: targets no longer pull a crashed coin back to its start or
   const seed = Number((await q1(`select seed_cash from public.pools where ticker_id = $1`, [w.ids[0]])).seed_cash);
   // A at 0.5x, B at 1.8x, the others pay the difference (zero-sum engine-style transfer)
   const a = -Math.round(seed * 0.5), b = Math.round(seed * 0.8), rest = -(a + b);
-  await transfer(w.seasonId, 1, w.ids, [a, b, -Math.floor(rest / 2), -(rest - Math.floor(rest / 2))]);
+  await transfer(w.seasonId, 1, w.ids, [a, b, Math.floor(rest / 2), rest - Math.floor(rest / 2)]);
   const pull = async (fn: string) => (await c.query(`
       select t.ticker_id::int t, avg(ln(t.mult / (p.cash::float8 / p.seed_cash))) l
         from generate_series(3000, 3299) r, lateral xtal_private.${fn} t join public.pools p on p.ticker_id = t.ticker_id
@@ -263,9 +264,13 @@ test('swing_event_anchor: a finished crash or spike moves its coin\'s target by 
     if (BigInt(e.start_step) < round * 960n) continue;            // the event began before this round
     const base = Number((await q1(`select mult from xtal_private.engine_swing_targets(decode('${SECRET}', 'hex'), $1, $2, ${w.live}) where ticker_id = $3`, [w.seasonId, String(round), e.ticker_id])).mult);
     const moved = Number((await q1(`select mult from xtal_private.engine_round_targets(decode('${SECRET}', 'hex'), $1, $2, $3, ${w.live}) where ticker_id = $4`, [w.seasonId, String(round), String(after), e.ticker_id])).mult);
-    const planned = e.up ? 1 + e.total_bps / 10000 : 1 - e.total_bps / 10000;
-    if (base * planned < 0.41 || base * planned > 2.24) continue;   // clamped at the band margin
-    assert.ok(Math.abs(moved / base - planned) < 0.03, `event ${JSON.stringify(e)}: target moved ${(moved / base).toFixed(3)}, planned ${planned}`);
+    // every event of this coin that started in the round and has finished by now (rounds can span days)
+    const done = (await c.query(`select e.up, e.total_bps from generate_series(xtal_private.engine_la_day($2::bigint * 960, 15), xtal_private.engine_la_day($3::bigint, 15)) d,
+        lateral xtal_private.engine_day_events(decode('${SECRET}', 'hex'), $1, d, ${w.live}) e
+       where e.ticker_id = $4 and e.start_step >= $2::bigint * 960 and e.end_step <= $3::bigint`, [w.seasonId, String(round), String(after), e.ticker_id])).rows;
+    const planned = done.reduce((f, x) => f * (x.up ? 1 + x.total_bps / 10000 : 1 - x.total_bps / 10000), 1);
+    if (base < 0.41 || base > 2.24 || base * planned < 0.41 || base * planned > 2.24) continue;   // clamped at the band margin
+    assert.ok(Math.abs(moved / base - planned) < 0.001, `event ${JSON.stringify(e)}: target moved ${(moved / base).toFixed(4)}, planned ${planned.toFixed(4)} from ${done.length} events`);
     checked++;
   }
   assert.ok(checked >= 5, `${checked} events checked`);
