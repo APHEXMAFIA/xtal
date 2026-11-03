@@ -23,6 +23,7 @@ import {
 } from "@/lib/market";
 
 import { pages, pageFromView, pageUrl, type Page } from "@/lib/navigation";
+import { unreadLabel, useInboxUnread } from "@/lib/inbox";
 export function TradingApp({
   tickers,
   popularIds,
@@ -37,6 +38,7 @@ export function TradingApp({
   initialPage?: Page;
 }) {
   const live = useLiveMarket();
+  const unread = useInboxUnread();
   const {
     warning: preferenceWarning,
     preferences,
@@ -216,6 +218,13 @@ export function TradingApp({
             <Icon name="Friends" />
             <span className="nav-label">Friends</span>
           </Link>
+          {live && (
+            <Link className="nav-button" href="/inbox" aria-label={unreadLabel(unread)}>
+              <Icon name="Inbox" />
+              <span className="nav-label">Inbox</span>
+              {unread > 0 && <span className="inbox-count" aria-hidden="true">{unread >= 99 ? "99+" : unread}</span>}
+            </Link>
+          )}
         </nav>
         <div className="sidebar-footer">
           <div className="sidebar-balance" aria-label="Your money">
@@ -255,6 +264,12 @@ export function TradingApp({
           </div>
           <div className="topbar-end">
             <AfterHoursBadge />
+            {live && (
+              <Link className="icon-button topbar-inbox" href="/inbox" aria-label={unreadLabel(unread)}>
+                <Icon name="Inbox" />
+                {unread > 0 && <span className="inbox-count" aria-hidden="true">{unread >= 99 ? "99+" : unread}</span>}
+              </Link>
+            )}
             {live && !live.error && live.data.snapshot.player.cash !== null && (
               <span className="topbar-cash" aria-label="Available cash">
                 {formatAmount(cash(live.data.snapshot.player.cash))} XT

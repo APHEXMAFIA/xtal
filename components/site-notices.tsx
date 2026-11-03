@@ -4,6 +4,7 @@
 // staff panel, where a player session in the same browser would otherwise show its banner above the controls.
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { setInboxUnread } from "@/lib/inbox";
 
 type Banner = { id: string; message: string; style: "info" | "warning" | "success" };
 type Notice = { id: string; title: string; body: string; at: string };
@@ -27,12 +28,14 @@ export function SiteNotices() {
     try {
       const r = await fetch("/api/xtal/notices", { cache: "no-store", credentials: "same-origin" });
       if (r.ok) {
-        const n = (await r.json()).notices as { banner: Banner | null; notices: Notice[] };
+        const n = (await r.json()).notices as { banner: Banner | null; notices: Notice[]; unread?: number };
         setBanner(n.banner);
+        setInboxUnread(n.unread);
         setNotices(Array.isArray(n.notices) ? n.notices.slice(0, 3) : []);
       } else if (r.status === 401) {
         setBanner(null);
         setNotices([]);
+        setInboxUnread(0);
       }
     } catch {
       // keep what is shown; try again next time
@@ -54,7 +57,11 @@ export function SiteNotices() {
       if (!document.hidden) void check();
     };
     document.addEventListener("visibilitychange", visible);
+    // A confirmed trade adds an inbox receipt: refresh the unread count now rather than within the minute.
+    const changed = () => void check();
+    window.addEventListener("xtal:inbox", changed);
     return () => {
+      window.removeEventListener("xtal:inbox", changed);
       stopped.current = true;
       clearTimeout(timer.current);
       document.removeEventListener("visibilitychange", visible);

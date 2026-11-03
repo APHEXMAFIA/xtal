@@ -259,7 +259,7 @@ test("old browser preferences survive new optional chart/density controls", () =
   assert.match(readPreferences(storage, "one").warning, /could not be read/);
 });
 test("session return links allow only the approved internal account pages", () => {
-  for (const page of ["/profile", "/settings", "/friends"])
+  for (const page of ["/profile", "/settings", "/friends", "/inbox"])
     assert.equal(signInDestination(page), page);
   for (const page of [
     "//outside.invalid",

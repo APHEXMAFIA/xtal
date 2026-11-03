@@ -5,6 +5,7 @@ export type IconName =
   | "Leaderboard"
   | "Trades"
   | "Friends"
+  | "Inbox"
   | "menu"
   | "collapse"
   | "expand"
@@ -35,6 +36,7 @@ const paths: Record<IconName, React.ReactNode> = {
       <path d="M3 21v-3a6 6 0 0 1 12 0v3m1-16a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v2" />
     </>
   ),
+  Inbox: <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16Zm4 4.5a2.2 2.2 0 0 0 4 0" />,
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   collapse: <path d="M5 4v16m13-14-6 6 6 6M12 12h9" />,
   expand: <path d="M5 4v16m7-14 6 6-6 6M8 12h10" />,
