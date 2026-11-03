@@ -18,7 +18,8 @@ declare
     "claim_comeback()": "711554f45e7777fa77c38273f161633c",
     "xtal_private.engine_day_events(bytea,bigint,integer,bigint[])": "881b99888a1136a6d5088b7923765fd9",
     "xtal_private.engine_event_flags(bigint)": "8b4a1444c9b22d3b61d0164e44f49521",
-    "server_site_paused()": "1e3aa285aeb8666ffa8bec7574fc1a1c"}';
+    "server_site_paused()": "1e3aa285aeb8666ffa8bec7574fc1a1c",
+    "player_notices()": "b395fa9d2b96860fdcce913f54b96581"}';
   k text; v_got text; v_la time := (now() at time zone 'America/Los_Angeles')::time;
 begin
   for k in select jsonb_object_keys(v_pins) loop
@@ -127,6 +128,28 @@ select xtal_private.school_hours_patch('xtal_private.engine_day_events(bytea,big
 select xtal_private.school_hours_patch('xtal_private.engine_event_flags(bigint)'::regprocedure, array[
   $o$     or xtal_private.cfg('TRADING_HALTED') <> 0 then return '[]'::jsonb; end if;$o$,
   $n$     or xtal_private.cfg('TRADING_HALTED') <> 0 or xtal_private.market_closed_at(now()) then return '[]'::jsonb; end if;$n$]);
+
+-- 3b. Pop-ups that must be read: a notice can hold its button for up to 60 seconds and carry several paragraphs.
+-- Everyone who has not read it sees it, on their next check if they are online, or when they next sign in.
+alter table xtal_private.notices
+  add column hold_seconds smallint not null default 0 check (hold_seconds between 0 and 60),
+  add column paragraphs jsonb check (paragraphs is null or (jsonb_typeof(paragraphs) = 'array'
+                                     and jsonb_array_length(paragraphs) between 1 and 10 and char_length(paragraphs::text) <= 4000));
+select xtal_private.school_hours_patch('public.player_notices()'::regprocedure, array[
+  $o$'body',n.body,$o$,
+  $n$'body',n.body,'holdSeconds',n.hold_seconds,'paragraphs',n.paragraphs,$n$]);
+
+-- The owner's notice of 3 Nov 2026, to everyone, held for 15 seconds (lib/school-notice.ts has the same text).
+insert into xtal_private.notices (user_id, title, body, hold_seconds, paragraphs, expires_at)
+values (null, 'Important Notice: XTAL and School Hours',
+  'XTAL is closed Monday through Friday, 7:45 AM to 2:15 PM Pacific, until an agreement is reached. Please keep XTAL out of class time and don''t try to get around school blocks or filters. Outside school hours the game stays open as usual. Full notice on the Rules page.',
+  15,
+  jsonb_build_array(
+    'As of November 3, 2026, XTAL will be closed during school hours, 7:45 AM to 2:15 PM Pacific, Monday through Friday, until an agreement is reached.',
+    'XTAL has grown quickly, and we''ve heard that it''s been showing up during the school day. We want to handle that the right way. We''re working on an arrangement that makes sense for everyone, and we''ll share updates as soon as we have them.',
+    'In the meantime, we ask everyone to keep XTAL out of class time and not to try to get around any school blocks or filters.',
+    'Thank you for all the support and excitement around XTAL, it truly means a lot to us. School comes first, and we want to respect the learning environment so that XTAL can stay around. Outside school hours, the game stays open as usual. We''ll keep you posted.'),
+  clock_timestamp() + interval '30 days');
 
 drop function xtal_private.school_hours_patch(regprocedure, text[]);
 
