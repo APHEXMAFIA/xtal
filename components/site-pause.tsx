@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { SCHOOL_NOTICE, SCHOOL_NOTICE_TITLE } from '@/lib/school-notice';
 export function SitePause({ initialPaused, initialClosed = false, initialReopensAt = null, children }:
   { initialPaused: boolean; initialClosed?: boolean; initialReopensAt?: string | null; children: React.ReactNode }) {
   const [paused, setPaused] = useState(initialPaused);
@@ -52,6 +53,12 @@ export function SitePause({ initialPaused, initialClosed = false, initialReopens
         {closed.closed ? 'XTAL is closed during school hours' : 'XTAL is paused'}
       </h1>
       {closed.closed && <p style={{ margin: '12px 0 0', fontSize: '1.125rem' }}>{closedNote(closed.reopensAt)}</p>}
+      {closed.closed && (
+        <section aria-label={SCHOOL_NOTICE_TITLE} style={{ maxWidth: 560, margin: '28px auto 0', textAlign: 'left', lineHeight: 1.5 }}>
+          <h2 style={{ fontSize: '1.125rem', margin: '0 0 8px' }}>{SCHOOL_NOTICE_TITLE}</h2>
+          {SCHOOL_NOTICE.map((line) => <p key={line} style={{ margin: '0 0 10px' }}>{line}</p>)}
+        </section>
+      )}
     </div>
   </main>;
 }

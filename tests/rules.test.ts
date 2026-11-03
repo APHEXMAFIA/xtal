@@ -28,3 +28,11 @@ test("rules state the production cooldown, engine, ranking and comeback rules", 
   assert.doesNotMatch(rules, /does not show other players|Temporary beta access|daily moods/);
   assert.doesNotMatch(rules, /—/);
 });
+
+test("rules open with the owner's school-hours notice", () => {
+  const rules = text();
+  assert.match(rules, /Important Notice: XTAL and School Hours/);
+  assert.match(rules, /closed during school hours, 7:45 AM to 2:15 PM Pacific, Monday through Friday/);
+  assert.match(rules, /keep XTAL out of class time and not to try to get around any school blocks or filters/);
+  assert.ok(rules.indexOf("Important Notice") < rules.indexOf("Orders and fees"), "the notice comes first");
+});

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Brand } from "@/components/brand";
+import { SCHOOL_NOTICE, SCHOOL_NOTICE_TITLE } from "@/lib/school-notice";
 export default function Rules() {
   return (
     <>
@@ -11,6 +12,10 @@ export default function Rules() {
           ← Back to Market
         </Link>
         <h1>Rules</h1>
+        <section id="school-hours" className="rules-notice" aria-labelledby="school-hours-title">
+          <h2 id="school-hours-title">{SCHOOL_NOTICE_TITLE}</h2>
+          {SCHOOL_NOTICE.map((line) => <p key={line}>{line}</p>)}
+        </section>
         <p>XTAL is an invitation-only trading game for players aged 13 and over in the United States. XT credits and coins have no cash value. There are no payments or cash prizes.</p>
         <h2>Orders and fees</h2>
         <p>Buy with XT credits or sell coins you hold. A buy amount is the cash you spend, not a coin count. Prices shown per coin are indicative: your order changes the pool price, so the execution price can differ.</p>

@@ -2403,3 +2403,12 @@ body:has(.sidebar) .site-banner { margin-left:var(--sidebar-width); }
   .profile-topbar .brand { display:inline-flex; align-items:center; min-height:44px; }
   .settings-account-card a { display:inline-flex; align-items:center; min-height:44px; }
 }
+
+.rules-notice {
+  margin: 16px 0 24px;
+  padding: 14px 16px;
+  border: 1px solid var(--border, #d0d7e2);
+  border-radius: 10px;
+  background: var(--surface-muted, #f6f8fb);
+}
+.rules-notice h2 { margin-top: 0; }
