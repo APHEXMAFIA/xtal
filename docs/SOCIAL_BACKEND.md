@@ -21,7 +21,7 @@ Owner: Claude (backend). Frontend: Codex (`codex/settings-social-ui`). Migration
 |---|---|---|
 | `GET /api/xtal/friends` | — | `{friends: Overview}` |
 | `POST /api/xtal/friends` | `{kind, targetId, requestId?, idempotencyKey}` | `{friends: Overview}` after the command |
-| `POST /api/xtal/friends/find` | `{username}` | `{result: Lookup \| null}` |
+| `POST /api/xtal/friends/find` | `{username}` (RPC `find_player(p_name)`) | `{result: Lookup \| null}` |
 | `GET /api/xtal/leaderboard/cash` | — | `{seasonId, leaderboard: [{rank, username, cashAtoms, isYou}]}` |
 
 `Overview = {friends: Player[], incoming: {id, player}[], outgoing: {id, player}[], blocked: Player[]}`

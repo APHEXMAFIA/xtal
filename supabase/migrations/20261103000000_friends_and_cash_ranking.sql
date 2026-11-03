@@ -177,7 +177,7 @@ end $$;
 
 -- Exact username lookup. A missing, unavailable, own or blocking-you player all return null, so a lookup
 -- never tells one case from another. 30 lookups per 10 minutes, counted whether or not they match.
-create function public.find_player(p_username text) returns jsonb
+create function public.find_player(p_name text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   v_actor uuid := xtal_private.social_actor();
@@ -187,8 +187,8 @@ declare
   v_rel text := 'none';
 begin
   perform xtal_private.social_limit(v_actor, 'find', 30, interval '10 minutes');
-  if p_username is null or p_username !~ '^[a-z0-9_]{3,20}$' then return null; end if;
-  select user_id into v_target from public.profiles where username = p_username;
+  if p_name is null or p_name !~ '^[a-z0-9_]{3,20}$' then return null; end if;
+  select user_id into v_target from public.profiles where username = p_name;
   if v_target is null or v_target = v_actor or not xtal_private.social_available(v_target)
      or exists (select 1 from xtal_private.player_blocks where blocker = v_target and blocked = v_actor) then
     return null;

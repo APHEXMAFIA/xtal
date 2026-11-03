@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   if (!body || typeof body.username !== 'string' || body.username.length > 64) return fail(400, 'INVALID_REQUEST');
   const client = await userClient();
   if (!(await hasSession(client))) return unauthenticated();
-  const { data, error } = await client.rpc('find_player', { p_username: body.username });
+  const { data, error } = await client.rpc('find_player', { p_name: body.username });
   if (error) return fromDbError(error);
   return ok({ result: data ?? null });
 }
