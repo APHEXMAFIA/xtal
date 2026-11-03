@@ -42,7 +42,9 @@ type MarketSession = {
     portfolioHistory?: PortfolioObservation[];
     portfolioWarning?: string;
     clearPortfolioHistory?: () => void;
-    refresh: () => Promise<SnapshotResponse>;
+    /** Asks the polling leader for a market update. `snapshot: true` also reloads this tab's snapshot, for balance
+     *  changes that do not move the market version (comeback cash), which a poll would answer as unchanged. */
+    refresh: (options?: { snapshot?: boolean }) => Promise<SnapshotResponse>;
     busy: boolean;
     setBusy: (value: boolean) => void;
     uncertain: UncertainOrder | null;
@@ -79,8 +81,10 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
     const { series, warning, clear } = usePortfolioHistory(data?.snapshot ?? null);
     const watchChart = useCallback((id: string, minutes: number) => storeRef.current?.watch(id, minutes) ?? (() => { }), []);
     const retryChart = useCallback(async (id: string, minutes: number) => { await storeRef.current?.chart(id, minutes, true); }, []);
-    const refresh = useCallback(async () => {
+    const refresh = useCallback(async (options?: { snapshot?: boolean }) => {
         pollRef.current();
+        if (options?.snapshot === true)
+            await storeRef.current?.reload();
         if (!storeRef.current?.data)
             throw new Error("Market unavailable");
         return storeRef.current.data;

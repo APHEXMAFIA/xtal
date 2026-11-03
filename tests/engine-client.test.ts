@@ -340,6 +340,27 @@ test("burst histories stay bucket-bounded while preserving real catch-up observa
     for (const p of points)
         assert.equal(p.t, ticks[Number(p.version) - 1].at);
 });
+test("reload fetches a snapshot that starts after the call, for cash changes the market version does not show", async () => {
+    let reads = 0, release!: () => void;
+    const gate = new Promise<void>(r => release = r);
+    const store = new MarketStore(() => { }, { snapshot: async () => {
+            const n = ++reads, s = snapshot();
+            if (n === 1)
+                await gate;
+            // A comeback claim between the two reads adds cash at the same market version.
+            if (n === 2)
+                s.snapshot.player.cash = s.snapshot.player.net_worth = "6000";
+            return s;
+        }, market: async () => market(), chart: async () => chart() });
+    const first = store.snapshot();
+    const reloaded = store.reload();
+    release();
+    await first;
+    assert.equal((await reloaded).snapshot.player.cash, "6000");
+    assert.equal(reads, 2);
+    assert.equal(store.data!.snapshot.version, "1");
+    store.stop();
+});
 test("big-move flags come from every poll, including unchanged and unappliable ones, newest server time first", async () => {
     let notified = 0, local = 0;
     const store = new MarketStore(() => { notified++; }, { snapshot: async () => snapshot(), market: async () => market(), chart: async () => chart() }, () => local);

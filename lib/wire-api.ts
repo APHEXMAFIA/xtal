@@ -37,6 +37,9 @@ export const messages: Record<string, string> = {
   TRADE_REJECTED: "The order was not placed. Refresh and try again.",
   OUTCOME_UNKNOWN:
     "The order outcome is unconfirmed. Check receipts before placing another order.",
+  NOT_ELIGIBLE: "Your cash and coins are worth at least 10 XT, so there is nothing to top up.",
+  ALREADY_CLAIMED: "You've already used today's top-up. The next one is after midnight Pacific.",
+  COMEBACK_OFF: "Comeback cash is turned off right now.",
 };
 export const integer = (v: unknown): v is string =>
   typeof v === "string" && /^\d+$/.test(v);

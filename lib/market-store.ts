@@ -56,6 +56,12 @@ export class MarketStore {
         this.snapshotJob = job;
         return job;
     }
+    /** A snapshot requested after this call (an earlier one still in flight may predate it). For balance changes
+     *  that do not move the market version, such as comeback cash, which polls would never report. */
+    async reload() {
+        await this.snapshotJob?.catch(() => { });
+        return this.snapshot();
+    }
     cursor() { return this.marketCursor ?? this.data?.snapshot.version ?? "0"; }
     async poll(signal: AbortSignal, requestedSince?: string) {
         if (!this.data)

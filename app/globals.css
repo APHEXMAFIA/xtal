@@ -639,6 +639,43 @@ button {
   color: var(--muted);
   margin-top: 20px;
 }
+/* Comeback cash above the portfolio summary (components/comeback-card.tsx). */
+.comeback-card {
+  padding: 22px 24px;
+  border: 1px solid var(--strong-line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  margin-bottom: 20px;
+}
+.comeback-card h2 {
+  font-size: 17px;
+  line-height: 1.4;
+  margin-bottom: 8px;
+}
+.comeback-card p {
+  font-size: 14px;
+  line-height: 1.55;
+  max-width: 640px;
+  overflow-wrap: anywhere;
+}
+.comeback-card .button {
+  margin-top: 16px;
+}
+.comeback-result:empty {
+  display: none;
+}
+.comeback-error {
+  margin-top: 10px;
+  font-weight: 650;
+}
+@media (max-width: 700px) {
+  .comeback-card {
+    padding: 18px 16px;
+  }
+  .comeback-card .button {
+    width: 100%;
+  }
+}
 .history-control {
   display: flex;
   align-items: center;
