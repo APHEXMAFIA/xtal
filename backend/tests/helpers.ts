@@ -116,6 +116,11 @@ export async function wipe(c: pg.Client) {
              xtal_private.price_ticks, xtal_private.price_candles, xtal_private.leaderboard_cache,
              xtal_private.engine_secret, xtal_private.engine_errors, xtal_private.job_heartbeat restart identity cascade;
     alter table public.ledger enable trigger ledger_no_truncate;
+    -- Staff identities and sessions reference auth.users; reset them so no leftover login blocks the delete.
+    delete from xtal_private.operator_sessions;
+    update xtal_private.operator_identity set user_id = null, factor_id = null, enabled = false, bootstrap_digest = null, bootstrap_expires_at = null;
+    update xtal_private.moderator_identity set user_id = null, factor_id = null, enabled = false, bootstrap_digest = null, bootstrap_expires_at = null;
+    truncate xtal_private.announcements, xtal_private.notices restart identity cascade;
     delete from auth.users;
     -- Engine: launch defaults but OFF, so trade tests see exact pool numbers. engine.test.ts turns it on.
     delete from xtal_private.engine_config;

@@ -2266,3 +2266,16 @@ html[data-density="compact"] .ticker-card .trend { height:72px; }
   .friend-row .friend-actions button { flex:1; }
 }
 .friends-main .friend-status:empty { min-height:0; margin:8px 0; }
+/* Staff banner and pop-up notices (components/site-notices.tsx). */
+.site-banner { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--ink); color:#fff; font-size:14px; font-weight:700; line-height:1.4; }
+.site-banner p { flex:1; margin:0; overflow-wrap:anywhere; }
+.site-banner button { flex:none; min-width:36px; min-height:36px; border:0; border-radius:8px; background:transparent; color:inherit; font-size:22px; cursor:pointer; }
+.site-banner button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+.site-banner-warning { background:#8a4b00; }
+.site-banner-success { background:var(--green); }
+/* Pages with the fixed sidebar: start the banner beside it (the width is 0 on phones, where the sidebar is a drawer). */
+body:has(.sidebar) .site-banner { margin-left:var(--sidebar-width); }
+.site-notices { position:fixed; right:16px; bottom:16px; z-index:50; display:grid; gap:10px; width:min(360px, calc(100vw - 32px)); }
+.site-notice { padding:16px; border:1px solid var(--strong-line); border-radius:14px; background:#fff; box-shadow:0 12px 40px #0000001f; }
+.site-notice h2 { font-size:15px; margin-bottom:6px; overflow-wrap:anywhere; }
+.site-notice p { font-size:13px; line-height:1.5; color:var(--ink); margin-bottom:12px; overflow-wrap:anywhere; }

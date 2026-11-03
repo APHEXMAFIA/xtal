@@ -75,6 +75,7 @@ test('real password + TOTP + private cookies + read-only panel + revocation',asy
   await page.getByLabel('Authenticator code',{exact:true}).fill(totp(secret));
   await page.getByRole('button',{name:'Verify',exact:true}).click();
   await page.getByRole('heading',{name:'Operations',exact:true}).waitFor();
+  await page.getByRole('button',{name:'Players',exact:true}).click();
   await page.getByRole('button',{name:'http_fixture',exact:true}).click();
   await page.getByRole('heading',{name:'http_fixture',exact:true}).waitFor();
   const cookies=await context.cookies();
@@ -96,7 +97,9 @@ test('real password + TOTP + private cookies + read-only panel + revocation',asy
 test('default-disabled production build rejects operator UI/API and forged flags',async()=>{
   await new Promise<void>(resolve=>{server.once('exit',()=>resolve());server.kill('SIGTERM');});
   server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-p','3472','--hostname','127.0.0.1'],{
-    cwd:new URL('../..',import.meta.url).pathname,env:{...process.env,XTAL_OPERATOR_ENABLED:'false'},stdio:'ignore'});
+    // Same database settings as above: without them the site-pause boundary answers first and hides the 404.
+    cwd:new URL('../..',import.meta.url).pathname,env:{...process.env,NEXT_PUBLIC_SUPABASE_URL:local().API_URL,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:local().ANON_KEY,
+      SUPABASE_SECRET_KEY:local().SERVICE_ROLE_KEY,XTAL_OPERATOR_ENABLED:'false'},stdio:'ignore'});
   let response:Response|undefined;
   for(let i=0;i<100;i++){try{response=await fetch(origin+'/operator?preview=1&operator=true',{headers:{'x-admin':'true',cookie:'operator=true;aal=2'}});break;}catch{}await new Promise(r=>setTimeout(r,100));}
   assert.equal(response?.status,404);assert.match(response!.headers.get('cache-control')!,/no-store/);

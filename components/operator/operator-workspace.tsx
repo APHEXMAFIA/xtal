@@ -29,7 +29,7 @@ export type OperatorSnapshot = {
   backup: string;
 };
 
-export function OperatorWorkspace({ snapshot }: { snapshot: OperatorSnapshot }) {
+export function OperatorWorkspace({ snapshot, embedded = false }: { snapshot: OperatorSnapshot; embedded?: boolean }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -45,12 +45,12 @@ export function OperatorWorkspace({ snapshot }: { snapshot: OperatorSnapshot }) 
     ["Accounting checks", snapshot.invariants], ["Backup", snapshot.backup],
   ];
   return (
-    <main className="operator-shell">
-      <header className="operator-header">
+    <Shell embedded={embedded}>
+      {!embedded && <header className="operator-header">
         <div><p className="operator-eyebrow">XTAL · OPERATOR</p><h1>Operations</h1>
           <p>Read-only view of player and system status.</p></div>
         <span className="operator-status">Read only</span>
-      </header>
+      </header>}
       <p className="operator-time">Data observed: <time dateTime={snapshot.observedAt}>{snapshot.observedAt}</time></p>
       <section className="operator-section" aria-labelledby="operator-system-title">
         <div className="operator-section-title"><div><p className="operator-eyebrow">OVERVIEW</p><h2 id="operator-system-title">System status</h2></div></div>
@@ -71,10 +71,14 @@ export function OperatorWorkspace({ snapshot }: { snapshot: OperatorSnapshot }) 
         <h3>Holdings</h3>{player.holdings.length ? <ul>{player.holdings.map((h) => <li key={h.ticker}>{h.ticker}: {h.quantity} · {h.value ?? "Value unavailable"}</li>)}</ul> : <p>No holdings reported.</p>}
         <h3>Recent trades</h3>{player.trades.length ? <ul>{player.trades.map((t) => <li key={t.receipt}>#{t.receipt} · {t.ticker} · {t.side} · <time dateTime={t.time}>{t.time}</time></li>)}</ul> : <p>No trades reported.</p>}
       </section>}
-      <section className="operator-section" aria-labelledby="operator-actions-title">
+      {!embedded && <section className="operator-section" aria-labelledby="operator-actions-title">
         <p className="operator-eyebrow">CONTROLS</p><h2 id="operator-actions-title">Actions unavailable</h2>
         <p>Changes to accounts, balances, markets, invitations, and seasons are not available here yet.</p>
-      </section>
-    </main>
+      </section>}
+    </Shell>
   );
+}
+// Inside the staff panel the workspace is a section of its page, not a page of its own.
+function Shell({ embedded, children }: { embedded: boolean; children: React.ReactNode }) {
+  return embedded ? <div className="operator-embedded">{children}</div> : <main className="operator-shell">{children}</main>;
 }
