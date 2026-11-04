@@ -37,7 +37,8 @@ export function SitePause({ initialPaused, initialClosed = false, initialReopens
       }
     }
     function visibility() { clearTimeout(timer); if (document.hidden) request?.abort(); else void check(); }
-    timer = setTimeout(check, paused ? 60000 : 15000);
+    // Paused: check once right away, so the owner's own account (and a tab that missed the resume) gets the site back.
+    timer = setTimeout(check, paused ? 1000 : 15000);
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('focus', check);
     return () => {
