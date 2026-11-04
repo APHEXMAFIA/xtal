@@ -358,6 +358,12 @@ export const liveApi = {
     check(Array.isArray(r.ticks));
     return r.ticks.map(validateTick);
   },
+  // Usernames on the leaderboard who are online right now (green dot).
+  online: async (signal?: AbortSignal) => {
+    const r = await wireRequest("online", undefined, signal);
+    check(Array.isArray(r.online) && r.online.every((u: unknown) => typeof u === "string" && /^[a-z0-9_]{1,40}$/.test(u)));
+    return new Set<string>(r.online as string[]);
+  },
   leaderboard: async (id: string, signal?: AbortSignal, sort: "return" | "trades" = "return") => {
     const r = await wireRequest(
       `leaderboard?season=${encodeURIComponent(id)}&sort=${sort}`,
