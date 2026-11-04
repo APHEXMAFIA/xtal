@@ -1574,6 +1574,16 @@ Decisions covered as well:
 
 ## 14. Open risks and contradictions (what I chose)
 
+0. **Added after this blueprint (4 Nov, 08:16-08:23 PT, owner requests), every builder must account for them:**
+   (a) production's `SCHOOL_HOURS_ENABLED` is now 0 (closure off by owner request); M1's copy of the `SCHOOL_*`
+   settings into `leagues` must copy the live value, so home starts with school hours off in production, and tests set
+   it explicitly. (b) `20261104162356_owner_settings_pause.sql` adds `xtal_private.owner_accounts`,
+   `xtal_private.owner_caller()`, `public.owner_controls()` and `public.owner_set_paused(boolean)` (owner's own pause
+   switch in Settings; the owner account keeps the site while paused, `lib/server/owner.ts`, `app/layout.tsx`,
+   `app/api/site-status/route.ts`). `owner_set_paused` calls `season_lock_key()` / `engine_lock_key()` (dropped in M8)
+   and updates `market_state ... where true` for the baseline: rewrite it in M5 next to `admin_set_trading_halted` (it
+   stays the global all-leagues pause; resume moves every league's baseline to now, through the lock wrappers), pin it,
+   and keep `backend/tests/owner-pause*.test.ts` passing. The owner's Settings switch is global (both leagues).
 1. Plan item 11 says school hours stay global; the owner's later correction (04:44 UTC) makes them per league. Chose
    per league (7.3).
 2. Plan item 8 (seed per league) was an owner question; answered "keep 1500": global `POOL_SEED_CASH`, no per-league
