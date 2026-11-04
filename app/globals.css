@@ -1887,6 +1887,35 @@ button {
   font-size: 12px;
   color: var(--muted);
 }
+/* Owner controls in Settings (components/owner-controls.tsx). */
+.owner-form label {
+  display: block;
+  margin-top: 14px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.owner-form input,
+.owner-form textarea {
+  display: block;
+  width: 100%;
+  max-width: 520px;
+  margin-top: 6px;
+  padding: 12px;
+  min-height: 44px;
+  border: 1px solid var(--strong-line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+}
+.owner-form select {
+  margin-top: 6px;
+}
+.owner-form .settings-confirm-actions,
+.owner-form > .button {
+  margin-top: 16px;
+}
 .settings-section .settings-hint {
   font-size: 11px;
   margin-top: 10px;

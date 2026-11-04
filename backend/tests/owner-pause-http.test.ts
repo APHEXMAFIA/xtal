@@ -15,7 +15,13 @@ if (APP && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(APP)) throw new Error
 let c: pg.Client;
 before(async () => { if (APP) c = await connect(); });
 after(async () => { if (APP) await c.query(`update public.config set value = 0 where key = 'TRADING_HALTED'`); await closeAll(); });
-beforeEach(async () => { if (APP) { await freshSeason(c, 2); await c.query(`update public.config set value = 0 where key = 'TRADING_HALTED'`); } });
+beforeEach(async () => {
+  if (!APP) return;
+  await freshSeason(c, 2);
+  await c.query(`update public.config set value = 0 where key = 'TRADING_HALTED'`);
+  // A fresh rate-limit window (other owner tests may have run within the same minute).
+  await c.query(`update xtal_private.operator_audit set occurred_at = occurred_at - interval '2 minutes' where detail ->> 'via' = 'settings'`);
+});
 
 const PASSWORD = 'owner-route-pass-9';
 const jar = (setCookies: string[]) => setCookies.map((s) => s.split(';')[0]).filter((kv) => !/=$/.test(kv)).join('; ');
@@ -82,4 +88,35 @@ test('only the owner account gets the switch; it pauses for everyone else and ke
   assert.equal(r.body.paused, false);
   assert.equal((await call('/api/site-status', other.cookie)).body.paused, false);
   assert.doesNotMatch((await call('/settings', owner.cookie)).text, /everyone but you/);
+});
+
+test('banner and pop-ups from Settings reach players through the real routes, as XTAL', { skip }, async () => {
+  const owner = await player('route_bc_owner');
+  const other = await player('route_bc_other');
+  await c.query(`insert into xtal_private.owner_accounts (user_id) values ($1)`, [owner.id]);
+  assert.equal((await call('/api/xtal/owner', other.cookie, { action: 'banner', message: 'x', style: 'info', hours: null })).status, 403);
+  assert.equal((await call('/api/xtal/owner', other.cookie, { action: 'notify', title: 't', body: 'b', to: null })).status, 403);
+  assert.equal((await call('/api/xtal/owner', owner.cookie, { action: 'banner', message: 'x', style: 'loud' })).status, 400);
+  assert.equal((await call('/api/xtal/owner', owner.cookie, { action: 'banner', message: 'x', style: 'info', hours: 0 })).status, 400);
+  assert.equal((await call('/api/xtal/owner', owner.cookie, { action: 'nope' })).status, 400);
+
+  const b = await call('/api/xtal/owner', owner.cookie, { action: 'banner', message: 'Route banner', style: 'success', hours: 3 });
+  assert.equal(b.status, 200, b.text);
+  assert.deepEqual(b.body.banner, { message: 'Route banner', style: 'success' });
+  assert.deepEqual((await call('/api/xtal/owner', owner.cookie)).body.banner, { message: 'Route banner', style: 'success' });
+  const n = await call('/api/xtal/owner', owner.cookie, { action: 'notify', title: 'Route pop-up', body: 'Hello from XTAL', to: null });
+  assert.equal(n.status, 200, n.text);
+  assert.equal(n.body.to, 'everyone');
+  assert.equal((await call('/api/xtal/owner', owner.cookie, { action: 'notify', title: 't', body: 'b', to: 'no_such_one' })).status, 404);
+
+  const seen = await call('/api/xtal/notices', other.cookie);
+  assert.equal(seen.status, 200, seen.text);
+  assert.match(seen.text, /Route banner/);
+  assert.match(seen.text, /Route pop-up/);
+  assert.doesNotMatch(seen.text, /route_bc_owner/);
+
+  const cleared = await call('/api/xtal/owner', owner.cookie, { action: 'clear_banner' });
+  assert.equal(cleared.status, 200, cleared.text);
+  assert.equal(cleared.body.banner, null);
+  assert.doesNotMatch((await call('/api/xtal/notices', other.cookie)).text, /Route banner/);
 });
