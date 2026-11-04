@@ -1,4 +1,4 @@
-// Part A (speed only): 20261104120000_perf_standings_profile must not change a single result. The definitions it
+// Part A (speed only): 20261104074109_perf_standings_profile must not change a single result. The definitions it
 // replaced are embedded below verbatim (as of 20261103210000) and run side by side with the new ones in one
 // transaction, so both see the same data and the same clock. Disposable stack only.
 import { after, before, test } from 'node:test';

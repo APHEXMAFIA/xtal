@@ -56,11 +56,29 @@ After the last one: 19 function md5s matched a production-like clone with the sa
 was `[]`, and the ledger rows, price ticks and engine secret that existed before the release were unchanged (md5 of
 every row up to the pre-release max id).
 
+## The 4 Nov 2026 speed fix (Part A)
+
+| Version | Name | md5 |
+|---|---|---|
+| 20261104074109 | perf_standings_profile | 15232407… |
+
+Applied 07:41 UTC with `apply_migration`, file verbatim. Afterwards the new `season_standings` and
+`launch_inner_get_profile` bodies matched a local build byte for byte (md5 f8502c98… and be0b19e3…), grants and
+SECURITY DEFINER unchanged, every player's net worth equal to the old per-holding `liquidation_value` sum (27 of 27),
+`check_invariants()` `[]`. Rollback: the previous `season_standings` body is the one in
+`20261028210000_accounts_and_polling.sql`; the previous `launch_inner_get_profile` differs from the new one only in
+building the standings twice (one `count(*)`, one lookup of the caller's row). `perf-equivalence.test.ts` embeds both.
+
 ## Checking parity
 
 Run `backend/scripts/schema-fingerprint.sql` on production (read-only) and on a database freshly reset from this
 repo, with the value above applied. Then compare the group hashes. On 2026-11-02 every group matched; re-run it after
 every release (the 3 Nov 2026 engine retune and comeback floor add objects, so the count below is from 2 Nov).
+
+On 2026-11-04 after the 3 Nov release, every function, column, constraint, index, trigger, policy and grant group
+matched a database reset from `main`. Two groups differed, both expected runtime values: `cfg` (`JOIN_RATE_LIMIT` is
+60 in production, set above) and `ecfg` (`swing_anchor_since_step` and `swing_event_since_step` hold the step at
+which production switched them on; a fresh build holds the step at which it was reset).
 
 The script covers functions, columns, constraints, indexes, triggers, policies, grants, config and engine config: 808
 objects. It skips `rls_auto_enable()`, a function Supabase creates on hosted projects only.

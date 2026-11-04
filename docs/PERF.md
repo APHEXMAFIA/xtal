@@ -43,7 +43,7 @@ Where the slow calls come from:
 
 ## What changed
 
-`20261104120000_perf_standings_profile.sql`, exact results (`backend/tests/perf-equivalence.test.ts` runs the old and new
+`20261104074109_perf_standings_profile.sql`, exact results (`backend/tests/perf-equivalence.test.ts` runs the old and new
 definitions side by side: identical standings, rows and order, across fee values 0 to 9999 and a missing FEE_BPS,
 after hundreds of random trades and with suspended players; identical `get_profile` JSON for every player; the test
 fails on a one-unit rounding change):
