@@ -45,7 +45,7 @@ const moverRows = (seasonId: string) => c.query(`
 test('v3 config: 15 s steps, 5-minute quiet gap, wider band; bad event/mood/tempo settings are refused', async () => {
   await world(4);
   const r = await q1(`select step_seconds, p_jump_bps, ah_every_steps, quiet_gap_steps, band_bps, events_min, events_max from xtal_private.engine_config`);
-  assert.deepEqual([r.step_seconds, r.p_jump_bps, r.ah_every_steps, r.quiet_gap_steps, r.band_bps, r.events_min, r.events_max], [15, 1500, 8, 20, 6500, 3, 6]);
+  assert.deepEqual([r.step_seconds, r.p_jump_bps, r.ah_every_steps, r.quiet_gap_steps, r.band_bps, r.events_min, r.events_max], [15, 1500, 8, 20, 6500, 5, 8]);   // events 5-8 since 3 Nov 2026
   for (const bad of [`event_kinds = '[[50,4,10,800,9000]]'`, `event_kinds = '[[50,10,4,800,1800]]'`, `event_kinds = '[]'`,
                      `mood_weights = '[1,2]'`, `tempo_weights = '[0,1,1]'`, `events_min = 7, events_max = 6`,
                      `band_bps = 9000`, `event_start_hour = 21, event_end_hour = 8`]) {
@@ -53,8 +53,11 @@ test('v3 config: 15 s steps, 5-minute quiet gap, wider band; bad event/mood/temp
   }
 });
 
-test('events: deterministic, 3-6 a day, at most one per coin, daytime only, 4-minute warning, DST day included', async () => {
+test('events (v3/v4 settings, events_per_coin = 1): deterministic, 3-6 a day, at most one per coin, daytime only, 4-minute warning, DST day included', async () => {
   const w = await world(8);
+  // The settings before 3 Nov 2026; the newer defaults (2 per coin) are covered in engine-retune.test.ts.
+  await cfg(`events_per_coin = 1, events_min = 3, events_max = 6, event_warn_minutes = 4,
+             event_kinds = '[[40,8,25,3000,5000,0],[12,8,20,3000,5000,100],[48,20,90,1000,2500,45]]'`);
   const mon = await MON();
   const d0 = await dayOf(mon);
   let total = 0;

@@ -8,7 +8,7 @@ export type PendingTrade = { v: 1 | 2; id: string; season: string; baseline: str
 export type TradeLock = <T>(name: string, action: () => Promise<T>) => Promise<T>;
 const definite = new Set(["SESSION_EXPIRED", "ACCOUNT_SUSPENDED", "NOT_A_PLAYER", "INVALID_AMOUNT", "INVALID_SIDE",
   "BELOW_MINIMUM", "ABOVE_MAXIMUM", "ZERO_OUTPUT", "INSUFFICIENT_CASH", "INSUFFICIENT_HOLDINGS",
-  "TICKER_UNAVAILABLE", "SEASON_CLOSED", "TRADING_HALTED", "RATE_LIMITED", "SLIPPAGE", "TICKER_PAUSED", "SELL_COOLDOWN", "TRADE_REJECTED"]);
+  "TICKER_UNAVAILABLE", "SEASON_CLOSED", "TRADING_HALTED", "MARKET_CLOSED", "RATE_LIMITED", "SLIPPAGE", "TICKER_PAUSED", "SELL_COOLDOWN", "TRADE_REJECTED"]);
 const atoms = (v: unknown) => typeof v === "string" && /^\d{1,19}$/.test(v);
 export const pendingTradeKey = (account: string) => `xtal:pending-trade:v1:${encodeURIComponent(account)}`;
 

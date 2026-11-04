@@ -180,7 +180,7 @@ test("expired session returns to sign-in; rules are linked and keyboard reachabl
   const rules = page.getByRole("link", { name: "Rules", exact: true });
   await rules.focus(); await expect(rules).toBeFocused(); await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "Rules", exact: true })).toBeVisible();
-  await expect(page.locator("main")).toContainText("five minutes");
+  await expect(page.locator("main")).toContainText("wait two minutes after your latest buy");
   await expect(page.locator("main")).toContainText("three-minute pause");
 });
 

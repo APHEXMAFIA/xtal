@@ -31,3 +31,21 @@ Stop safely: `select xtal_private.admin_cancel_losi_timed_event();`, or use the 
 ### Compatibility follow-up
 
 Migration 20261103061351_losi_event_legacy_notice.sql (SHA-256 037996f805f0458c55229b7207eac498c7072fd5dd485045551b27592cd3cf04) adds one ordinary notice at activation for clients loaded before this release. Activation retries do not duplicate it; cancellation expires it. The new client uses its persistent banner and suppresses the duplicate pop-up. All 13 event tests passed on the follow-up, including legacy disclosure/retry/cancel. The production build/type checks and 161 app tests passed again. Browser verification checks both the new projection and a response without that field, proving the pre-existing notice path still displays the message.
+
+## Outcome and retirement (3 Nov 2026)
+
+Read from production (read-only) on 3 Nov 2026:
+- The event was started at 06:19 UTC (10:19 PM Pacific) with LOSI at 91.38 XT (about 1.66x its seed cash), target
+  50.00 XT over 60 steps of 15 s. Its final status is **`expired`**: it applied **1 of its 60 steps** (one transfer of
+  4 ledger rows, `jump_idx = 32760`, zero-sum) and ran out at 06:36 UTC.
+- Why: the engine only advances when players poll or trade. At 10 PM the gaps between polls were longer than 20 steps
+  (5 minutes), so `advance_market` took the single catch-up path, and the event only advanced on step-by-step replay.
+  Price ticks in the window are all `catchup`.
+- LOSI came back down anyway through ordinary swing steps and catch-ups (about 57.65 XT, 1.11x its start, at 15:20 UTC).
+- The root cause of the run-up is engine v4 working as designed (targets up to 2.25x, band +130%). It can happen to any
+  coin again. To bring a coin back, use the glide (docs/ENGINE_OPS.md); don't build step-by-step events.
+
+`20261104051751_engine_retire_event_wrappers.sql` restores `engine_step` (with the section 17 donor fix),
+`engine_catchup` and `advance_market` to definitions without the event and drops the two `*_before_losi_event`
+functions. The table, the expired notice, `losi_event_*` helpers and `admin_cancel_losi_timed_event` stay: they are
+inert while no event runs, and the staff panel and `admin_engine_glide` still reference them.

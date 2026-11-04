@@ -608,3 +608,97 @@ wider band), `events_enabled`, `tempo_enabled`, `engine_enabled`.
 **Known effects.** The player price-band pause (`PRICE_BAND_BPS` 2500 over 5 minutes) triggers readily on a
 crash or spike. Events and legs still only play out while someone is making calls; an absence ends in one catch-up
 capped at 20%.
+
+## 17. 3 Nov 2026: retune, maintenance and the comeback floor
+
+Migrations `20261104051751_engine_retire_event_wrappers.sql`, `20261104051836_engine_daytime_events.sql`,
+`20261104051950_comeback_floor.sql`. Requested by the owner mid-season: more stakes, but safer. Measured in production
+after 1.5 days of season 1: 22 ranked players, returns from -79% to +235% (top 10% above +141%), so stakes were already
+high; the unsafe parts were the overnight catch-up (one +20% jump on the first poll after a 7-hour gap) and that a
+player who went broke had nothing to do until Sunday. So volatility moves to the hours players can see it, and a floor
+keeps everyone in the game.
+
+| Setting | v4 | 3 Nov 2026 |
+|---|---|---|
+| events per day (4 coins) | `events_min`..`events_max` 3-6, at most 1 per coin, so 3.8 on average | **5-8**, `events_per_coin` **2** (opposite halves of the day), 6.5 on average |
+| event kinds | crash 8-25 min 30-50% (40), spike 8-20 min 30-50% (12), run 20-90 min 10-25% 45% up (48) | **crash 18-35 min 25-40% (30), spike 18-35 min 25-40% (20), run 30-90 min 15-30% 50% up (50)**; crashes and spikes share a duration range so the end time hides the direction |
+| warning | 4 minutes | **5 minutes**, now shown on the ticker cards |
+| event-minutes per day | about 133 | **about 275** |
+| share of events going up | 35% | **46%** (a warning no longer says "probably a crash") |
+| catch-up cap | 2000 bps | **500 bps** |
+
+**Why slower events.** A 50% move in 8 minutes ran about 2% per step, so its 5-minute move was about 35% and the first
+player trade tripped the 25%/5-minute price-band pause, freezing trading in the coin at the most interesting moment.
+The new kinds keep an event coin's 5-minute move under 25% (tested: at most 5% of events reach it).
+
+**Scheduling.** `engine_day_events` with `events_per_coin = 2`: the first pass gives each coin one event, alternating
+morning and afternoon in draw order; the second pass gives coins a second event in the other half. Morning events end
+by `14:30 - event_warn_minutes`, afternoon events start at 14:30 or later, so one coin's flags never overlap.
+`events_per_coin = 1` reproduces the v4 schedule exactly (tested over 365 days and three secrets).
+
+**Targets around where coins are (`swing_relative`).** The 3 Nov audit measured that a coin's public price against its
+start predicted its next hours: every v4 target averages the seed, so coins under 0.6x of their start returned +17% in
+the next 2 hours on average and coins above 1.3x returned -6.6%, on every one of 20 secrets, and buying the cheapest coin
+turned 50 XT into about 209 XT over 6 days. With `swing_relative`, the first step of each round stores every coin's
+position in `xtal_private.engine_round_anchor`, and the round's targets are those positions times the same
+left-skewed draws as before, rescaled so the seed-weighted total is unchanged, then clamped to the band margins. Coins
+wander from where they are instead of snapping back to their start; only the band edges still push back. A coin with a
+glide keeps its absolute glide target. Measured on a 0.5x / 1.8x market: the average log pull is +0.62 / -0.62 with
+absolute targets and +0.06 / -0.06 with relative ones.
+
+**Events stick (`swing_event_anchor`).** While an event ran its coin's target stayed put, so the pull undid every crash
+and spike within about an hour (correlation between an event and the hour after it about -0.8 to -0.9), which made the
+event badge a buy/sell signal (+30% average buying at the end of a crash). With `swing_event_anchor`, every event that
+started in the current round and has finished multiplies its coin's target by the event's planned move
+(`engine_event_target_factors`), so the move holds for the rest of the round. The catch-up counts only events that
+finished before its quiet period began (events that ran), within its 5% cap.
+
+**Switching on mid-round.** Two cutoffs keep the switch from rewriting the round under way. Rounds that began before
+`swing_anchor_since_step` keep the v4 targets exactly (it is set once, when the options go on). Only events that start
+at or after `swing_event_since_step` move a target; it is set again whenever the event schedule changes (event settings,
+school hours), because the schedule is recomputed and its earlier events never ran. `admin.ts engine set` moves it for
+every event setting. Absolute-target rounds keep the v4 targets' own total, so without events they are exactly v4.
+
+**Donors.** `max_jump_bps` now caps every pool in a jump, not just the mover: only donors that can pay a full
+`max_jump_bps` share inside their band take part, the amount is capped at `max_jump_bps` of the donors' cash, each donor
+pays the floor of its share, and the mover receives exactly what the donors pay. A coin sitting at its band edge
+therefore no longer blocks every other coin's moves in that direction. Random draws are unchanged.
+
+**Lock waits.** `advance_market` has `lock_timeout = 1s`: a trade or claim that can't get the engine lock in a second
+goes ahead at current prices (the error is caught and logged) instead of waiting into a statement timeout.
+
+**LOSI event retired.** `engine_step` / `engine_catchup` / `advance_market` no longer go through the one-time event's
+wrappers (the event expired after applying 1 of 60 steps; see docs/LOSI_TIMED_EVENT.md). The event's table, notices and
+helper functions remain as inert history.
+
+**Defaults = production.** The `tiers` and `poll_quiet_ms` column defaults now equal production, and every setting
+above has a matching default. Test and simulator databases rebuild `engine_config` from defaults; before this they ran
+v2's smaller tiers (mean jump about 57 bps instead of about 116 bps), so every simulation used to tune v3 and v4
+showed a market about half as jumpy as production.
+
+**Comeback floor.** `COMEBACK_FLOOR_CASH` (1000 = 10 XT; 0 = off). A player whose net worth (cash plus the after-fee sale
+value of every full holding, the leaderboard valuation) is below the floor can call `claim_comeback()` once per Los
+Angeles day. It credits `floor - net worth` as cash and adds the same amount to `wallets.start_cash`, writes a
+`comeback` ledger row and an `xtal_private.comeback_claims` record. Season return stays (net worth - everything given) /
+everything given. With the 50 XT start a first claim lands a broke player between about -83% and -80%: it can reorder
+players who are all below the floor, but a claimant never passes anyone who stayed at 10 XT or more, and every later
+claim lowers the claimant's return further (the given amount grows, the floor doesn't). `check_invariants` counts comeback money
+with grants and requires start cash = grant + comebacks and one claim record per comeback row. Known tradeoff: a second
+account could farm 10 XT a day; extra accounts are already against the rules.
+
+**Not changed mid-season:** `band_bps` / `band_up_bps` (pools keep their season-open limits), `POOL_SEED_CASH`,
+`START_BALANCE`, `step_seconds`.
+
+**Rollback.** Swings: `swing_relative = false, swing_event_anchor = false` (exactly the v4 targets again). Events and
+catch-up: `events_per_coin = 1, events_min = 3, events_max = 6, event_warn_minutes = 4,
+event_kinds = [[40,8,25,3000,5000,0],[12,8,20,3000,5000,100],[48,20,90,1000,2500,45]], swing_catchup_cap_bps = 2000`
+(at night), or `events_enabled = false`. Floor: `COMEBACK_FLOOR_CASH = 0`.
+
+**School hours** (`20261104052054_school_hours.sql`, owner request after teachers raised XTAL being played in class).
+Closed on school days 07:45-14:15 Los Angeles time (`SCHOOL_HOURS_ENABLED`, `SCHOOL_CLOSE_START_MIN`,
+`SCHOOL_CLOSE_END_MIN`, `SCHOOL_DAYS`). `market_closed_at(ts)` gates `advance_market` (no movement; the baseline moves to
+now), trades and comeback claims (`MARKET_CLOSED`), event flags and `server_site_paused` / `server_site_status` (closed
+screen). When a quiet period spans today's closure, `advance_market` starts it at the closure's end, so 14:15 never
+brings a catch-up of the school day. `engine_day_events` starts school-day windows at the closure end plus the warning
+time (14:20) and centres the two halves on the remaining window; the draws are unchanged, so with the closure off the
+schedule is exactly the section 17 one.

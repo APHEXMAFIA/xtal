@@ -5,13 +5,13 @@
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readMarketEvent, type MarketEvent } from "@/lib/market-event";
+import { heldNotice, holdLabel, readNotices, type Notice } from "@/lib/notices";
 
 type Banner = {
   id: string;
   message: string;
   style: "info" | "warning" | "success";
 };
-type Notice = { id: string; title: string; body: string; at: string };
 const DISMISSED = "xtal:banner-dismissed";
 
 export function SiteNotices() {
@@ -38,22 +38,17 @@ export function SiteNotices() {
       if (r.ok) {
         const n = (await r.json()).notices as {
           banner: Banner | null;
-          notices: Notice[];
+          notices: unknown;
           marketEvent?: unknown;
         };
         setBanner(n.banner);
         const event = readMarketEvent(n.marketEvent);
         setMarketEvent(event);
-        setNotices(
-          Array.isArray(n.notices)
-            ? n.notices
-                .filter(
-                  (notice) =>
-                    !event || notice.title !== "One-time LOSI market event",
-                )
-                .slice(0, 3)
-            : [],
+        const list = readNotices(n.notices).filter(
+          (notice) => !event || notice.title !== "One-time LOSI market event",
         );
+        // Held notices always come through; at most three ordinary ones are shown at once.
+        setNotices([...list.filter((x) => x.holdSeconds > 0), ...list.filter((x) => x.holdSeconds === 0).slice(0, 3)]);
       } else if (r.status === 401) {
         setBanner(null);
         setNotices([]);
@@ -114,6 +109,8 @@ export function SiteNotices() {
   }
 
   if (staffPage) return null;
+  const held = heldNotice(notices);
+  if (held) return <HeldNotice key={held.id} notice={held} onRead={() => void read(held.id)} />;
   return (
     <>
       {marketEvent && (
@@ -171,5 +168,46 @@ export function SiteNotices() {
         </div>
       )}
     </>
+  );
+}
+
+// A notice everyone has to read: full screen, nothing behind it can be used, and the button unlocks after the hold.
+// It comes back on every page load until the player has pressed the button once (the server records the read).
+export function HeldNotice({ notice, onRead }: { notice: Notice; onRead: () => void }) {
+  const [remaining, setRemaining] = useState(notice.holdSeconds);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+    const started = Date.now();
+    const tick = setInterval(() => {
+      const left = Math.max(0, notice.holdSeconds - Math.floor((Date.now() - started) / 1000));
+      setRemaining(left);
+      if (left === 0) clearInterval(tick);
+    }, 250);
+    return () => clearInterval(tick);
+  }, [notice.holdSeconds]);
+  const overlay = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    // Nothing behind the notice can be reached by keyboard or screen reader until it is read.
+    const behind = Array.from(document.body.children).filter((el) => el !== overlay.current && !el.hasAttribute("inert"));
+    behind.forEach((el) => el.setAttribute("inert", ""));
+    return () => {
+      document.body.style.overflow = prev;
+      behind.forEach((el) => el.removeAttribute("inert"));
+    };
+  }, []);
+  const paragraphs = notice.paragraphs ?? [notice.body];
+  return (
+    <div ref={overlay} className="held-notice" role="dialog" aria-modal="true" aria-labelledby={`held-${notice.id}`}>
+      <section className="held-notice-card">
+        <h2 id={`held-${notice.id}`} ref={heading} tabIndex={-1}>{notice.title}</h2>
+        {paragraphs.map((p, i) => <p key={i}>{p}</p>)}
+        <button type="button" className="button" disabled={remaining > 0} aria-live="polite" onClick={onRead}>
+          {holdLabel(remaining)}
+        </button>
+      </section>
+    </div>
   );
 }

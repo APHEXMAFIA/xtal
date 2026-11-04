@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { connection } from "next/server";
-import { readSitePause } from "@/lib/server/site-pause";
+import { readSiteStatus } from "@/lib/server/site-pause";
+import { siteUnavailable } from "@/lib/site-pause";
 import { SitePause } from "@/components/site-pause";
 import { SiteNotices } from "@/components/site-notices";
 import "./globals.css";
@@ -22,10 +23,11 @@ export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   await connection();
-  const paused = await readSitePause();
+  const status = await readSiteStatus();
+  const paused = siteUnavailable(status);
   return (
     <html lang="en">
-      <body><SitePause initialPaused={paused}>{paused ? null : <><SiteNotices />{children}</>}</SitePause></body>
+      <body><SitePause initialPaused={paused} initialClosed={status.closed} initialReopensAt={status.reopensAt}>{paused ? null : <><SiteNotices />{children}</>}</SitePause></body>
     </html>
   );
 }

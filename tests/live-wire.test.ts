@@ -377,3 +377,43 @@ test("live ticker uses the newly documented server season change without recompu
     "+1234567890123456789.01",
   );
 });
+
+test("market big-move events keep valid entries in changed and unchanged polls and drop malformed ones", () => {
+  const warning = { ticker_id: "1", phase: "warning", until: "2026-10-27T20:05:00+00:00" };
+  const active = { ticker_id: "2", phase: "active", until: "2026-10-27T20:41:15Z" };
+  const unchanged = { version: "2", changed: false, season: { id: "1", status: "open" }, server_time: at };
+  // Unchanged polls carry the flags too.
+  assert.deepEqual(validateMarket({ ...unchanged, events: [warning, active] }).events, [warning, active]);
+  assert.deepEqual(validateMarket({ ...unchanged, events: [] }).events, []);
+  // No field: nothing to show, and the poll itself is untouched.
+  assert.equal(validateMarket(unchanged).events, undefined);
+  // Each bad entry is dropped on its own; the poll, its prices and the good entries survive.
+  const bad = [
+    null,
+    "1",
+    [warning],
+    { ...warning, ticker_id: 1 },
+    { ...warning, ticker_id: "-1" },
+    { ...warning, ticker_id: "MOON" },
+    { ...warning, phase: "rising" },
+    { ...warning, phase: undefined },
+    { ...warning, until: "soon" },
+    { ...warning, until: null },
+    { ticker_id: "1", phase: "warning", starts: warning.until },
+  ];
+  const changed = {
+    ...unchanged,
+    changed: true,
+    pools: [{ ticker_id: "1", cash: "28000", coins: "100000000" }],
+    ticks: [],
+    ticks_truncated: false,
+  };
+  const parsed = validateMarket({ ...changed, events: [...bad, active] });
+  assert.deepEqual(parsed.events, [active]);
+  assert.equal(parsed.pools?.[0].cash, "28000");
+  // Extra fields (a direction, say) never pass through to the display.
+  assert.deepEqual(validateMarket({ ...unchanged, events: [{ ...warning, direction: "up" }] }).events, [warning]);
+  // A list that is not a list is treated as no events, never as a rejected poll.
+  for (const events of [null, {}, "warning", 5, true])
+    assert.deepEqual(validateMarket({ ...unchanged, events }).events, []);
+});

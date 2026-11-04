@@ -12,6 +12,6 @@ export async function request<T>(path: string, body?: unknown): Promise<T> {
 }
 const messages: Record<string, string> = {
  INSUFFICIENT_CASH: 'You do not have enough cash for this order.', INSUFFICIENT_HOLDINGS: 'You do not hold enough coins for this order.',
- TICKER_UNAVAILABLE: 'This ticker is unavailable for trading.', SEASON_CLOSED: 'The season has closed. Trading is unavailable.', TRADING_HALTED: 'Trading is currently halted.',
+ TICKER_UNAVAILABLE: 'This ticker is unavailable for trading.', SEASON_CLOSED: 'The season has closed. Trading is unavailable.', TRADING_HALTED: 'Trading is currently halted.', MARKET_CLOSED: 'XTAL is closed during school hours.',
  SEASON_CHANGED: 'The season changed. Refresh the market before continuing.', INVALID_AMOUNT: 'The amount is outside the allowed precision or trade limits.',
 };

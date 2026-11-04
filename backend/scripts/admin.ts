@@ -367,10 +367,24 @@ const commands: Record<string, () => Promise<void>> = {
                          // engine v3 (docs/ENGINE_SPEC.md section 15)
                          'moods_enabled', 'mood_weights', 'mood_bias_bps', 'events_enabled', 'events_min', 'events_max',
                          'event_kinds', 'event_warn_minutes', 'event_start_hour', 'event_end_hour',
-                         'tempo_enabled', 'tempo_weights', 'calm_p_jump_bps', 'busy_p_jump_bps', 'busy_trades_5m'];
+                         'tempo_enabled', 'tempo_weights', 'calm_p_jump_bps', 'busy_p_jump_bps', 'busy_trades_5m',
+                         // engine v4 swings (section 16) and the 3 Nov 2026 retune (section 17)
+                         'band_up_bps', 'event_max_total_bps', 'events_per_coin', 'swings_enabled', 'swing_block_minutes',
+                         'swing_new_round_pct', 'swing_max_blocks', 'swing_sigma', 'swing_gain_up', 'swing_gain_down',
+                         'swing_boost', 'swing_catchup_cap_bps', 'swing_catchup_hours', 'swing_flow_neutral'];
         if (!key || !allowed.includes(key) || value === undefined) throw new Error(`usage: engine set ${allowed.join('|')} VALUE`);
-        const cast = /tiers|weights|kinds/.test(key) ? '::jsonb' : key.endsWith('_enabled') ? '::boolean' : '::numeric';
-        await c.query(`update xtal_private.engine_config set ${key} = $1${cast}, updated_at = now()`, [value]);
+        const cast = /tiers|weights|kinds/.test(key) ? '::jsonb' : (key.endsWith('_enabled') || key === 'swing_flow_neutral') ? '::boolean' : '::numeric';
+        if (key === 'band_bps' || key === 'band_up_bps') {
+          // Pools keep the band limits set when the season opened; a mid-season change only moves the swing targets.
+          console.warn('Warning: band changes take effect on pools only at the next season open. Change bands at the Sunday reset.');
+        }
+        const eventKey = /^event|^events_/.test(key);
+        if (eventKey) {
+          console.warn('Warning: event settings reshape today\'s schedule immediately. Change them between 21:05 and 07:45 Los Angeles time.');
+        }
+        // The recomputed schedule's earlier events never ran, so event anchoring restarts from now (ENGINE_SPEC section 17).
+        const restart = eventKey ? ', swing_event_since_step = floor(extract(epoch from now()) / step_seconds)::bigint' : '';
+        await c.query(`update xtal_private.engine_config set ${key} = $1${cast}${restart}, updated_at = now() where true`, [value]);
         console.log(`Engine ${key} = ${value}. Prefer changing settings at the Sunday reset so the week stays fair.`);
       } else {
         const r = await c.query(`select to_jsonb(c) - 'id' cfg, xtal_private.engine_regime() regime,

@@ -90,7 +90,7 @@ test('after the hold the coin is normal again; stop ends it at once; targets mat
 test('a gliding coin gets no crash or spike events; every other coin keeps exactly its events', async () => {
   const w = await world();
   const events = async () => (await c.query(`select d, e.ticker_id::int t, e.kind, e.start_step::text s, e.total_bps, e.up
-      from generate_series(20000, 20199) d, lateral xtal_private.engine_day_events(decode('${SECRET}', 'hex'), $1, d, ${w.live}) e order by 1, 2`, [w.seasonId])).rows;
+      from generate_series(20000, 20199) d, lateral xtal_private.engine_day_events(decode('${SECRET}', 'hex'), $1, d, ${w.live}) e order by 1, 2, 4`, [w.seasonId])).rows;
   const plain = await events();
   assert.ok(plain.some((e) => e.t === w.a), 'the coin normally gets events');
   await c.query(`select xtal_private.admin_engine_glide($1, $2, interval '24 hours', interval '24 hours')`, [w.symbol, w.start]);

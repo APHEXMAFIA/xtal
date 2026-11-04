@@ -9,6 +9,7 @@ import type {
   WireExecution,
   Intent,
   WireChart,
+  WireMarketEvent,
 } from "./wire";
 export class WireError extends Error {
   constructor(public code: string) {
@@ -29,6 +30,7 @@ export const messages: Record<string, string> = {
   SEASON_CLOSED: "The season is closed.",
   TICKER_UNAVAILABLE: "Ticker unavailable. Refresh the market.",
   TRADING_HALTED: "Trading is halted.",
+  MARKET_CLOSED: "XTAL is closed during school hours.",
   NOT_A_PLAYER: "You are not in this season.",
   RATE_LIMITED: "Wait a moment before trading again.",
   TICKER_PAUSED: "Trading on this coin is paused for a few minutes because its price moved too fast.",
@@ -36,6 +38,9 @@ export const messages: Record<string, string> = {
   TRADE_REJECTED: "The order was not placed. Refresh and try again.",
   OUTCOME_UNKNOWN:
     "The order outcome is unconfirmed. Check receipts before placing another order.",
+  NOT_ELIGIBLE: "Your cash and coins are worth at least 10 XT, so there is nothing to top up.",
+  ALREADY_CLAIMED: "You've already used today's top-up. The next one is after midnight Pacific.",
+  COMEBACK_OFF: "Comeback cash is turned off right now.",
 };
 export const integer = (v: unknown): v is string =>
   typeof v === "string" && /^\d+$/.test(v);
@@ -190,7 +195,19 @@ export function validateMarket(v: unknown): WireMarket {
     if (!c || typeof c !== "object" || !integer(c.step_no) || !Array.isArray(c.moves) ||
       !c.moves.every((m: any) => m && integer(m.ticker_id) && Number.isInteger(m.bps) && m.bps > -10000 && m.bps <= 1000000)) delete r.catchup;
   }
+  if (r.events !== undefined) r.events = marketEvents(r.events);
   return r as WireMarket;
+}
+/** Big-move flags are presentation only: a malformed list or entry is dropped, never a reason to reject the poll. */
+export function marketEvents(v: unknown): WireMarketEvent[] {
+  if (!Array.isArray(v)) return [];
+  const events: WireMarketEvent[] = [];
+  for (const e of v.slice(0, 100)) {
+    if (!e || typeof e !== "object" || Array.isArray(e)) continue;
+    if (!integer(e.ticker_id) || (e.phase !== "warning" && e.phase !== "active") || !time(e.until)) continue;
+    events.push({ ticker_id: e.ticker_id, phase: e.phase, until: e.until });
+  }
+  return events;
 }
 export function validateChart(v: unknown): WireChart {
   const c = record(v);

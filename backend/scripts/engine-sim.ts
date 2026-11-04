@@ -67,7 +67,7 @@ async function main() {
         from sim_ev e
         join lateral (select cash from sim where ticker_id = e.ticker_id and step <= e.start_step order by step desc limit 1) a on true
         join lateral (select cash from sim where ticker_id = e.ticker_id and step <= e.end_step order by step desc limit 1) b on true`)).rows;
-  const band = (await c.query(`select ticker_id, round(rot_net * 100.0 / rot_limit) pct_of_band, round(((cash::float8 / seed_cash - 1) * 100)::numeric) pct_from_seed from public.pools where season_id = $1 order by ticker_id`, [seasonId])).rows;
+  const band = (await c.query(`select ticker_id, round(case when rot_net >= 0 then rot_net * 100.0 / nullif(rot_up_limit, 0) else rot_net * 100.0 / nullif(rot_limit, 0) end) pct_of_band, round(((cash::float8 / seed_cash - 1) * 100)::numeric) pct_from_seed from public.pools where season_id = $1 order by ticker_id`, [seasonId])).rows;
 
   console.log(`simulated ${days} days, ${nTickers} coins, ${steps} steps in ${secs}s; engine moves: ${moves} (${(moves / days / nTickers).toFixed(0)} per coin per day); invariants: ${JSON.stringify(inv)}`);
   console.log('\nper LA day (% change of coin prices):');

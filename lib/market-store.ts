@@ -1,12 +1,16 @@
 import { liveApi } from "./wire-api";
 import type { SnapshotResponse, WireMarket, WireChartPoint } from "./wire";
 import { acceptSnapshot, acceptChart, applyMarket, appendTicks, chartKey, trimPoints } from "./market-state";
+import { NO_EVENTS, sameEvents, type MarketEvents } from "./move-alerts";
 type Api = Pick<typeof liveApi, "snapshot" | "market" | "chart">;
 export class MarketStore {
     data: SnapshotResponse | null = null;
     estimated = false;
     charts: Record<string, WireChartPoint[]> = {};
     errors: Record<string, string> = {};
+    /** Big-move flags from the newest poll. Replaced (new identity) only when they or the clock offset change. */
+    events: MarketEvents = NO_EVENTS;
+    private eventsAt = -Infinity;
     private watched = new Map<string, number>();
     private requests = new Map<string, AbortController>();
     private snapshotJob: Promise<SnapshotResponse> | null = null;
@@ -52,6 +56,12 @@ export class MarketStore {
         this.snapshotJob = job;
         return job;
     }
+    /** A snapshot requested after this call (an earlier one still in flight may predate it). For balance changes
+     *  that do not move the market version, such as comeback cash, which polls would never report. */
+    async reload() {
+        await this.snapshotJob?.catch(() => { });
+        return this.snapshot();
+    }
     cursor() { return this.marketCursor ?? this.data?.snapshot.version ?? "0"; }
     async poll(signal: AbortSignal, requestedSince?: string) {
         if (!this.data)
@@ -63,13 +73,44 @@ export class MarketStore {
         const market = await this.api.market(since, signal);
         return market;
     }
-    async receive(market: WireMarket) {
-        if (this.stopped || !this.data || BigInt(market.version) < BigInt(this.highestVersion()))
+    /** Every poll, changed or not, carries the current big-move flags: keep the newest by server time, even when
+     *  its prices are stale or cannot be applied. Returns true when what is shown changes. */
+    private takeEvents(market: WireMarket) {
+        const local = this.now();
+        const serverTime = market.server_time ? Date.parse(market.server_time) : NaN;
+        const at = Number.isFinite(serverTime) ? serverTime : local + this.events.offset;
+        if (at < this.eventsAt)
             return false;
+        this.eventsAt = at;
+        const items = market.events ?? [];
+        const offset = Number.isFinite(serverTime) ? serverTime - local : this.events.offset;
+        // Network delay moves the offset a little on every poll; only a real clock jump is worth a re-render.
+        if (sameEvents(this.events.items, items) && Math.abs(offset - this.events.offset) < 5000)
+            return false;
+        this.events = { items, offset };
+        return true;
+    }
+    /** For answers the caller does not hand to receive() (an unchanged poll ahead of this tab's snapshot). */
+    noteEvents(market: WireMarket) {
+        if (!this.stopped && this.takeEvents(market))
+            this.notify();
+    }
+    async receive(market: WireMarket) {
+        if (this.stopped)
+            return false;
+        const eventsChanged = this.takeEvents(market);
+        if (!this.data || BigInt(market.version) < BigInt(this.highestVersion())) {
+            if (eventsChanged)
+                this.notify();
+            return false;
+        }
         const prior = this.data;
         // Unchanged responses carry no pools/me/ticks and cannot repair a follower's gap.
-        if (!market.changed && BigInt(market.version) > BigInt(prior.snapshot.version))
+        if (!market.changed && BigInt(market.version) > BigInt(prior.snapshot.version)) {
+            if (eventsChanged)
+                this.notify();
             return false;
+        }
         const seasonChanged = market.season?.id !== prior.snapshot.season?.id || market.season?.status !== prior.snapshot.season?.status;
         if (seasonChanged) {
             await this.snapshot();

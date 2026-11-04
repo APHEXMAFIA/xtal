@@ -15,6 +15,7 @@ import { formatAmount } from "@/lib/format";
 import { formatReturn, formatRank } from "@/lib/profile";
 import { seasonLabel, type WireStanding, type WireTrade } from "@/lib/wire";
 import { recentTrades, nextTradeExpiry } from "@/lib/recent-trades";
+import { ComebackCard } from "./comeback-card";
 export function LivePortfolio({
   onTrade,
 }: {
@@ -28,6 +29,7 @@ export function LivePortfolio({
   const { player, holdings, tickers } = data.snapshot;
   return (
     <>
+      {player.in_season && <ComebackCard />}
       {player.in_season ? (
         <section className="portfolio-summary" aria-label="Portfolio summary">
           {[
