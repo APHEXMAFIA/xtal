@@ -2078,6 +2078,7 @@ html[data-motion="reduce"] *::after {
 .holding-buy { color:var(--green); }
 .holding-sell { color:var(--red); }
 .holding-actions button:disabled { opacity:.45; cursor:not-allowed; }
+.online-dot { display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:50%; background:#16a34a; box-shadow:0 0 0 3px rgba(22,163,74,.18); vertical-align:middle; flex-shrink:0; }
 .rankings-table { max-width:760px; border-collapse:separate; border-spacing:0 7px; }
 .rankings-table th,.rankings-table td { padding:12px 16px; }
 .rankings-table tbody tr { background:var(--surface); }

@@ -173,6 +173,10 @@ export function LivePortfolio({
     </>
   );
 }
+function OnlineDot({ on }: { on: boolean }) {
+  return on ? <span className="online-dot" role="img" aria-label="Online now" title="Online now" /> : null;
+}
+
 export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
   const { data, reviewOnly, cashLeaderboard } = useLiveMarket()!;
   const current = data.snapshot.season?.id || "";
@@ -195,6 +199,40 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
   const cashForSeason = chosen === current || !!cashLeaderboard?.history;
   const requestKey = `${kind}:${chosen}:${sort}`;
   const rawRows = result?.key === requestKey ? result.rows : null;
+  // Green dot: who is online now (current season only), refreshed every 30 s while the page is visible.
+  const [online, setOnline] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    if (kind !== "leaderboard") return;
+    if (reviewOnly) {
+      setOnline(new Set(["sample_player", "orbit_player"]));
+      return;
+    }
+    if (!chosen || chosen !== current) {
+      setOnline(new Set());
+      return;
+    }
+    let stopped = false;
+    let controller: AbortController | undefined;
+    const load = () => {
+      if (stopped || document.hidden) return;
+      controller?.abort();
+      controller = new AbortController();
+      liveApi.online(controller.signal).then(
+        (names) => { if (!stopped) setOnline(names); },
+        () => {},
+      );
+    };
+    load();
+    const timer = window.setInterval(load, 30000);
+    const visible = () => { if (!document.hidden) load(); };
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      controller?.abort();
+      document.removeEventListener("visibilitychange", visible);
+    };
+  }, [kind, chosen, current, reviewOnly]);
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
     if (kind !== "trades") return;
@@ -423,6 +461,7 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
                         <tr key={r.username}>
                           <td>{formatRank(r.rank)}</td>
                           <th scope="row">
+                            <OnlineDot on={r.isYou || online.has(r.username)} />
                             {r.username}
                             {r.isYou ? " (you)" : ""}
                           </th>
@@ -433,6 +472,7 @@ export function LiveHistory({ kind }: { kind: "trades" | "leaderboard" }) {
                         <tr key={r.username}>
                           <td>{formatRank(r.rank)}</td>
                           <th scope="row">
+                            <OnlineDot on={r.is_you || online.has(r.username)} />
                             {r.is_you ? (
                               <Link
                                 className="player-name-button"
