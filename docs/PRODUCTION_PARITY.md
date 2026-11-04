@@ -69,6 +69,16 @@ SECURITY DEFINER unchanged, every player's net worth equal to the old per-holdin
 `20261028210000_accounts_and_polling.sql`; the previous `launch_inner_get_profile` differs from the new one only in
 building the standings twice (one `count(*)`, one lookup of the caller's row). `perf-equivalence.test.ts` embeds both.
 
+## 4 Nov 2026: school hours off, owner pause in Settings
+
+- 08:16 PT, owner request ("unpause XTAL"): `SCHOOL_HOURS_ENABLED` set to 0 in production (ops setting, as
+  `ENGINE_OPS.md` documents), in one transaction with `swing_event_since_step` moved to the current step and the engine
+  baseline moved to now (no catch-up of the closed minutes). The automatic 07:45-14:15 closure stays off until the owner
+  turns it back on. A fresh build from this repo still has it on (the migration's value).
+- 08:23 PT: `20261104162356_owner_settings_pause` (md5 eedb8f39…) applied verbatim. `xtal_private.owner_accounts` holds
+  the owner's own player account (inserted by hand on production, by id; no username in the repository). That account
+  sees a "Pause XTAL" switch in Settings and keeps the site while it is paused.
+
 ## Checking parity
 
 Run `backend/scripts/schema-fingerprint.sql` on production (read-only) and on a database freshly reset from this

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Brand } from "./brand";
 import { AccountControl } from "./account-control";
 import { PrismLink } from "./prism-link";
+import { OwnerControls } from "./owner-controls";
 import { formatRank, formatReturn, type PlayerProfile } from "@/lib/profile";
 import { SUPPORT_HREF } from "@/lib/support";
 import { useInterfacePreferences } from "./preferences-provider";
@@ -351,6 +352,7 @@ export function SettingsPage({
                   )}
                 </form>
                 {!preview && <PrismLink />}
+                {!preview && <OwnerControls />}
                 <section
                   className="settings-resources"
                   aria-labelledby="privacy-support-title"
