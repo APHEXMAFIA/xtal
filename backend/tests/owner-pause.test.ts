@@ -28,6 +28,8 @@ beforeEach(async () => {
   await c.query(`insert into xtal_private.owner_accounts (user_id) values ($1)`, [owner]);
   await c.query(`update public.config set value = 0 where key = 'TRADING_HALTED'`);
   auditFrom = Number((await q1(`select coalesce(max(id), 0) m from xtal_private.operator_audit`)).m);
+  // Each test starts a fresh rate-limit window (earlier tests and earlier runs are within the same minute).
+  await c.query(`update xtal_private.operator_audit set occurred_at = occurred_at - interval '2 minutes' where detail ->> 'via' = 'settings'`);
 });
 
 test('nobody but the listed owner account sees or flips the switch, and the table is off limits', async () => {
@@ -73,12 +75,12 @@ test('suspended owner account is refused', async () => {
 });
 
 test('pause stops trading; resume reopens it with no catch-up backlog; both are audited', async () => {
-  assert.deepEqual(await controls(owner), { owner: true, paused: false });
+  assert.deepEqual(await controls(owner), { owner: true, paused: false, banner: null });
   const p = await setPaused(owner, true);
   assert.equal(p.ok, true);
   assert.equal(p.paused, true);
   assert.equal(await halted(), 1);
-  assert.deepEqual(await controls(owner), { owner: true, paused: true });
+  assert.deepEqual(await controls(owner), { owner: true, paused: true, banner: null });
   assert.equal(await err(trade(c, player, tickers[0], 'buy', '1000')), 'TRADING_HALTED');
   // Market time passes while paused and nobody polls.
   await c.query(`update xtal_private.market_state set last_step_no = last_step_no - 500 where true`);

@@ -78,6 +78,9 @@ building the standings twice (one `count(*)`, one lookup of the caller's row). `
 - 08:23 PT: `20261104162356_owner_settings_pause` (md5 eedb8f39…) applied verbatim. `xtal_private.owner_accounts` holds
   the owner's own player account (inserted by hand on production, by id; no username in the repository). That account
   sees a "Pause XTAL" switch in Settings and keeps the site while it is paused.
+- 08:44 PT: `20261104164427_owner_settings_broadcast` (md5 a2c5b861…) applied verbatim: the same account can post and
+  clear the banner and send pop-ups (everyone or one player) from Settings, same rules and rows as the admin panel,
+  shown to players as XTAL.
 
 ## Checking parity
 
