@@ -45,7 +45,7 @@ Read from production (read-only) on 3 Nov 2026:
 - The root cause of the run-up is engine v4 working as designed (targets up to 2.25x, band +130%). It can happen to any
   coin again. To bring a coin back, use the glide (docs/ENGINE_OPS.md); don't build step-by-step events.
 
-`20261103180000_engine_retire_event_wrappers.sql` restores `engine_step` (with the section 17 donor fix),
+`20261104051751_engine_retire_event_wrappers.sql` restores `engine_step` (with the section 17 donor fix),
 `engine_catchup` and `advance_market` to definitions without the event and drops the two `*_before_losi_event`
 functions. The table, the expired notice, `losi_event_*` helpers and `admin_cancel_losi_timed_event` stay: they are
 inert while no event runs, and the staff panel and `admin_engine_glide` still reference them.

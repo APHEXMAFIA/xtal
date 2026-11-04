@@ -24,7 +24,7 @@ retune and comeback floor section 17). It runs in production (`nabjcpynsvmafijkn
 ## School hours
 
 XTAL is closed on school days (Monday to Friday) from 07:45 to 14:15 Los Angeles time
-(`20261103210000_school_hours.sql`). While closed: every page shows "XTAL is closed during school hours" with the
+(`20261104052054_school_hours.sql`). While closed: every page shows "XTAL is closed during school hours" with the
 reopening time, trades and comeback claims are refused with `MARKET_CLOSED`, the engine does not move, and there are no
 event warnings. The closure is not market time: the first poll after 14:15 does not catch up the closed hours. On school
 days the big moves are scheduled from 14:20 to 21:00; weekends keep 08:00-21:00.

@@ -1,5 +1,5 @@
-// Engine maintenance and retune of 3 Nov 2026 (migrations 20261103180000_engine_retire_event_wrappers and
-// 20261103190000_engine_daytime_events; docs/ENGINE_SPEC.md section 17). Disposable stack only.
+// Engine maintenance and retune of 3 Nov 2026 (migrations 20261104051751_engine_retire_event_wrappers and
+// 20261104051836_engine_daytime_events; docs/ENGINE_SPEC.md section 17). Disposable stack only.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type pg from 'pg';

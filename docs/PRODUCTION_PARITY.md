@@ -35,10 +35,26 @@ them:
 update public.config set value = 60, updated_at = now() where key = 'JOIN_RATE_LIMIT';
 ```
 
-(`poll_quiet_ms = 15000` was the second hand-set value until `20261103180000_engine_retire_event_wrappers.sql`, which
+(`poll_quiet_ms = 15000` was the second hand-set value until `20261104051751_engine_retire_event_wrappers.sql`, which
 sets it and makes it the column default.)
 
 The test harness overwrites `public.config` with its own values in `wipe()`, so tests don't depend on them.
+
+## The 3 Nov 2026 release
+
+Applied to production on 4 Nov 2026 between 05:17 and 05:21 UTC with `apply_migration`, file contents verbatim (the
+stored statement md5 equals each file's md5), and the files renamed to the versions production recorded:
+
+| Version | Name | md5 |
+|---|---|---|
+| 20261104051751 | engine_retire_event_wrappers | f6787d1e… |
+| 20261104051836 | engine_daytime_events | 98c82c28… |
+| 20261104051950 | comeback_floor | d8a1563b… |
+| 20261104052054 | school_hours | b5645b5b… |
+
+After the last one: 19 function md5s matched a production-like clone with the same four applied, `check_invariants()`
+was `[]`, and the ledger rows, price ticks and engine secret that existed before the release were unchanged (md5 of
+every row up to the pre-release max id).
 
 ## Checking parity
 

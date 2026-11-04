@@ -1,4 +1,4 @@
-// School hours (migration 20261103210000_school_hours): closed on school days 07:45-14:15 Los Angeles time.
+// School hours (migration 20261104052054_school_hours): closed on school days 07:45-14:15 Los Angeles time.
 // Disposable stack only. Closed-now cases set the window around the current minute and SCHOOL_DAYS to every day.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';

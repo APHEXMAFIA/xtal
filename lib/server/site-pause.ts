@@ -6,7 +6,7 @@ export async function readSitePause(): Promise<boolean> {
     return sitePaused(data, error);
   } catch { return true; }
 }
-// Pause and school-hours closure (20261103210000_school_hours). Fails closed.
+// Pause and school-hours closure (20261104052054_school_hours). Fails closed.
 export async function readSiteStatus(): Promise<SiteStatus> {
   try {
     const { data, error } = await secretClient().rpc('server_site_status').abortSignal(AbortSignal.timeout(5000));

@@ -611,8 +611,8 @@ capped at 20%.
 
 ## 17. 3 Nov 2026: retune, maintenance and the comeback floor
 
-Migrations `20261103180000_engine_retire_event_wrappers.sql`, `20261103190000_engine_daytime_events.sql`,
-`20261103200000_comeback_floor.sql`. Requested by the owner mid-season: more stakes, but safer. Measured in production
+Migrations `20261104051751_engine_retire_event_wrappers.sql`, `20261104051836_engine_daytime_events.sql`,
+`20261104051950_comeback_floor.sql`. Requested by the owner mid-season: more stakes, but safer. Measured in production
 after 1.5 days of season 1: 22 ranked players, returns from -79% to +235% (top 10% above +141%), so stakes were already
 high; the unsafe parts were the overnight catch-up (one +20% jump on the first poll after a 7-hour gap) and that a
 player who went broke had nothing to do until Sunday. So volatility moves to the hours players can see it, and a floor
@@ -694,7 +694,7 @@ catch-up: `events_per_coin = 1, events_min = 3, events_max = 6, event_warn_minut
 event_kinds = [[40,8,25,3000,5000,0],[12,8,20,3000,5000,100],[48,20,90,1000,2500,45]], swing_catchup_cap_bps = 2000`
 (at night), or `events_enabled = false`. Floor: `COMEBACK_FLOOR_CASH = 0`.
 
-**School hours** (`20261103210000_school_hours.sql`, owner request after teachers raised XTAL being played in class).
+**School hours** (`20261104052054_school_hours.sql`, owner request after teachers raised XTAL being played in class).
 Closed on school days 07:45-14:15 Los Angeles time (`SCHOOL_HOURS_ENABLED`, `SCHOOL_CLOSE_START_MIN`,
 `SCHOOL_CLOSE_END_MIN`, `SCHOOL_DAYS`). `market_closed_at(ts)` gates `advance_market` (no movement; the baseline moves to
 now), trades and comeback claims (`MARKET_CLOSED`), event flags and `server_site_paused` / `server_site_status` (closed

@@ -1,4 +1,4 @@
-// Comeback floor (migration 20261103200000_comeback_floor): below COMEBACK_FLOOR_CASH of net worth, a player can
+// Comeback floor (migration 20261104051950_comeback_floor): below COMEBACK_FLOOR_CASH of net worth, a player can
 // top back up to it once per Los Angeles day; the top-up is counted as starting money. Disposable stack only.
 import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';

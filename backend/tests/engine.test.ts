@@ -15,7 +15,7 @@ const q1 = async (sql: string, params: unknown[] = []) => (await c.query(sql, pa
 const curStep = async () => BigInt((await q1(`select floor(extract(epoch from now()) / step_seconds)::bigint s from xtal_private.engine_config`)).s);
 const setLast = (s: bigint) => c.query('update xtal_private.market_state set last_step_no = $1', [s.toString()]);
 const engineCfg = (sets: string) => c.query(`update xtal_private.engine_config set ${sets}`);
-// The configured catch-up cap (swings): 2000 bps before 3 Nov 2026, 500 since (20261103190000_engine_daytime_events).
+// The configured catch-up cap (swings): 2000 bps before 3 Nov 2026, 500 since (20261104051836_engine_daytime_events).
 const catchupCap = async () => Number((await q1('select swing_catchup_cap_bps v from xtal_private.engine_config')).v);
 const market = (user: string, since: string | null = null, k = c) =>
   asUser(k, user, async () => (await k.query('select public.get_market($1) m', [since])).rows[0].m);
