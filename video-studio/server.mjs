@@ -5,14 +5,15 @@
 import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { existsSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 import { MODEL, normalizeInput } from './lib/model.mjs';
-import { createHiggsfieldClient, UpstreamError } from './lib/higgsfield.mjs';
+import { createHiggsfieldClient, fetchRemoteVideo, UpstreamError } from './lib/higgsfield.mjs';
 import { createMockClient } from './lib/mock.mjs';
 import { JobManager, JobError } from './lib/jobs.mjs';
 import { baseHeaders, sendJson, sendError, sendFile, readJson, BodyError } from './lib/http.mjs';
-import { readDotenvFile, resolveKey, saveKeyToDotenv, isValidKeyFormat } from './lib/env.mjs';
+import { readDotenvFile, resolveKeyWithSource, saveKeyToDotenv, isValidKeyFormat, cleanKey } from './lib/env.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(ROOT, 'public');
@@ -41,8 +42,9 @@ export async function createStudio(options = {}) {
   };
 
   // ---- credentials / upstream client
-  let key = options.key ?? resolveKey(process.env, readDotenvFile(envFile));
-  let keySource = key ? (options.key ? 'option' : process.env.HF_KEY || process.env.HF_CREDENTIALS || process.env.HF_API_KEY ? 'environment' : '.env') : null;
+  const resolved = options.key ? { key: options.key, source: 'option' } : resolveKeyWithSource(process.env, readDotenvFile(envFile));
+  let key = resolved.key;
+  let keySource = resolved.source;
   const mockClient = demo
     ? createMockClient({ videoFile: path.join(ROOT, 'assets', 'demo.mp4'), speed: options.mockSpeed ?? 1 })
     : null;
@@ -53,6 +55,8 @@ export async function createStudio(options = {}) {
     dataDir,
     outputsDir,
     getClient: () => client,
+    // Downloading a finished video needs no key, so it keeps working even if the key is removed.
+    fetchVideo: (url, init) => (client ? client.fetchVideo(url, init) : fetchRemoteVideo(url, init)),
     modelId: MODEL.id,
     pollMs: options.pollMs ?? 3000,
     log,
@@ -82,7 +86,13 @@ export async function createStudio(options = {}) {
 
   // ---- request guard: localhost only, no cross-site writes, no DNS rebinding
   let allowedHosts = new Set();
+  let closing = false;
   const guard = (req, res) => {
+    if (closing) {
+      res.setHeader('Connection', 'close');
+      sendError(res, 503, 'Video Studio is shutting down.');
+      return false;
+    }
     const host = String(req.headers.host || '').toLowerCase();
     if (!allowedHosts.has(host)) {
       sendError(res, 421, 'Video Studio only answers on localhost.');
@@ -135,17 +145,20 @@ export async function createStudio(options = {}) {
           return job ? sendJson(res, 200, { job }) : sendError(res, 404, 'Not found.');
         }
         if (!cancel && method === 'DELETE') {
-          await manager.remove(id);
+          await manager.remove(id, { force: url.searchParams.get('force') === '1' });
           return sendJson(res, 200, { ok: true });
         }
         return sendError(res, 405, 'Method not allowed.');
       }
 
+      const saveMatch = /^\/api\/jobs\/([0-9a-f-]{36})\/save$/.exec(pathname);
+      if (saveMatch && method === 'POST') return sendJson(res, 200, { job: manager.retrySave(saveMatch[1]) });
+
       if (pathname === '/api/key' && (method === 'PUT' || method === 'DELETE')) {
         if (demo) return sendError(res, 409, 'Demo mode never uses a key. Restart with `npm start` to use Higgsfield.');
         if (method === 'PUT') {
           const body = await readJson(req, 4096);
-          const next = typeof body.key === 'string' ? body.key.trim() : '';
+          const next = cleanKey(body.key);
           if (!isValidKeyFormat(next)) {
             return sendError(res, 400, 'That doesn\'t look like a Higgsfield key. It should be KEY_ID:KEY_SECRET.');
           }
@@ -155,11 +168,11 @@ export async function createStudio(options = {}) {
           log('API key saved to .env');
         } else {
           saveKeyToDotenv(envFile, null);
-          key = resolveKey(process.env, {});
-          keySource = key ? 'environment' : null;
+          ({ key, source: keySource } = resolveKeyWithSource(process.env, readDotenvFile(envFile)));
           log(key ? 'API key removed from .env (an environment variable still provides one)' : 'API key removed');
         }
         client = makeClient();
+        manager.retryAllSaves();
         const config = publicConfig();
         broadcast('config', config);
         return sendJson(res, 200, config);
@@ -188,6 +201,10 @@ export async function createStudio(options = {}) {
     if (media) {
       const found = manager.mediaPath(media[1]);
       if (!found) return sendError(res, 404, 'That video is no longer on disk.');
+      if (!existsSync(found.path)) {
+        manager.markFileMissing(found.job.id);
+        return sendError(res, 404, 'That video is no longer on disk.');
+      }
       const downloadName = url.searchParams.has('download') ? friendlyName(found.job, media[1]) : null;
       return sendFile(req, res, found.path, { cacheControl: 'private, max-age=31536000, immutable', downloadName });
     }
@@ -233,16 +250,22 @@ export async function createStudio(options = {}) {
     }
     const actual = server.address().port;
     allowedHosts = new Set([`127.0.0.1:${actual}`, `localhost:${actual}`, `[::1]:${actual}`]);
-    return { port: actual, url: `http://127.0.0.1:${actual}` };
+    const url = `http://127.0.0.1:${actual}`;
+    await manager.setLockInfo({ url });
+    return { port: actual, url };
   }
 
   async function close() {
+    if (closing) return;
+    closing = true; // new requests get 503 + Connection: close from here on
     clearInterval(heartbeat);
     for (const res of streams) res.end();
     streams.clear();
-    await manager.close();
-    await new Promise((resolve) => server.close(() => resolve()));
-    server.closeAllConnections?.();
+    const stopped = server.listening ? new Promise((resolve) => server.close(() => resolve())) : Promise.resolve();
+    await manager.close(); // waits for submits already in flight, then writes the history
+    // Paused videos and keep-alive sockets would otherwise hold the process open indefinitely.
+    server.closeAllConnections();
+    await stopped;
   }
 
   return { server, manager, listen, close, config: publicConfig, get keySource() { return keySource; } };
@@ -296,12 +319,21 @@ async function main() {
     process.exit(1);
   }
 
-  const studio = await createStudio({ demo, mockSpeed: Number(process.env.HF_MOCK_SPEED) || 1 });
+  let studio;
+  try {
+    studio = await createStudio({ demo, mockSpeed: Number(process.env.HF_MOCK_SPEED) || 1 });
+  } catch (err) {
+    if (err.code !== 'ELOCKED') throw err;
+    console.error(`\n  ${err.message}\n`);
+    if (args.open && err.holder?.url) openBrowser(err.holder.url);
+    process.exit(err.holder?.url ? 0 : 1);
+  }
   let address;
   try {
     address = await studio.listen({ port, portExplicit: Boolean(args.port || envPort) });
   } catch (err) {
     console.error(`\n  Couldn't start on port ${port}: ${err.code || err.message}. Set PORT to a free port.\n`);
+    await studio.close();
     process.exit(1);
   }
 
@@ -331,7 +363,17 @@ async function main() {
   process.on('SIGTERM', stop);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+function isMainModule() {
+  if (!process.argv[1]) return false;
+  try {
+    // Compare real paths: started through a symlink, argv[1] and import.meta.url differ.
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isMainModule()) {
   main().catch((err) => {
     console.error(err);
     process.exit(1);

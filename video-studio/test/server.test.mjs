@@ -6,6 +6,7 @@ import { mkdtemp, rm, readFile, stat, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { createStudio } from '../server.mjs';
 
@@ -367,6 +368,247 @@ test('a key in the .env file is picked up at startup', async () => {
     assert.equal(config.keySource, '.env');
     await call(s.url, 'POST', '/api/jobs', { body: VALID });
     assert.equal(log[0].key, 'file-id:file-secret');
+  } finally {
+    await s.studio.close();
+  }
+});
+
+// ------------------------------------------------------------------ regressions from review
+
+test('a second studio on the same data folder is refused instead of overwriting history', async () => {
+  const dir = await tmp();
+  const first = await start({ dir, demo: true });
+  try {
+    await assert.rejects(start({ dir, demo: true }), (err) => {
+      assert.equal(err.code, 'ELOCKED');
+      assert.match(err.message, new RegExp(`already running with this data folder at ${first.url.replace(/\./g, '\\.')}`));
+      return true;
+    });
+  } finally {
+    await first.studio.close();
+  }
+  const again = await start({ dir, demo: true }); // lock released on close
+  await again.studio.close();
+});
+
+test('a stale lock left by a crashed process is ignored', async () => {
+  const dir = await tmp();
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  await mkdir(path.join(dir, 'data'), { recursive: true });
+  await writeFile(path.join(dir, 'data', 'studio.lock'), JSON.stringify({ pid: 2 ** 22 + 12345 }));
+  const s = await start({ dir, demo: true });
+  await s.studio.close();
+});
+
+test('a running job can be force-deleted, but only explicitly', async () => {
+  const { job } = await (await call(demo.url, 'POST', '/api/jobs', { body: { ...VALID, prompt: 'stuck [slow]', duration: 30 } })).json();
+  assert.equal((await call(demo.url, 'DELETE', `/api/jobs/${job.id}`)).status, 409);
+  assert.equal((await call(demo.url, 'DELETE', `/api/jobs/${job.id}?force=1`)).status, 200);
+  assert.equal(await jobById(demo.url, job.id), null);
+});
+
+function flakyVideoClient({ failures, log = [] }) {
+  let fetches = 0;
+  return {
+    get fetches() {
+      return fetches;
+    },
+    factory: () => ({
+      provider: 'higgsfield',
+      async submit(_m, input) {
+        log.push(input);
+        return { requestId: `r${log.length}`, statusUrl: null, cancelUrl: null, status: 'queued', videoUrl: null, error: null };
+      },
+      async getStatus() {
+        return { status: 'completed', videoUrl: 'https://cdn.example/v.mp4', error: null };
+      },
+      async cancel() {},
+      async fetchVideo() {
+        fetches += 1;
+        if (fetches <= failures) return new Response('nope', { status: 503 });
+        return new Response(new Uint8Array(2048), { headers: { 'content-type': 'video/mp4' } });
+      },
+    }),
+  };
+}
+
+test('a failed save can be retried on demand, and keeps its error until then', async () => {
+  const flaky = flakyVideoClient({ failures: 1 });
+  const s = await start({ key: 'k:s', clientFactory: flaky.factory });
+  try {
+    const { job } = await (await call(s.url, 'POST', '/api/jobs', { body: VALID })).json();
+    const failed = await waitFor(async () => {
+      const j = await jobById(s.url, job.id);
+      return j?.saveError && !j.saving ? j : null;
+    });
+    assert.equal(failed.saved, false);
+    assert.equal(failed.videoUrl, 'https://cdn.example/v.mp4', 'plays from the CDN meanwhile');
+    assert.match(failed.saveError, /HTTP 503/);
+    const retry = await call(s.url, 'POST', `/api/jobs/${job.id}/save`);
+    assert.equal(retry.status, 200);
+    const saved = await waitFor(async () => {
+      const j = await jobById(s.url, job.id);
+      return j?.saved ? j : null;
+    });
+    assert.equal(saved.saveError, null);
+    assert.equal(saved.bytes, 2048);
+  } finally {
+    await s.studio.close();
+  }
+});
+
+test('deleting a job while its save is waiting to retry leaves no ghost behind', async () => {
+  const flaky = flakyVideoClient({ failures: 99 });
+  const s = await start({ key: 'k:s', clientFactory: flaky.factory });
+  try {
+    const { job } = await (await call(s.url, 'POST', '/api/jobs', { body: VALID })).json();
+    await waitFor(async () => (await jobById(s.url, job.id))?.saveError);
+    const fetchesAtDelete = flaky.fetches;
+    const ghosts = [];
+    s.studio.manager.on('update', (j) => j.id === job.id && ghosts.push(j));
+    assert.equal((await call(s.url, 'DELETE', `/api/jobs/${job.id}`)).status, 200);
+    await new Promise((r) => setTimeout(r, 4500)); // past the first retry delay
+    assert.deepEqual(ghosts, []);
+    assert.equal(flaky.fetches, fetchesAtDelete);
+  } finally {
+    await s.studio.close();
+  }
+});
+
+test('removing the key strips every variable name it could be stored under', async () => {
+  const { writeFile } = await import('node:fs/promises');
+  for (const content of ['HF_CREDENTIALS="kid:ksecret"\n', 'HF_API_KEY=kid\nHF_API_SECRET=ksecret\n', 'HF_KEY="kid:ksecret"\nHF_CREDENTIALS="old:key"\n']) {
+    const dir = await tmp();
+    await writeFile(path.join(dir, '.env'), `PORT=7000\n${content}`);
+    const s = await start({ dir, clientFactory: fakeClientFactory([]) });
+    try {
+      assert.equal((await (await call(s.url, 'GET', '/api/config')).json()).keySource, '.env');
+      const res = await (await call(s.url, 'DELETE', '/api/key')).json();
+      assert.equal(res.ready, false);
+      assert.equal(await readFile(path.join(dir, '.env'), 'utf8'), 'PORT=7000\n');
+    } finally {
+      await s.studio.close();
+    }
+  }
+});
+
+test('an unrelated HF_API_KEY in the environment does not mask a key from .env', async () => {
+  const { writeFile } = await import('node:fs/promises');
+  const dir = await tmp();
+  await writeFile(path.join(dir, '.env'), 'HF_KEY="kid:ksecret"\n');
+  process.env.HF_API_KEY = 'hf_huggingface_token';
+  try {
+    const s = await start({ dir, clientFactory: fakeClientFactory([]) });
+    assert.equal((await (await call(s.url, 'GET', '/api/config')).json()).keySource, '.env');
+    await s.studio.close();
+  } finally {
+    delete process.env.HF_API_KEY;
+  }
+});
+
+test('a key with invisible or non-ASCII characters is cleaned or refused, never stored broken', async () => {
+  const s = await start({ clientFactory: fakeClientFactory([]) });
+  try {
+    const cleaned = await call(s.url, 'PUT', '/api/key', { body: { key: 'kid:ksecret​' } });
+    assert.equal(cleaned.status, 200);
+    assert.equal(await readFile(path.join(s.dir, '.env'), 'utf8'), 'HF_KEY="kid:ksecret"\n');
+    for (const bad of ['kid:ksecr’t', 'kid:k\u0000s', 'kéy:secret']) {
+      assert.equal((await call(s.url, 'PUT', '/api/key', { body: { key: bad } })).status, 400, JSON.stringify(bad));
+    }
+  } finally {
+    await s.studio.close();
+  }
+});
+
+test('shutdown waits for a submit already in flight and records it, then refuses new work', async () => {
+  const dir = await tmp();
+  let release;
+  const gate = new Promise((r) => (release = r));
+  const factory = () => ({
+    provider: 'higgsfield',
+    async submit() {
+      await gate;
+      return { requestId: 'paid-1', statusUrl: null, cancelUrl: null, status: 'queued', videoUrl: null, error: null };
+    },
+    async getStatus() {
+      return { status: 'in_progress', videoUrl: null, error: null };
+    },
+    async cancel() {},
+    async fetchVideo() {},
+  });
+  const s = await start({ dir, key: 'k:s', clientFactory: factory });
+  const pending = call(s.url, 'POST', '/api/jobs', { body: VALID });
+  await new Promise((r) => setTimeout(r, 100));
+  const closing = s.studio.close();
+  setTimeout(release, 200);
+  const res = await pending;
+  assert.equal(res.status, 201);
+  await closing;
+  const saved = JSON.parse(await readFile(path.join(dir, 'data', 'jobs.json'), 'utf8'));
+  assert.deepEqual(saved.jobs.map((j) => j.requestId), ['paid-1']);
+  await assert.rejects(s.studio.manager.create(VALID), /shutting down/);
+});
+
+test('shutdown is quick even while a browser holds a video stream open', async () => {
+  const s = await start({ demo: true, mockSpeed: 40 });
+  const { job } = await (await call(s.url, 'POST', '/api/jobs', { body: VALID })).json();
+  const done = await waitFor(async () => {
+    const j = await jobById(s.url, job.id);
+    return j?.saved ? j : null;
+  });
+  // Ask for the file and never read it, like a paused <video>.
+  await new Promise((resolve) => {
+    const req = http.get({ host: '127.0.0.1', port: s.port, path: done.videoUrl, headers: { range: 'bytes=0-' } }, (res) => {
+      res.pause();
+      resolve();
+    });
+    req.on('error', () => {});
+  });
+  const started = Date.now();
+  await s.studio.close();
+  assert.ok(Date.now() - started < 2000, `close took ${Date.now() - started} ms`);
+});
+
+test('the CLI starts when launched through a symlinked folder', { skip: process.platform === 'win32' }, async () => {
+  const { symlink } = await import('node:fs/promises');
+  const { spawn } = await import('node:child_process');
+  const dir = await tmp();
+  const link = path.join(dir, 'linked-studio');
+  await symlink(fileURLToPath(new URL('..', import.meta.url)), link, 'dir');
+  const child = spawn(process.execPath, [path.join(link, 'server.mjs'), '--demo', '--port', '0'], {
+    env: { ...process.env, HF_MOCK: '' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let out = '';
+  child.stdout.on('data', (c) => (out += c));
+  child.stderr.on('data', (c) => (out += c));
+  try {
+    // Either the banner, or (if you have a demo studio open right now) the "already running" notice:
+    // both prove main() ran instead of silently exiting.
+    await waitFor(() => /http:\/\/127\.0\.0\.1:\d+|already running/.test(out), { timeout: 8000 });
+    assert.match(out, /Video Studio/);
+  } finally {
+    child.kill('SIGINT');
+    await new Promise((r) => child.once('exit', r));
+  }
+});
+
+test('a saved file deleted by hand is noticed and fetched again', async () => {
+  const s = await start({ demo: true, mockSpeed: 40 });
+  try {
+    const { job } = await (await call(s.url, 'POST', '/api/jobs', { body: VALID })).json();
+    const done = await waitFor(async () => {
+      const j = await jobById(s.url, job.id);
+      return j?.saved ? j : null;
+    });
+    await rm(path.join(s.dir, 'outputs', `${job.id}.mp4`));
+    assert.equal((await call(s.url, 'GET', done.videoUrl)).status, 404);
+    const healed = await waitFor(async () => {
+      const j = await jobById(s.url, job.id);
+      return j?.saved && existsSync(path.join(s.dir, 'outputs', `${job.id}.mp4`)) ? j : null;
+    });
+    assert.equal(healed.saveError, null);
+    assert.equal((await call(s.url, 'GET', healed.videoUrl)).status, 200);
   } finally {
     await s.studio.close();
   }

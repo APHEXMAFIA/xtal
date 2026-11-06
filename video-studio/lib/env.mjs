@@ -40,31 +40,49 @@ export function readDotenvFile(file) {
   }
 }
 
-/** Write HF_KEY into the .env file (owner-only permissions), or remove it with key === null. */
+// Every variable resolveKey() reads, so saving or removing a key never leaves an old one behind.
+export const KEY_VARIABLES = ['HF_KEY', 'HF_CREDENTIALS', 'HF_API_KEY', 'HF_API_SECRET'];
+
+/** Write HF_KEY into the .env file (owner-only permissions), or remove the key with key === null. */
 export function saveKeyToDotenv(file, key) {
-  const before = existsSync(file) ? readFileSync(file, 'utf8') : '';
-  const after = upsertDotenv(before, 'HF_KEY', key);
+  let text = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  for (const name of KEY_VARIABLES) text = upsertDotenv(text, name, null);
+  if (key !== null) text = upsertDotenv(text, 'HF_KEY', key);
   const tmp = `${file}.tmp-${process.pid}`;
-  writeFileSync(tmp, after, { mode: 0o600 });
+  writeFileSync(tmp, text, { mode: 0o600 });
   renameSync(tmp, file);
 }
 
-// Higgsfield issues KEY_ID:KEY_SECRET. Quotes, backslashes and whitespace would break the
-// .env line or the Authorization header, so they're refused outright.
-const KEY_PATTERN = /^[^\s"'\\:]+:[^\s"'\\]+$/;
+// Higgsfield issues KEY_ID:KEY_SECRET. Only printable ASCII can go in an HTTP header, and quotes or
+// backslashes would break the .env line, so anything else is refused outright.
+const KEY_PATTERN = /^[!#-&(-9;-\[\]-~]+:[!#-&(-\[\]-~]+$/;
+
+/** Strip what copy-paste from a web console tends to drag along (whitespace, zero-width marks). */
+export function cleanKey(raw) {
+  return typeof raw === 'string' ? raw.replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').trim() : '';
+}
 
 export function isValidKeyFormat(key) {
   return typeof key === 'string' && key.length <= 512 && KEY_PATTERN.test(key);
 }
 
-/** Pick the credential from the process environment first, then the .env file. */
+function keyFrom(source) {
+  const direct = cleanKey(source.HF_KEY) || cleanKey(source.HF_CREDENTIALS);
+  if (direct) return direct;
+  const id = cleanKey(source.HF_API_KEY);
+  const secret = cleanKey(source.HF_API_SECRET);
+  return id && secret ? `${id}:${secret}` : '';
+}
+
+/** The credential and where it came from: the process environment wins over the .env file. */
+export function resolveKeyWithSource(processEnv, fileEnv) {
+  const fromEnv = keyFrom(processEnv);
+  if (fromEnv) return { key: fromEnv, source: 'environment' };
+  const fromFile = keyFrom(fileEnv);
+  if (fromFile) return { key: fromFile, source: '.env' };
+  return { key: '', source: null };
+}
+
 export function resolveKey(processEnv, fileEnv) {
-  for (const source of [processEnv, fileEnv]) {
-    const direct = source.HF_KEY || source.HF_CREDENTIALS;
-    if (direct && direct.trim()) return direct.trim();
-    if (source.HF_API_KEY && source.HF_API_SECRET) {
-      return `${source.HF_API_KEY.trim()}:${source.HF_API_SECRET.trim()}`;
-    }
-  }
-  return '';
+  return resolveKeyWithSource(processEnv, fileEnv).key;
 }

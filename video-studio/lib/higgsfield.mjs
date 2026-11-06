@@ -60,11 +60,20 @@ export function explainSubmitError(status, message) {
       return `Higgsfield rejected the request: ${message}`;
     case 429:
       return 'Higgsfield is rate limiting you. Wait a few seconds and try again.';
+    case 502:
+    case 504:
+      // A gateway error can arrive after the job was already queued upstream.
+      return `Higgsfield's gateway failed (HTTP ${status}), so it's unclear whether this generation was queued. ${UNKNOWN_OUTCOME_ADVICE}`;
     default:
       if (status >= 500) return `Higgsfield is having trouble right now (HTTP ${status}). Try again shortly.`;
       return `Higgsfield returned HTTP ${status}: ${message}`;
   }
 }
+
+const UNKNOWN_OUTCOME_ADVICE = 'Check your Higgsfield history before generating again, or you may pay twice.';
+
+// Failures that can happen after Higgsfield already received the request: retrying could double-charge.
+const MAYBE_SENT = new Set(['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_CLOSED']);
 
 export function normalizeStatus(body) {
   const raw = typeof body?.status === 'string' ? body.status.toLowerCase() : '';
@@ -74,32 +83,53 @@ export function normalizeStatus(body) {
   return { status, videoUrl, error, rawStatus: raw };
 }
 
-export function createHiggsfieldClient({ key, base = API_BASE, fetchImpl = globalThis.fetch, timeoutMs = 30_000 }) {
+/** Download a finished video. Result files live on a CDN, so no credentials are sent. */
+export async function fetchRemoteVideo(url, { signal, fetchImpl = globalThis.fetch } = {}) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('Higgsfield returned an invalid video URL.');
+  }
+  if (parsed.protocol !== 'https:') throw new Error('Refusing to download a video over plain HTTP.');
+  const timeout = AbortSignal.timeout(15 * 60_000);
+  return fetchImpl(parsed, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+}
+
+export function createHiggsfieldClient({ key, base = API_BASE, fetchImpl = globalThis.fetch, timeoutMs = 30_000, submitTimeoutMs = 120_000 }) {
   const authHeaders = {
     Authorization: `Key ${key}`,
     Accept: 'application/json',
     'User-Agent': 'video-studio/1.0',
   };
+  // Error text can echo request headers back (undici does for invalid ones); never let the key out.
+  const redact = (text) => (key ? String(text).split(key).join('[key]') : String(text));
 
-  async function call(method, url, body) {
+  async function call(method, url, body, { timeout = timeoutMs, submit = false } = {}) {
     if (!isHiggsfieldUrl(url) && !url.startsWith(`${base}/`)) {
       throw new UpstreamError('Refusing to send the API key outside higgsfield.ai.', { code: 'unsafe_url' });
     }
-    let res;
+    let res = null;
+    let text;
     try {
       res = await fetchImpl(url, {
         method,
         headers: body ? { ...authHeaders, 'Content-Type': 'application/json' } : authHeaders,
         body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(timeout),
         // fetch drops Authorization on cross-origin redirects, so following is safe.
         redirect: 'follow',
       });
+      text = await res.text();
     } catch (err) {
-      const reason = err?.name === 'TimeoutError' ? 'timed out' : err?.cause?.code || err?.message || 'network error';
+      const code = err?.cause?.code || err?.code || '';
+      const reason = redact(err?.name === 'TimeoutError' ? 'timed out' : code || err?.cause?.message || err?.message || 'network error');
+      const maybeSent = res !== null || MAYBE_SENT.has(code) || err?.name === 'TimeoutError' || err?.name === 'AbortError';
+      if (submit && maybeSent) {
+        throw new UpstreamError(`Lost the connection to Higgsfield while submitting (${reason}). The generation may still have been queued. ${UNKNOWN_OUTCOME_ADVICE}`, { code: 'unknown_outcome' });
+      }
       throw new UpstreamError(`Couldn't reach Higgsfield (${reason}).`, { code: 'network' });
     }
-    const text = await res.text();
     let data = null;
     if (text) {
       try {
@@ -109,7 +139,7 @@ export function createHiggsfieldClient({ key, base = API_BASE, fetchImpl = globa
       }
     }
     if (!res.ok) {
-      const message = extractErrorMessage(data, res.statusText || 'Request failed');
+      const message = redact(extractErrorMessage(data, res.statusText || 'Request failed'));
       throw new UpstreamError(message, { status: res.status, detail: message });
     }
     return data ?? {};
@@ -127,16 +157,17 @@ export function createHiggsfieldClient({ key, base = API_BASE, fetchImpl = globa
     async submit(modelId, input) {
       let data;
       try {
-        data = await call('POST', `${base}/${modelId}`, input);
+        data = await call('POST', `${base}/${modelId}`, input, { timeout: submitTimeoutMs, submit: true });
       } catch (err) {
         if (err instanceof UpstreamError && err.status) {
           err.message = explainSubmitError(err.status, err.detail);
         }
         throw err;
       }
-      const requestId = data?.request_id ?? data?.id;
+      const rawId = data?.request_id ?? data?.id;
+      const requestId = typeof rawId === 'number' ? String(rawId) : rawId;
       if (!requestId || typeof requestId !== 'string') {
-        throw new UpstreamError('Higgsfield accepted the request but returned no request_id.', { code: 'bad_response' });
+        throw new UpstreamError(`Higgsfield answered but sent no request_id, so this generation can't be tracked. ${UNKNOWN_OUTCOME_ADVICE}`, { code: 'bad_response' });
       }
       return {
         requestId,
@@ -154,16 +185,8 @@ export function createHiggsfieldClient({ key, base = API_BASE, fetchImpl = globa
       await call('POST', requestUrl(job, 'cancel'));
     },
 
-    /** Result files live on a CDN; fetch them without credentials. */
-    async fetchVideo(url) {
-      let parsed;
-      try {
-        parsed = new URL(url);
-      } catch {
-        throw new Error('Higgsfield returned an invalid video URL.');
-      }
-      if (parsed.protocol !== 'https:') throw new Error('Refusing to download a video over plain HTTP.');
-      return fetchImpl(parsed, { signal: AbortSignal.timeout(15 * 60_000) });
+    fetchVideo(url, { signal } = {}) {
+      return fetchRemoteVideo(url, { signal, fetchImpl });
     },
   };
 }

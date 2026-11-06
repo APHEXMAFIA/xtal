@@ -46,9 +46,9 @@ export function createMockClient({ videoFile, speed = 1, now = () => Date.now() 
       canceled.add(job.requestId);
     },
 
-    async fetchVideo() {
+    async fetchVideo(_url, { signal } = {}) {
       const { size } = statSync(videoFile);
-      return new Response(Readable.toWeb(createReadStream(videoFile)), {
+      return new Response(Readable.toWeb(createReadStream(videoFile, { signal })), {
         status: 200,
         headers: { 'content-type': 'video/mp4', 'content-length': String(size) },
       });

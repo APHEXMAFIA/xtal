@@ -34,6 +34,8 @@ before(async () => {
         cancel_url: 'http://api.higgsfield.ai/insecure',
       });
     }
+    if (req.url === '/alibaba/hang-up') return req.socket.destroy(); // received, then the line drops
+    if (req.url === '/alibaba/slow' || req.url === '/requests/slow/status') return setTimeout(() => send(200, { request_id: 'late', status: 'queued' }), 400);
     if (req.method === 'GET' && req.url === '/requests/req-1/status') {
       return send(200, { status: 'completed', request_id: 'req-1', video: { url: 'https://cdn.example/v.mp4' } });
     }
@@ -43,6 +45,7 @@ before(async () => {
     send(404, { detail: 'not found' });
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  server.unref(); // Node 20.6/20.7 only run root after() hooks once the loop is empty
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
@@ -112,6 +115,44 @@ test('network failures are reported as such', async () => {
   await assert.rejects(client.submit('m', { prompt: 'x' }), (err) => {
     assert.equal(err.code, 'network');
     assert.match(err.message, /Couldn't reach Higgsfield/);
+    return true;
+  });
+});
+
+test('a submit that may have reached Higgsfield is never reported as "couldn\'t reach"', async () => {
+  const client = createHiggsfieldClient({ key: KEY, base, submitTimeoutMs: 100 });
+  for (const model of ['alibaba/hang-up', 'alibaba/slow']) {
+    await assert.rejects(client.submit(model, { prompt: 'x' }), (err) => {
+      assert.equal(err.code, 'unknown_outcome', model);
+      assert.match(err.message, /may still have been queued/);
+      assert.match(err.message, /Check your Higgsfield history/);
+      return true;
+    });
+  }
+  // Status checks are safe to repeat, so they keep the plain message.
+  const status = createHiggsfieldClient({ key: KEY, base, timeoutMs: 100 });
+  await assert.rejects(status.getStatus({ requestId: 'slow' }), (err) => err.code === 'network' && /timed out/.test(err.message));
+});
+
+test('the key is scrubbed from any error text', async () => {
+  const leaky = createHiggsfieldClient({
+    key: KEY,
+    base,
+    fetchImpl: async () => {
+      throw new TypeError(`Headers.append: "Key ${KEY}" is an invalid header value.`);
+    },
+  });
+  await assert.rejects(leaky.getStatus({ requestId: 'x' }), (err) => {
+    assert.equal(err.message.includes('secret-456'), false, err.message);
+    return true;
+  });
+  const echo = createHiggsfieldClient({
+    key: KEY,
+    base,
+    fetchImpl: async () => new Response(JSON.stringify({ detail: `bad key ${KEY}` }), { status: 401 }),
+  });
+  await assert.rejects(echo.submit('m', { prompt: 'x' }), (err) => {
+    assert.equal(err.message.includes('secret-456'), false, err.message);
     return true;
   });
 });

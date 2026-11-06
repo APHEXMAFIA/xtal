@@ -94,6 +94,10 @@ const els = {
   viewerCancel: $('#viewer-cancel'),
   viewerDelete: $('#viewer-delete'),
   confirm: $('#confirm'),
+  confirmTitle: $('#confirm-title'),
+  confirmBody: $('#confirm-body'),
+  confirmDelete: $('#confirm button[value="delete"]'),
+  viewerSave: $('#viewer-save'),
   keyDialog: $('#key-dialog'),
   keyForm: $('#key-form'),
   keyInput: $('#key-input'),
@@ -192,9 +196,18 @@ function storageSet(value) {
 function raiseToasts() {
   const box = els.toasts;
   if (typeof box.showPopover !== 'function') return;
-  // A modal opened after the toast layer sits above it; re-entering the top layer brings toasts back on top.
-  if (box.matches(':popover-open')) box.hidePopover();
-  box.showPopover();
+  // Everything outside the topmost modal is inert, so the toast stack has to live inside it to stay
+  // clickable and audible. Re-entering the top layer also paints it above that modal.
+  const host = [...document.querySelectorAll('dialog:modal')].at(-1) ?? document.body;
+  const wasOpen = box.matches(':popover-open');
+  if (box.parentElement === host && wasOpen) {
+    box.hidePopover();
+    box.showPopover();
+    return;
+  }
+  if (wasOpen) box.hidePopover();
+  host.append(box);
+  if (box.children.length || wasOpen) box.showPopover();
 }
 
 function toast(message, { tone = 'info', timeout = 4500, action = null } = {}) {
@@ -231,7 +244,7 @@ function toast(message, { tone = 'info', timeout = 4500, action = null } = {}) {
   while (els.toasts.children.length >= 4) els.toasts.firstElementChild.remove();
   els.toasts.append(el);
   if (typeof els.toasts.showPopover === 'function' && !els.toasts.matches(':popover-open')) els.toasts.showPopover();
-  if (document.querySelector('dialog:modal')) raiseToasts();
+  if (document.querySelector('dialog:modal') && els.toasts.parentElement === document.body) raiseToasts();
 
   let timer = setTimeout(dismiss, timeout);
   el.addEventListener('pointerenter', () => clearTimeout(timer));
@@ -459,15 +472,23 @@ function upsertJob(job, { fresh = false } = {}) {
   renderStats();
 }
 
-function removeJob(id) {
+function removeJob(id, { restoreFocus = false } = {}) {
+  if (!state.jobs.has(id) && !state.cards.has(id)) return; // the SSE event already handled it
   state.jobs.delete(id);
   const card = state.cards.get(id);
+  const neighbour = card?.nextElementSibling ?? card?.previousElementSibling ?? null;
   if (card) {
     thumbObserver.unobserve(card);
     card.remove();
   }
   state.cards.delete(id);
-  if (state.viewerId === id) els.viewer.close();
+  const viewerWasOnIt = state.viewerId === id;
+  if (viewerWasOnIt) els.viewer.close();
+  // The dialog would hand focus back to the card we just removed; give it somewhere real to go.
+  if (restoreFocus || viewerWasOnIt) {
+    const target = neighbour?.querySelector('.card-open') ?? els.prompt;
+    target.focus({ preventScroll: !neighbour });
+  }
   renderStats();
 }
 
@@ -509,7 +530,10 @@ function createCard(job) {
     updateCard(card, state.jobs.get(job.id));
   });
   video.addEventListener('error', () => {
+    if (!video.getAttribute('src')) return;
     delete video.dataset.ready;
+    card.dataset.thumbError = '';
+    updateCard(card, state.jobs.get(job.id));
   });
 
   const play = () => {
@@ -547,6 +571,7 @@ function loadThumb(card, job) {
   if (want && video.dataset.src && !video.paused) return;
   video.dataset.src = want ?? '';
   delete video.dataset.ready;
+  delete card.dataset.thumbError;
   if (want) {
     video.preload = 'metadata';
     // #t nudges Safari into painting the first frame without playing.
@@ -577,7 +602,10 @@ function updateCard(card, job) {
 
   const title = $('.fx-title', card);
   const sub = $('.fx-sub', card);
-  const fx = describeState(job);
+  const fx =
+    job.status === 'completed' && card.dataset.thumbError !== undefined
+      ? { title: 'Preview unavailable', sub: missingVideoText(job), mono: false }
+      : describeState(job);
   title.textContent = fx.title;
   sub.textContent = fx.sub;
   sub.toggleAttribute('data-mono', fx.mono);
@@ -691,6 +719,12 @@ async function cancelJob(id) {
 let pendingDelete = null;
 function askDelete(id) {
   pendingDelete = id;
+  const running = ACTIVE.has(state.jobs.get(id)?.status);
+  els.confirmTitle.textContent = running ? 'Stop tracking this job?' : 'Delete this video?';
+  els.confirmBody.textContent = running
+    ? "It's still generating on Higgsfield. Deleting it here stops tracking it, but Higgsfield may still finish it and charge you. Cancel it first if you can."
+    : "It's removed from your history and the saved file is deleted from disk. This can't be undone.";
+  els.confirmDelete.textContent = running ? 'Delete anyway' : 'Delete';
   els.confirm.returnValue = '';
   els.confirm.showModal();
   raiseToasts();
@@ -703,8 +737,10 @@ els.confirm.addEventListener('close', async () => {
   pendingDelete = null;
   if (choice !== 'delete' || !id) return;
   try {
-    await api('DELETE', `/api/jobs/${id}`);
-    removeJob(id);
+    const job = state.jobs.get(id);
+    const force = job && ACTIVE.has(job.status) ? '?force=1' : '';
+    await api('DELETE', `/api/jobs/${id}${force}`);
+    removeJob(id, { restoreFocus: true });
     toast('Deleted.', {});
   } catch (err) {
     toast(err.message, { tone: 'bad', timeout: 8000 });
@@ -739,11 +775,19 @@ function renderViewer({ autoplay = false } = {}) {
   if (playable) {
     if (video.dataset.jobId !== job.id || !video.getAttribute('src')) {
       video.dataset.jobId = job.id;
+      delete video.dataset.error;
       video.src = job.videoUrl;
       if (autoplay) video.play().catch(() => {});
     }
-    video.hidden = false;
-    els.viewerPlaceholder.hidden = true;
+    const broken = video.dataset.error !== undefined;
+    video.hidden = broken;
+    els.viewerPlaceholder.hidden = !broken;
+    if (broken) {
+      els.viewerPlaceholder.dataset.status = 'failed';
+      els.viewerPhTitle.textContent = 'Video unavailable';
+      els.viewerPhSub.textContent = missingVideoText(job);
+      els.viewerPhSub.removeAttribute('data-mono');
+    }
   } else {
     if (video.getAttribute('src')) {
       video.pause();
@@ -759,7 +803,9 @@ function renderViewer({ autoplay = false } = {}) {
   renderSpecs(job);
 
   const active = ACTIVE.has(job.status);
-  els.viewerDownload.hidden = !playable;
+  const hadFocus = document.activeElement;
+  const broken = playable && video.dataset.error !== undefined;
+  els.viewerDownload.hidden = !playable || broken;
   if (playable) {
     els.viewerDownload.href = job.downloadUrl || job.videoUrl;
     const remote = !job.saved;
@@ -777,7 +823,12 @@ function renderViewer({ autoplay = false } = {}) {
   els.viewerCancel.hidden = !active;
   els.viewerCancel.disabled = job.cancelRequested;
   els.viewerCancel.textContent = job.cancelRequested ? 'Canceling…' : 'Cancel job';
-  els.viewerDelete.hidden = !TERMINAL.has(job.status);
+  els.viewerSave.hidden = !(job.status === 'completed' && !job.saved && !job.saving && job.saveError);
+  // Delete stays available for a job stuck in a running state; the confirm spells out the risk.
+  els.viewerDelete.hidden = false;
+  if (hadFocus instanceof HTMLElement && hadFocus.closest('.viewer-actions') && (hadFocus.hidden || hadFocus.disabled)) {
+    (active ? els.viewerCancel.disabled ? els.viewerCopy : els.viewerCancel : els.viewerAgain).focus();
+  }
 }
 
 function renderViewerPlaceholder(job) {
@@ -816,13 +867,40 @@ function renderSpecs(job) {
   );
 }
 
+els.viewerVideo.addEventListener('error', () => {
+  if (!els.viewerVideo.getAttribute('src')) return;
+  els.viewerVideo.dataset.error = '';
+  if (state.viewerId) renderViewer();
+});
+
 els.viewer.addEventListener('close', () => {
   const video = els.viewerVideo;
   video.pause();
   video.removeAttribute('src');
   delete video.dataset.jobId;
+  delete video.dataset.error;
   video.load();
   state.viewerId = null;
+  raiseToasts();
+});
+
+for (const dialog of [els.confirm, els.keyDialog]) dialog.addEventListener('close', () => raiseToasts());
+
+function missingVideoText(job) {
+  if (job.saved) return 'The saved file is missing from video-studio/outputs.';
+  return job.saveError ? `${job.saveError} The Higgsfield link may have expired.` : 'The Higgsfield link may have expired.';
+}
+
+els.viewerSave.addEventListener('click', async () => {
+  const id = state.viewerId;
+  if (!id) return;
+  try {
+    const { job } = await api('POST', `/api/jobs/${id}/save`);
+    upsertJob(job);
+    toast('Trying to save it again…', { tone: 'busy' });
+  } catch (err) {
+    toast(err.message, { tone: 'bad', timeout: 8000 });
+  }
 });
 
 // Light dismiss for browsers without <dialog closedby> (Safari): require press and release outside.
@@ -833,7 +911,7 @@ if (!('closedBy' in HTMLDialogElement.prototype)) {
   };
   let pressedOutside = false;
   els.viewer.addEventListener('pointerdown', (e) => {
-    pressedOutside = outside(e, els.viewer);
+    pressedOutside = !els.toasts.contains(e.target) && outside(e, els.viewer);
   });
   els.viewer.addEventListener('pointerup', (e) => {
     if (pressedOutside && outside(e, els.viewer)) els.viewer.close();
@@ -886,7 +964,12 @@ function openKeyDialog() {
   els.keyInput.value = '';
   els.keyInput.removeAttribute('aria-invalid');
   const source = state.config?.keySource;
-  els.keyStatus.textContent = source ? `A key is active (loaded from ${source === '.env' ? 'video-studio/.env' : 'an environment variable'}). Saving replaces it.` : '';
+  els.keyStatus.textContent =
+    source === '.env'
+      ? 'A key is active (saved in video-studio/.env). Saving replaces it.'
+      : source === 'environment'
+        ? 'A key is active from an environment variable (HF_KEY, HF_CREDENTIALS or HF_API_KEY + HF_API_SECRET). A key saved here works until the server restarts, then that variable wins again. Remove it from your shell to switch for good.'
+        : '';
   els.keyRemove.hidden = source !== '.env';
   if (!els.keyDialog.open) els.keyDialog.showModal();
   els.keyInput.focus();
@@ -905,8 +988,8 @@ els.keyCancel.addEventListener('click', () => els.keyDialog.close());
 
 els.keyForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const key = els.keyInput.value.trim();
-  if (!/^[^\s"'\\:]+:[^\s"'\\]+$/.test(key)) {
+  const key = els.keyInput.value.replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').trim();
+  if (!/^[!#-&(-9;-\[\]-~]+:[!#-&(-\[\]-~]+$/.test(key)) {
     els.keyError.textContent = 'Paste the whole key: KEY_ID:KEY_SECRET, with the colon.';
     els.keyInput.setAttribute('aria-invalid', 'true');
     els.keyInput.focus();
@@ -969,6 +1052,7 @@ function connect() {
   source.addEventListener('snapshot', (e) => {
     const { config, jobs } = JSON.parse(e.data);
     clearTimeout(downTimer);
+    downTimer = null;
     setConnection('live');
     applyConfig(config);
     replaceJobs(jobs);
@@ -986,11 +1070,14 @@ function connect() {
       setTimeout(connect, 3000);
       return;
     }
-    setConnection('reconnecting');
-    clearTimeout(downTimer);
-    downTimer = setTimeout(() => {
-      if (source.readyState !== EventSource.OPEN) setConnection('down');
-    }, 6000);
+    if (els.conn.dataset.state !== 'down') setConnection('reconnecting');
+    // Each failed retry fires 'error' again; arm the timer once so 'offline' can actually show.
+    if (!downTimer) {
+      downTimer = setTimeout(() => {
+        downTimer = null;
+        if (source.readyState !== EventSource.OPEN) setConnection('down');
+      }, 6000);
+    }
   });
 }
 
@@ -1004,9 +1091,17 @@ els.form.addEventListener('submit', (event) => {
 });
 
 els.form.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+  if (event.key !== 'Enter') return;
+  if (event.metaKey || event.ctrlKey) {
     event.preventDefault();
-    submit();
+    if (!event.repeat) submit(); // a held key must not queue a paid job per auto-repeat
+    return;
+  }
+  // Plain Enter on a field would trigger implicit form submission and spend credits. Only the
+  // Generate button and Ctrl/Cmd+Enter submit; on a switch, Enter toggles it like Space does.
+  if (event.target instanceof HTMLInputElement) {
+    event.preventDefault();
+    if (event.target.type === 'checkbox' && !event.repeat) event.target.click();
   }
 });
 
