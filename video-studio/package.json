@@ -1,0 +1,16 @@
+{
+  "name": "video-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local text-to-video studio for Higgsfield's Wan 3.0 Prime model. Zero dependencies.",
+  "type": "module",
+  "engines": {
+    "node": ">=20.6"
+  },
+  "scripts": {
+    "start": "node server.mjs --open",
+    "dev": "node --watch server.mjs",
+    "demo": "node server.mjs --demo --open",
+    "test": "node --test"
+  }
+}

@@ -1,0 +1,4 @@
+# Your generations and job history stay on this machine.
+outputs/
+data/
+.env

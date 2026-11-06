@@ -10,3 +10,6 @@ supabase/.temp
 supabase/.branches
 XTAL_ALL.md
 *.tsbuildinfo
+
+# Local Wan 3.0 Prime video tool; never part of the XTAL deploy.
+video-studio

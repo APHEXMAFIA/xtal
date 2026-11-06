@@ -1,0 +1,339 @@
+#!/usr/bin/env node
+// Video Studio: a local web UI for Higgsfield's Wan 3.0 Prime text-to-video model.
+// Zero dependencies. Run `npm start` (or `node server.mjs`) and open the printed URL.
+
+import http from 'node:http';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { MODEL, normalizeInput } from './lib/model.mjs';
+import { createHiggsfieldClient, UpstreamError } from './lib/higgsfield.mjs';
+import { createMockClient } from './lib/mock.mjs';
+import { JobManager, JobError } from './lib/jobs.mjs';
+import { baseHeaders, sendJson, sendError, sendFile, readJson, BodyError } from './lib/http.mjs';
+import { readDotenvFile, resolveKey, saveKeyToDotenv, isValidKeyFormat } from './lib/env.mjs';
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const DEFAULT_PORT = 5150;
+const HEARTBEAT_MS = 20_000;
+
+const STATIC_FILES = new Map([
+  ['/', 'index.html'],
+  ['/index.html', 'index.html'],
+  ['/app.css', 'app.css'],
+  ['/app.js', 'app.js'],
+  ['/icon.svg', 'icon.svg'],
+]);
+
+/**
+ * Build (but don't start) the studio. Every path and toggle can be overridden for tests.
+ */
+export async function createStudio(options = {}) {
+  const demo = options.demo ?? false;
+  const envFile = options.envFile ?? path.join(ROOT, '.env');
+  const dataDir = options.dataDir ?? path.join(ROOT, 'data', demo ? 'demo' : '');
+  const outputsDir = options.outputsDir ?? path.join(ROOT, 'outputs', demo ? 'demo' : '');
+  const quiet = options.quiet ?? false;
+  const log = (msg) => {
+    if (!quiet) console.log(`  ${new Date().toLocaleTimeString('en-GB')}  ${msg}`);
+  };
+
+  // ---- credentials / upstream client
+  let key = options.key ?? resolveKey(process.env, readDotenvFile(envFile));
+  let keySource = key ? (options.key ? 'option' : process.env.HF_KEY || process.env.HF_CREDENTIALS || process.env.HF_API_KEY ? 'environment' : '.env') : null;
+  const mockClient = demo
+    ? createMockClient({ videoFile: path.join(ROOT, 'assets', 'demo.mp4'), speed: options.mockSpeed ?? 1 })
+    : null;
+  const makeClient = () => (key ? (options.clientFactory ?? createHiggsfieldClient)({ key }) : null);
+  let client = demo ? mockClient : makeClient();
+
+  const manager = new JobManager({
+    dataDir,
+    outputsDir,
+    getClient: () => client,
+    modelId: MODEL.id,
+    pollMs: options.pollMs ?? 3000,
+    log,
+  });
+  await manager.init();
+
+  // ---- live updates (Server-Sent Events)
+  const streams = new Set();
+  const broadcast = (event, data) => {
+    const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const res of streams) res.write(frame);
+  };
+  manager.on('update', (job) => broadcast('job', job));
+  manager.on('remove', (id) => broadcast('remove', { id }));
+  const heartbeat = setInterval(() => {
+    for (const res of streams) res.write(': keep-alive\n\n');
+  }, HEARTBEAT_MS);
+  heartbeat.unref();
+
+  const publicConfig = () => ({
+    model: MODEL,
+    demo,
+    ready: Boolean(client),
+    keySource: demo ? null : keySource,
+    outputsDir,
+  });
+
+  // ---- request guard: localhost only, no cross-site writes, no DNS rebinding
+  let allowedHosts = new Set();
+  const guard = (req, res) => {
+    const host = String(req.headers.host || '').toLowerCase();
+    if (!allowedHosts.has(host)) {
+      sendError(res, 421, 'Video Studio only answers on localhost.');
+      return false;
+    }
+    if (req.headers['sec-fetch-site'] === 'cross-site') {
+      sendError(res, 403, 'Cross-site requests are not allowed.');
+      return false;
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      const origin = req.headers.origin;
+      if (req.headers['x-studio'] !== '1' || (origin && !allowedHosts.has(origin.replace(/^http:\/\//, '')))) {
+        sendError(res, 403, 'Request blocked: it did not come from the Video Studio page.');
+        return false;
+      }
+    }
+    return true;
+  };
+
+  // ---- routes
+  async function handle(req, res) {
+    baseHeaders(res);
+    if (!guard(req, res)) return;
+    const url = new URL(req.url, 'http://localhost');
+    const { pathname } = url;
+    const method = req.method;
+
+    if (pathname.startsWith('/api/')) {
+      if (pathname === '/api/config' && method === 'GET') return sendJson(res, 200, publicConfig());
+
+      if (pathname === '/api/jobs' && method === 'GET') return sendJson(res, 200, { jobs: manager.list() });
+
+      if (pathname === '/api/jobs' && method === 'POST') {
+        const body = await readJson(req);
+        const parsed = normalizeInput(body);
+        if (!parsed.ok) {
+          const first = Object.values(parsed.errors)[0];
+          return sendError(res, 400, first, { fields: parsed.errors });
+        }
+        const job = await manager.create(parsed.input);
+        return sendJson(res, 201, { job });
+      }
+
+      const jobMatch = /^\/api\/jobs\/([0-9a-f-]{36})(\/cancel)?$/.exec(pathname);
+      if (jobMatch) {
+        const [, id, cancel] = jobMatch;
+        if (cancel && method === 'POST') return sendJson(res, 200, { job: await manager.cancel(id) });
+        if (!cancel && method === 'GET') {
+          const job = manager.get(id);
+          return job ? sendJson(res, 200, { job }) : sendError(res, 404, 'Not found.');
+        }
+        if (!cancel && method === 'DELETE') {
+          await manager.remove(id);
+          return sendJson(res, 200, { ok: true });
+        }
+        return sendError(res, 405, 'Method not allowed.');
+      }
+
+      if (pathname === '/api/key' && (method === 'PUT' || method === 'DELETE')) {
+        if (demo) return sendError(res, 409, 'Demo mode never uses a key. Restart with `npm start` to use Higgsfield.');
+        if (method === 'PUT') {
+          const body = await readJson(req, 4096);
+          const next = typeof body.key === 'string' ? body.key.trim() : '';
+          if (!isValidKeyFormat(next)) {
+            return sendError(res, 400, 'That doesn\'t look like a Higgsfield key. It should be KEY_ID:KEY_SECRET.');
+          }
+          saveKeyToDotenv(envFile, next);
+          key = next;
+          keySource = '.env';
+          log('API key saved to .env');
+        } else {
+          saveKeyToDotenv(envFile, null);
+          key = resolveKey(process.env, {});
+          keySource = key ? 'environment' : null;
+          log(key ? 'API key removed from .env (an environment variable still provides one)' : 'API key removed');
+        }
+        client = makeClient();
+        const config = publicConfig();
+        broadcast('config', config);
+        return sendJson(res, 200, config);
+      }
+
+      if (pathname === '/api/events' && method === 'GET') {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-store',
+          Connection: 'keep-alive',
+          'X-Accel-Buffering': 'no',
+        });
+        res.write('retry: 2000\n\n');
+        res.write(`event: snapshot\ndata: ${JSON.stringify({ config: publicConfig(), jobs: manager.list() })}\n\n`);
+        streams.add(res);
+        req.on('close', () => streams.delete(res));
+        return;
+      }
+
+      return sendError(res, 404, 'Unknown endpoint.');
+    }
+
+    if (method !== 'GET' && method !== 'HEAD') return sendError(res, 405, 'Method not allowed.');
+
+    const media = /^\/media\/([0-9a-f-]{36}\.(?:mp4|webm|mov))$/.exec(pathname);
+    if (media) {
+      const found = manager.mediaPath(media[1]);
+      if (!found) return sendError(res, 404, 'That video is no longer on disk.');
+      const downloadName = url.searchParams.has('download') ? friendlyName(found.job, media[1]) : null;
+      return sendFile(req, res, found.path, { cacheControl: 'private, max-age=31536000, immutable', downloadName });
+    }
+
+    const staticFile = STATIC_FILES.get(pathname);
+    if (staticFile) {
+      return sendFile(req, res, path.join(PUBLIC_DIR, staticFile), { html: staticFile.endsWith('.html') });
+    }
+    if (pathname === '/favicon.ico') return sendFile(req, res, path.join(PUBLIC_DIR, 'icon.svg'));
+    return sendError(res, 404, 'Not found.');
+  }
+
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((err) => {
+      if (res.headersSent) return res.destroy();
+      if (err instanceof BodyError || err instanceof JobError) return sendError(res, err.status, err.message);
+      if (err instanceof UpstreamError) {
+        log(`upstream error: ${err.message}`);
+        return sendError(res, 502, err.message, { upstreamStatus: err.status || null });
+      }
+      log(`unexpected error: ${err?.stack || err}`);
+      return sendError(res, 500, 'Something broke inside Video Studio. Check the terminal for details.');
+    });
+  });
+  server.keepAliveTimeout = 65_000;
+
+  async function listen({ port = DEFAULT_PORT, portExplicit = false, host = '127.0.0.1' } = {}) {
+    let attempt = port;
+    for (let tries = 0; ; tries += 1) {
+      try {
+        await new Promise((resolve, reject) => {
+          server.once('error', reject);
+          server.listen(attempt, host, () => {
+            server.off('error', reject);
+            resolve();
+          });
+        });
+        break;
+      } catch (err) {
+        if (err.code !== 'EADDRINUSE' || portExplicit || tries >= 20) throw err;
+        attempt += 1;
+      }
+    }
+    const actual = server.address().port;
+    allowedHosts = new Set([`127.0.0.1:${actual}`, `localhost:${actual}`, `[::1]:${actual}`]);
+    return { port: actual, url: `http://127.0.0.1:${actual}` };
+  }
+
+  async function close() {
+    clearInterval(heartbeat);
+    for (const res of streams) res.end();
+    streams.clear();
+    await manager.close();
+    await new Promise((resolve) => server.close(() => resolve()));
+    server.closeAllConnections?.();
+  }
+
+  return { server, manager, listen, close, config: publicConfig, get keySource() { return keySource; } };
+}
+
+function friendlyName(job, file) {
+  const ext = path.extname(file);
+  const slug = String(job.input.prompt || 'video')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+    .replace(/-+$/, '');
+  return `wan-${slug || 'video'}-${job.id.slice(0, 8)}${ext}`;
+}
+
+function openBrowser(url) {
+  const [cmd, args] =
+    process.platform === 'darwin'
+      ? ['open', [url]]
+      : process.platform === 'win32'
+        ? ['cmd', ['/c', 'start', '""', url]]
+        : ['xdg-open', [url]];
+  try {
+    const child = spawn(cmd, args, { stdio: 'ignore', detached: true });
+    child.on('error', () => {});
+    child.unref();
+  } catch {}
+}
+
+function parseArgs(argv) {
+  const args = { open: false, demo: false, port: null };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--open') args.open = true;
+    else if (arg === '--demo') args.demo = true;
+    else if (arg === '--port') args.port = Number(argv[++i]);
+    else if (arg.startsWith('--port=')) args.port = Number(arg.slice(7));
+  }
+  return args;
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  const fileEnv = readDotenvFile(path.join(ROOT, '.env'));
+  const demo = args.demo || ['1', 'true', 'yes'].includes(String(process.env.HF_MOCK || fileEnv.HF_MOCK || '').toLowerCase());
+  const envPort = process.env.PORT || fileEnv.PORT;
+  const port = args.port || (envPort ? Number(envPort) : DEFAULT_PORT);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    console.error(`  Invalid port: ${args.port ?? envPort}`);
+    process.exit(1);
+  }
+
+  const studio = await createStudio({ demo, mockSpeed: Number(process.env.HF_MOCK_SPEED) || 1 });
+  let address;
+  try {
+    address = await studio.listen({ port, portExplicit: Boolean(args.port || envPort) });
+  } catch (err) {
+    console.error(`\n  Couldn't start on port ${port}: ${err.code || err.message}. Set PORT to a free port.\n`);
+    process.exit(1);
+  }
+
+  const config = studio.config();
+  const dim = (s) => (process.stdout.isTTY ? `\x1b[2m${s}\x1b[0m` : s);
+  const bold = (s) => (process.stdout.isTTY ? `\x1b[1m${s}\x1b[0m` : s);
+  const accent = (s) => (process.stdout.isTTY ? `\x1b[38;5;209m${s}\x1b[0m` : s);
+  console.log(`\n  ${bold('Video Studio')} ${dim(`· ${MODEL.name} · ${MODEL.kind.toLowerCase()}`)}${demo ? accent('  [demo mode]') : ''}`);
+  console.log(`  ${accent('➜')}  ${bold(address.url)}`);
+  if (demo) console.log(dim('  Demo mode: nothing is sent to Higgsfield and no credits are used.'));
+  else if (config.ready) console.log(dim(`  API key: loaded from ${studio.keySource}`));
+  else console.log(`  ${accent('!')}  No API key yet. Open the app and click "API key", or put HF_KEY in video-studio/.env`);
+  console.log(dim(`  Videos save to ${config.outputsDir}`));
+  console.log(dim('  Ctrl+C to stop.\n'));
+
+  if (args.open) openBrowser(address.url);
+
+  let stopping = false;
+  const stop = async () => {
+    if (stopping) return process.exit(0);
+    stopping = true;
+    console.log(dim('\n  Stopping… (jobs still generating will resume next time you start)'));
+    await studio.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}
