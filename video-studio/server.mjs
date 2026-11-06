@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Video Studio: a local web UI for Higgsfield's Wan 3.0 Prime text-to-video model.
+// Video Studio: a local web UI for Higgsfield's Wan 3.0 Prime video model (text or reference images).
 // Zero dependencies. Run `npm start` (or `node server.mjs`) and open the printed URL.
 
 import http from 'node:http';
@@ -8,11 +8,12 @@ import { spawn } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { MODEL, normalizeInput } from './lib/model.mjs';
+import { MODES, MODEL_NAME, IMAGE_TYPES, LIST_PRICE_PER_SECOND, listPrice, modeFor, normalizeInput } from './lib/model.mjs';
 import { createHiggsfieldClient, fetchRemoteVideo, UpstreamError } from './lib/higgsfield.mjs';
 import { createMockClient } from './lib/mock.mjs';
 import { JobManager, JobError } from './lib/jobs.mjs';
-import { baseHeaders, sendJson, sendError, sendFile, readJson, BodyError } from './lib/http.mjs';
+import { UploadStore, UploadError, MAX_UPLOAD_BYTES } from './lib/uploads.mjs';
+import { baseHeaders, sendJson, sendError, sendFile, readJson, readRaw, BodyError } from './lib/http.mjs';
 import { readDotenvFile, resolveKeyWithSource, saveKeyToDotenv, isValidKeyFormat, cleanKey } from './lib/env.mjs';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
@@ -57,11 +58,32 @@ export async function createStudio(options = {}) {
     getClient: () => client,
     // Downloading a finished video needs no key, so it keeps working even if the key is removed.
     fetchVideo: (url, init) => (client ? client.fetchVideo(url, init) : fetchRemoteVideo(url, init)),
-    modelId: MODEL.id,
-    pollMs: options.pollMs ?? 3000,
+    modelId: MODES.text.id,
+    pollMs: options.pollMs ?? 2000,
     log,
   });
   await manager.init();
+
+  const uploads = new UploadStore({ dataDir, getClient: () => client, log });
+  await uploads.init();
+  uploads.prune(manager.usedUploadIds()).catch(() => {});
+
+  // ---- price estimates: Higgsfield's estimate endpoint (your account's price), else list price
+  const estimates = new Map();
+  async function estimateFor(mode, input) {
+    const list = { usd: listPrice(input), discountPct: 0, source: 'list' };
+    if (!client?.estimate) return list;
+    const cacheKey = `${mode.key}|${input.resolution}|${input.duration}`;
+    const hit = estimates.get(cacheKey);
+    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.value;
+    let value = list;
+    try {
+      const result = await client.estimate(mode.id, { prompt: 'estimate', duration: input.duration, resolution: input.resolution });
+      if (result.usd !== null) value = { usd: result.usd, discountPct: result.discountPct, source: result.source };
+    } catch {}
+    estimates.set(cacheKey, { at: Date.now(), value });
+    return value;
+  }
 
   // ---- live updates (Server-Sent Events)
   const streams = new Set();
@@ -77,7 +99,10 @@ export async function createStudio(options = {}) {
   heartbeat.unref();
 
   const publicConfig = () => ({
-    model: MODEL,
+    model: { name: MODEL_NAME, modes: MODES },
+    listPricePerSecond: LIST_PRICE_PER_SECOND,
+    imageTypes: IMAGE_TYPES,
+    maxUploadBytes: MAX_UPLOAD_BYTES,
     demo,
     ready: Boolean(client),
     keySource: demo ? null : keySource,
@@ -137,13 +162,46 @@ export async function createStudio(options = {}) {
 
       if (pathname === '/api/jobs' && method === 'POST') {
         const body = await readJson(req);
-        const parsed = normalizeInput(body);
+        const parsed = normalizeInput(body, body?.mode ?? 'text');
         if (!parsed.ok) {
           const first = Object.values(parsed.errors)[0];
           return sendError(res, 400, first, { fields: parsed.errors });
         }
-        const job = await manager.create(parsed.input);
+        const { mode, input } = parsed;
+        let references = [];
+        if (mode.key === 'reference') {
+          const items = await uploads.resolve(parsed.references);
+          input.image_urls = items.map((item) => item.publicUrl);
+          references = items.map((item) => ({ id: item.id, name: item.name, url: `/media/uploads/${item.file}` }));
+        }
+        const estimate = await estimateFor(mode, input);
+        const job = await manager.create(input, { mode: mode.key, modelId: mode.id, references, estimateUsd: estimate.usd });
         return sendJson(res, 201, { job });
+      }
+
+      if (pathname === '/api/estimate' && method === 'POST') {
+        const body = await readJson(req, 4096);
+        const mode = modeFor(body?.mode ?? 'text');
+        const duration = Number(body?.duration);
+        if (!mode || !Number.isInteger(duration) || duration < 2 || duration > 30 || !LIST_PRICE_PER_SECOND[body?.resolution]) {
+          return sendError(res, 400, 'Send mode, duration (2-30) and resolution.');
+        }
+        return sendJson(res, 200, await estimateFor(mode, { duration, resolution: body.resolution }));
+      }
+
+      if (pathname === '/api/uploads' && method === 'POST') {
+        const bytes = await readRaw(req, MAX_UPLOAD_BYTES);
+        let name = '';
+        try {
+          name = decodeURIComponent(String(req.headers['x-filename'] || ''));
+        } catch {}
+        return sendJson(res, 201, { upload: await uploads.add(bytes, name) });
+      }
+
+      const uploadMatch = /^\/api\/uploads\/([0-9a-f-]{36})$/.exec(pathname);
+      if (uploadMatch && method === 'GET') {
+        const upload = uploads.get(uploadMatch[1]);
+        return upload ? sendJson(res, 200, { upload }) : sendError(res, 404, 'That image is no longer stored.');
       }
 
       const jobMatch = /^\/api\/jobs\/([0-9a-f-]{36})(\/cancel)?$/.exec(pathname);
@@ -207,6 +265,13 @@ export async function createStudio(options = {}) {
 
     if (method !== 'GET' && method !== 'HEAD') return sendError(res, 405, 'Method not allowed.');
 
+    const uploadMedia = /^\/media\/uploads\/([0-9a-f-]{36}\.(?:jpg|png|gif|webp))$/.exec(pathname);
+    if (uploadMedia) {
+      const file = uploads.mediaPath(uploadMedia[1]);
+      if (!file) return sendError(res, 404, 'That image is no longer stored.');
+      return sendFile(req, res, file, { cacheControl: 'private, max-age=31536000, immutable' });
+    }
+
     const media = /^\/media\/([0-9a-f-]{36}\.(?:mp4|webm|mov))$/.exec(pathname);
     if (media) {
       const found = manager.mediaPath(media[1]);
@@ -230,7 +295,7 @@ export async function createStudio(options = {}) {
   const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       if (res.headersSent) return res.destroy();
-      if (err instanceof BodyError || err instanceof JobError) return sendError(res, err.status, err.message);
+      if (err instanceof BodyError || err instanceof JobError || err instanceof UploadError) return sendError(res, err.status, err.message);
       if (err instanceof UpstreamError) {
         log(`upstream error: ${err.message}`);
         return sendError(res, 502, err.message, { upstreamStatus: err.status || null });
@@ -273,6 +338,7 @@ export async function createStudio(options = {}) {
     streams.clear();
     const stopped = server.listening ? new Promise((resolve) => server.close(() => resolve())) : Promise.resolve();
     await manager.close(); // waits for submits already in flight, then writes the history
+    await uploads.close();
     // Paused videos and keep-alive sockets would otherwise hold the process open indefinitely.
     server.closeAllConnections();
     await stopped;
@@ -351,7 +417,7 @@ async function main() {
   const dim = (s) => (process.stdout.isTTY ? `\x1b[2m${s}\x1b[0m` : s);
   const bold = (s) => (process.stdout.isTTY ? `\x1b[1m${s}\x1b[0m` : s);
   const accent = (s) => (process.stdout.isTTY ? `\x1b[38;5;209m${s}\x1b[0m` : s);
-  console.log(`\n  ${bold('Video Studio')} ${dim(`· ${MODEL.name} · ${MODEL.kind.toLowerCase()}`)}${demo ? accent('  [demo mode]') : ''}`);
+  console.log(`\n  ${bold('Video Studio')} ${dim(`· ${MODEL_NAME} · text or reference images`)}${demo ? accent('  [demo mode]') : ''}`);
   console.log(`  ${accent('➜')}  ${bold(address.url)}`);
   if (demo) console.log(dim('  Demo mode: nothing is sent to Higgsfield and no credits are used.'));
   else if (config.ready) console.log(dim(`  API key: loaded from ${studio.keySource}`));

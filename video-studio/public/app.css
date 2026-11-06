@@ -732,6 +732,166 @@ input[type="password"]:focus-visible {
   box-shadow: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 4px 14px -6px rgb(0 0 0 / 0.8);
 }
 
+/* mode switch */
+.mode-switch .seg {
+  height: 44px;
+  font-size: 14.5px;
+}
+
+/* reference images */
+.refs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.refs:empty {
+  display: none;
+}
+
+.ref {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  background: var(--surface-3);
+}
+
+.ref img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ref[data-status="uploading"] img {
+  opacity: 0.45;
+}
+
+.ref[data-status="error"] {
+  border-color: rgb(255 107 107 / 0.6);
+}
+
+.ref[data-status="error"] img {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+
+.ref-index {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: rgb(10 10 12 / 0.7);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.ref-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: rgb(10 10 12 / 0.72);
+  color: var(--text);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, background-color 0.15s;
+}
+
+.ref-remove .i {
+  width: 14px;
+  height: 14px;
+}
+
+.ref:hover .ref-remove,
+.ref-remove:focus-visible,
+.ref[data-status="error"] .ref-remove {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .ref-remove {
+    opacity: 1;
+  }
+}
+
+.ref-remove:hover {
+  background: rgb(255 107 107 / 0.85);
+}
+
+.ref-state {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: #ffb3b3;
+  pointer-events: none;
+}
+
+.ref-state .spinner {
+  border-color: rgb(255 255 255 / 0.25);
+  border-top-color: #fff;
+}
+
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 16px 12px;
+  border-radius: var(--radius);
+  border: 1.5px dashed var(--line-3);
+  background: rgb(0 0 0 / 0.2);
+  color: var(--text-2);
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+}
+
+.dropzone b {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.dropzone small {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.dropzone .i {
+  color: var(--ember);
+}
+
+.dropzone:hover,
+.composer[data-dragging] .dropzone {
+  border-color: rgb(255 120 73 / 0.75);
+  background: rgb(255 120 73 / 0.08);
+  color: var(--text);
+}
+
+.composer[data-dragging] {
+  outline: 2px dashed rgb(255 120 73 / 0.6);
+  outline-offset: -6px;
+}
+
 /* toggles */
 .toggles {
   gap: 0;
@@ -915,6 +1075,20 @@ input[type="checkbox"][switch]:focus-visible {
   color: var(--text);
   box-shadow: none;
   border: 1px solid var(--line-3);
+}
+
+.generate-price {
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: rgb(26 13 5 / 0.14);
+  font-size: 13.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.generate-price:empty,
+.btn-generate:not([data-mode="generate"]) .generate-price {
+  display: none;
 }
 
 .btn-generate .spinner {
@@ -1293,7 +1467,7 @@ input[type="checkbox"][switch]:focus-visible {
   transition: background-color 0.15s, color 0.15s, border-color 0.15s;
 }
 
-.card:is([data-status="queued"], [data-status="in_progress"]) .card-cancel {
+.card[data-status="queued"] .card-cancel {
   display: block;
 }
 
@@ -1576,6 +1750,23 @@ dialog[open]::backdrop {
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.viewer-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -4px 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.viewer-refs img {
+  width: 52px;
+  height: 52px;
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  object-fit: cover;
 }
 
 .viewer-error {

@@ -46,6 +46,10 @@ const STATUS = {
   canceled: { label: 'Canceled', tone: 'idle' },
 };
 
+const MAX_REFS = 10;
+const UPLOAD_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+
 const ACTIVE = new Set(['queued', 'in_progress']);
 const TERMINAL = new Set(['completed', 'failed', 'nsfw', 'canceled']);
 
@@ -64,6 +68,14 @@ const els = {
   seedRoll: $('#seed-roll'),
   seedClear: $('#seed-clear'),
   summary: $('#summary'),
+  refsField: $('#refs-field'),
+  refsList: $('#refs'),
+  refsCount: $('#refs-count'),
+  dropzone: $('#dropzone'),
+  fileInput: $('#file-input'),
+  extendToggle: $('#extend-toggle'),
+  generatePrice: $('#generate-price'),
+  viewerRefs: $('#viewer-refs'),
   generate: $('#generate'),
   generateLabel: $('#generate-label'),
   formError: $('#form-error'),
@@ -116,6 +128,8 @@ const state = {
   viewerId: null,
   inFlight: new Set(), // JSON of payloads being submitted; blocks accidental double-submits only
   promptedForKey: false,
+  refs: [], // { key, id?, name, url?, preview?, status: 'uploading'|'ready'|'error', error? }
+  estimates: new Map(),
 };
 
 // ------------------------------------------------------------------ utilities
@@ -307,10 +321,17 @@ function buildComposer() {
   }
 }
 
+function currentMode() {
+  return els.form.elements.mode.value === 'reference' ? 'reference' : 'text';
+}
+
 function readComposer() {
   const f = els.form.elements;
   const seedRaw = els.seed.value.trim();
   return {
+    mode: currentMode(),
+    references: state.refs.filter((r) => r.status === 'ready').map(({ id, name, url }) => ({ id, name, url })),
+    prompt_extend: f.prompt_extend.checked,
     prompt: els.prompt.value,
     duration: Number(els.duration.value),
     resolution: f.resolution.value || '1080p',
@@ -322,8 +343,18 @@ function readComposer() {
 }
 
 function writeComposer(values) {
-  const fields = state.config?.model?.fields;
+  const fields = state.config?.model?.modes?.text?.fields;
   const f = els.form.elements;
+  if (values.mode === 'text' || values.mode === 'reference') f.mode.value = values.mode;
+  if (Array.isArray(values.references)) {
+    for (const ref of state.refs) if (ref.preview) URL.revokeObjectURL(ref.preview);
+    state.refs = values.references
+      .filter((r) => r && typeof r.id === 'string' && typeof r.url === 'string')
+      .slice(0, MAX_REFS)
+      .map((r) => ({ key: r.id, id: r.id, name: r.name || 'image', url: r.url, status: 'ready' }));
+    renderRefs();
+  }
+  if (typeof values.prompt_extend === 'boolean') f.prompt_extend.checked = values.prompt_extend;
   if (typeof values.prompt === 'string') els.prompt.value = values.prompt;
   const duration = Number(values.duration);
   if (Number.isInteger(duration) && duration >= 2 && duration <= 30) els.duration.value = String(duration);
@@ -360,16 +391,214 @@ function onComposerChange() {
   const seedOk = v.seed === null || isValidSeed(v.seed);
   els.seed.setAttribute('aria-invalid', String(!seedOk));
 
+  const reference = v.mode === 'reference';
+  els.refsField.hidden = !reference;
+  els.extendToggle.hidden = !reference;
+
   const parts = [settingsLine(v)];
+  if (reference) parts.unshift(`${v.references.length} ref${v.references.length === 1 ? '' : 's'}`);
   if (v.enable_thinking) parts.push('Deep thinking');
+  if (reference && v.prompt_extend) parts.push('Expanded prompt');
   if (v.seed !== null && seedOk) parts.push(`Seed ${v.seed}`);
   els.summary.textContent = parts.join(' · ');
 
   if (els.formError.textContent) els.formError.textContent = '';
   updateGenerateButton();
+  refreshEstimate(v);
 
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => storageSet(readComposer()), 250);
+}
+
+// ------------------------------------------------------------------ price estimate
+
+let estimateTimer = null;
+function estimateKey(v) {
+  return `${v.mode}|${v.resolution}|${v.duration}`;
+}
+
+function refreshEstimate(v = readComposer()) {
+  renderPrice();
+  if (!state.config?.ready || state.estimates.has(estimateKey(v))) return;
+  clearTimeout(estimateTimer);
+  estimateTimer = setTimeout(async () => {
+    const key = estimateKey(v);
+    try {
+      const est = await api('POST', '/api/estimate', { mode: v.mode, duration: v.duration, resolution: v.resolution });
+      state.estimates.set(key, est);
+    } catch {
+      return;
+    }
+    renderPrice();
+  }, 250);
+}
+
+function formatUsd(usd) {
+  return usd < 10 ? `$${usd.toFixed(2)}` : `$${usd.toFixed(0)}`;
+}
+
+function renderPrice() {
+  const est = state.config?.ready ? state.estimates.get(estimateKey(readComposer())) : null;
+  if (!est || typeof est.usd !== 'number') {
+    els.generatePrice.textContent = '';
+    els.generate.removeAttribute('title');
+    return;
+  }
+  if (state.config.demo) {
+    els.generatePrice.textContent = 'free in demo';
+    els.generate.title = `Would cost about ${formatUsd(est.usd)} on Higgsfield (list price).`;
+    return;
+  }
+  els.generatePrice.textContent = `≈ ${formatUsd(est.usd)}`;
+  els.generate.title =
+    est.source === 'account'
+      ? `Higgsfield's estimate for your account${est.discountPct ? `, after your ${est.discountPct}% discount` : ''}.`
+      : 'List price per second of video. Your account discount, if any, lowers it.';
+}
+
+// ------------------------------------------------------------------ reference images
+
+function renderRefs() {
+  const list = els.refsList;
+  list.replaceChildren(
+    ...state.refs.map((ref, index) => {
+      const li = document.createElement('li');
+      li.className = 'ref';
+      li.dataset.status = ref.status;
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = ref.preview || ref.url;
+      img.decoding = 'async';
+      const badge = document.createElement('span');
+      badge.className = 'ref-index';
+      badge.textContent = String(index + 1);
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'ref-remove';
+      remove.setAttribute('aria-label', `Remove reference ${index + 1} (${ref.name})`);
+      remove.innerHTML = '<svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6l8 8m0-8l-8 8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
+      remove.addEventListener('click', () => removeRef(ref.key, index));
+      li.append(img, badge, remove);
+      if (ref.status !== 'ready') {
+        const overlay = document.createElement('span');
+        overlay.className = 'ref-state';
+        if (ref.status === 'uploading') {
+          overlay.innerHTML = '<span class="spinner" aria-hidden="true"></span>';
+          overlay.append(Object.assign(document.createElement('span'), { className: 'visually-hidden', textContent: 'Uploading' }));
+        } else {
+          overlay.textContent = 'Failed';
+          overlay.title = ref.error || '';
+        }
+        li.append(overlay);
+      }
+      li.title = ref.status === 'error' ? `${ref.name}: ${ref.error}` : ref.name;
+      return li;
+    }),
+  );
+  const count = state.refs.length;
+  els.refsCount.textContent = `${count} / ${MAX_REFS}`;
+  els.dropzone.hidden = count >= MAX_REFS;
+}
+
+function removeRef(key, index) {
+  const ref = state.refs.find((r) => r.key === key);
+  if (ref?.preview) URL.revokeObjectURL(ref.preview);
+  state.refs = state.refs.filter((r) => r.key !== key);
+  renderRefs();
+  onComposerChange();
+  // Keep keyboard focus in the list rather than dropping it to <body>.
+  const buttons = els.refsList.querySelectorAll('.ref-remove');
+  (buttons[Math.min(index, buttons.length - 1)] ?? els.dropzone).focus();
+}
+
+async function addFiles(fileList) {
+  const files = [...fileList].filter((f) => f.type.startsWith('image/') || /\.(heic|heif|avif)$/i.test(f.name));
+  if (!files.length) {
+    toast('Only images can be used as references.', { tone: 'bad' });
+    return;
+  }
+  if (currentMode() !== 'reference') {
+    els.form.elements.mode.value = 'reference';
+    onComposerChange();
+  }
+  const room = MAX_REFS - state.refs.length;
+  if (room <= 0) {
+    toast(`You already have ${MAX_REFS} reference images, the most Higgsfield accepts.`, { tone: 'bad' });
+    return;
+  }
+  if (files.length > room) toast(`Only ${room} more image${room === 1 ? '' : 's'} fit; Higgsfield takes ${MAX_REFS} at most.`, { tone: 'bad' });
+  await Promise.all(files.slice(0, room).map(uploadFile));
+}
+
+async function uploadFile(file) {
+  const ref = { key: crypto.randomUUID(), name: file.name || 'pasted image', preview: URL.createObjectURL(file), status: 'uploading' };
+  state.refs.push(ref);
+  renderRefs();
+  onComposerChange();
+  try {
+    const blob = await prepareImage(file);
+    const res = await fetch('/api/uploads', {
+      method: 'POST',
+      headers: { 'x-studio': '1', 'content-type': blob.type, 'x-filename': encodeURIComponent(ref.name) },
+      body: blob,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Upload failed (${res.status}).`);
+    if (!state.refs.includes(ref)) return; // removed while uploading
+    const duplicate = state.refs.find((r) => r !== ref && r.id === data.upload.id);
+    if (duplicate) {
+      URL.revokeObjectURL(ref.preview);
+      state.refs = state.refs.filter((r) => r !== ref);
+      toast(`"${ref.name}" is already in the references.`, {});
+    } else {
+      Object.assign(ref, { id: data.upload.id, url: data.upload.url, name: data.upload.name, status: 'ready' });
+    }
+  } catch (err) {
+    if (!state.refs.includes(ref)) return;
+    ref.status = 'error';
+    ref.error = err.message || "Couldn't upload this image.";
+    toast(`${ref.name}: ${ref.error}`, { tone: 'bad', timeout: 8000 });
+    if (/API key/.test(ref.error)) openKeyDialog();
+  }
+  renderRefs();
+  onComposerChange();
+}
+
+/**
+ * Higgsfield takes JPEG, PNG, WebP and GIF. Anything else the browser can decode (HEIC photos
+ * from an iPhone in Safari, AVIF...) is re-encoded as JPEG; oversized images are shrunk.
+ */
+async function prepareImage(file) {
+  if (UPLOAD_TYPES.includes(file.type) && file.size <= MAX_UPLOAD_BYTES) return file;
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new Error("This browser can't read that image type. Export it as JPEG or PNG and try again.");
+  }
+  const scale = Math.min(1, 4096 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
+  if (!blob) throw new Error("Couldn't convert that image. Export it as JPEG or PNG and try again.");
+  if (blob.size > MAX_UPLOAD_BYTES) throw new Error('That image is too large, even after shrinking it (20 MB max).');
+  return blob;
+}
+
+/** Drop references the server no longer has (e.g. restored from a much older session). */
+async function verifyStoredRefs() {
+  const ready = state.refs.filter((r) => r.status === 'ready' && r.id);
+  if (!ready.length) return;
+  const results = await Promise.all(ready.map((r) => fetch(`/api/uploads/${r.id}`).then((res) => res.status !== 404, () => true)));
+  const gone = new Set(ready.filter((_, i) => !results[i]).map((r) => r.key));
+  if (!gone.size) return;
+  state.refs = state.refs.filter((r) => !gone.has(r.key));
+  renderRefs();
+  onComposerChange();
+  toast(`${gone.size} saved reference image${gone.size === 1 ? ' is' : 's are'} no longer stored and ${gone.size === 1 ? 'was' : 'were'} removed.`, {});
 }
 
 function isValidSeed(raw) {
@@ -379,6 +608,7 @@ function isValidSeed(raw) {
 function updateGenerateButton() {
   const ready = Boolean(state.config?.ready);
   const btn = els.generate;
+  renderPrice();
   const sending = state.inFlight.size > 0;
   btn.setAttribute('aria-busy', String(sending));
   if (!state.config) {
@@ -395,7 +625,8 @@ function updateGenerateButton() {
   }
   btn.dataset.mode = 'generate';
   btn.disabled = false;
-  els.generateLabel.textContent = sending ? 'Sending…' : 'Generate';
+  const uploading = state.refs.some((r) => r.status === 'uploading');
+  els.generateLabel.textContent = sending ? 'Sending…' : uploading ? 'Uploading images…' : 'Generate';
 }
 
 async function submit() {
@@ -415,7 +646,46 @@ async function submit() {
     els.seed.focus();
     return;
   }
-  await queueJob({ ...v, prompt: v.prompt.trim(), seed: v.seed === null ? null : Number(v.seed) });
+  if (v.mode === 'reference') {
+    if (state.refs.some((r) => r.status === 'uploading')) {
+      els.formError.textContent = 'Wait for the images to finish uploading.';
+      return;
+    }
+    if (state.refs.some((r) => r.status === 'error')) {
+      els.formError.textContent = 'Remove the images that failed to upload, or add them again.';
+      return;
+    }
+    if (!v.references.length) {
+      els.formError.textContent = 'Add at least one reference image, or switch to Text.';
+      els.dropzone.focus();
+      return;
+    }
+  }
+  await queueJob(payloadFrom(v));
+}
+
+/** The body /api/jobs expects, from composer values or a past job. */
+function payloadFrom(v) {
+  const body = {
+    mode: v.mode,
+    prompt: v.prompt.trim(),
+    duration: v.duration,
+    resolution: v.resolution,
+    aspect_ratio: v.aspect_ratio,
+    generate_audio: v.generate_audio,
+    enable_thinking: v.enable_thinking,
+    seed: v.seed === null || v.seed === undefined ? null : Number(v.seed),
+  };
+  if (v.mode === 'reference') {
+    body.references = v.references.map((r) => r.id);
+    body.prompt_extend = Boolean(v.prompt_extend);
+  }
+  return body;
+}
+
+function valuesFromJob(job) {
+  const { image_urls, ...input } = job.input;
+  return { ...input, mode: job.mode ?? 'text', references: job.references ?? [], seed: input.seed ?? null, prompt_extend: input.prompt_extend ?? false };
 }
 
 async function queueJob(input, { fromViewer = false } = {}) {
@@ -596,9 +866,10 @@ function updateCard(card, job) {
 
   $('.tag-duration', card).textContent = `${job.input.duration}s`;
   $('.card-prompt', card).textContent = job.input.prompt;
-  $('.card-meta', card).textContent = `${job.input.resolution} · ${ASPECTS[job.input.aspect_ratio]?.label ?? job.input.aspect_ratio} · ${
-    job.input.generate_audio ? 'Sound' : 'Silent'
-  } · ${formatAgo(job.createdAt)}`;
+  const refCount = job.references?.length ?? 0;
+  $('.card-meta', card).textContent = `${job.mode === 'reference' ? `${refCount} ref${refCount === 1 ? '' : 's'} · ` : ''}${job.input.resolution} · ${
+    ASPECTS[job.input.aspect_ratio]?.label ?? job.input.aspect_ratio
+  } · ${job.input.generate_audio ? 'Sound' : 'Silent'} · ${formatAgo(job.createdAt)}`;
 
   const title = $('.fx-title', card);
   const sub = $('.fx-sub', card);
@@ -639,7 +910,7 @@ function describeState(job) {
       };
     case 'in_progress':
       return {
-        title: job.cancelRequested ? 'Canceling…' : 'Generating',
+        title: 'Generating',
         sub: job.pollError || formatClock(now - Date.parse(job.createdAt)),
         mono: !job.pollError,
       };
@@ -647,9 +918,9 @@ function describeState(job) {
       if (job.videoUrl) return { title: 'Loading preview…', sub: '', mono: false };
       return { title: job.saving ? 'Saving video…' : 'Video unavailable', sub: job.saveError || '', mono: false };
     case 'failed':
-      return { title: 'Failed', sub: job.error || 'Higgsfield reported a failure.', mono: false };
+      return { title: 'Failed', sub: `${job.error || 'Higgsfield reported a failure.'} Not charged.`, mono: false };
     case 'nsfw':
-      return { title: 'Blocked by content filter', sub: 'Rephrase the prompt and try again.', mono: false };
+      return { title: 'Blocked by content filter', sub: 'Not charged. Rephrase the prompt (or swap a reference) and try again.', mono: false };
     case 'canceled':
       return { title: 'Canceled', sub: 'No video was produced.', mono: false };
     default:
@@ -765,6 +1036,19 @@ function renderViewer({ autoplay = false } = {}) {
   els.viewerPill.dataset.tone = status.tone;
   $('.pill-text', els.viewerPill).textContent = job.cancelRequested && ACTIVE.has(job.status) ? 'Canceling' : status.label;
   els.viewerPrompt.textContent = job.input.prompt;
+  const refs = job.references ?? [];
+  els.viewerRefs.hidden = !refs.length;
+  els.viewerRefs.replaceChildren(
+    ...refs.map((ref, i) => {
+      const li = document.createElement('li');
+      const img = document.createElement('img');
+      img.src = ref.url;
+      img.alt = `Reference ${i + 1}: ${ref.name}`;
+      img.loading = 'lazy';
+      li.append(img);
+      return li;
+    }),
+  );
 
   const errorText = job.error || (job.status === 'completed' && !job.saved && !job.saving ? job.saveError : null) || job.pollError;
   els.viewerError.hidden = !errorText;
@@ -820,7 +1104,8 @@ function renderViewer({ autoplay = false } = {}) {
   }
   els.viewerAgain.textContent = job.status === 'completed' ? 'Generate again' : 'Try again';
   els.viewerAgain.hidden = active;
-  els.viewerCancel.hidden = !active;
+  // Higgsfield can only cancel a job while it's still queued.
+  els.viewerCancel.hidden = job.status !== 'queued';
   els.viewerCancel.disabled = job.cancelRequested;
   els.viewerCancel.textContent = job.cancelRequested ? 'Canceling…' : 'Cancel job';
   els.viewerSave.hidden = !(job.status === 'completed' && !job.saved && !job.saving && job.saveError);
@@ -842,17 +1127,21 @@ function renderViewerPlaceholder(job) {
 function renderSpecs(job) {
   const i = job.input;
   const rows = [
+    ['Mode', job.mode === 'reference' ? `Reference · ${job.references?.length ?? 0} image${job.references?.length === 1 ? '' : 's'}` : 'Text'],
     ['Duration', `${i.duration} seconds`],
     ['Resolution', i.resolution],
     ['Aspect ratio', i.aspect_ratio === 'adaptive' ? 'Auto' : i.aspect_ratio],
     ['Sound', i.generate_audio ? 'On' : 'Off'],
     ['Deep thinking', i.enable_thinking ? 'On' : 'Off'],
     ['Seed', i.seed ?? 'Random'],
+    ...(job.mode === 'reference' ? [['Prompt expansion', i.prompt_extend ? 'On' : 'Off']] : []),
+    ...(typeof job.estimateUsd === 'number' ? [['Estimated cost', job.status === 'failed' || job.status === 'nsfw' || job.status === 'canceled' ? 'Not charged' : `≈ ${formatUsd(job.estimateUsd)}`]] : []),
     ['Created', new Date(job.createdAt).toLocaleString()],
   ];
   if (job.finishedAt) rows.push(['Render time', formatClock(Date.parse(job.finishedAt) - Date.parse(job.createdAt))]);
   if (job.bytes) rows.push(['File size', formatBytes(job.bytes)]);
   if (job.status === 'completed') rows.push(['Saved locally', job.saved ? 'Yes' : job.saving ? 'Saving…' : 'No']);
+  if (job.status === 'completed' && !job.saved && job.expiresAt) rows.push(['Higgsfield deletes it', new Date(job.expiresAt).toLocaleString()]);
   rows.push(['Request ID', job.requestId, true]);
 
   els.viewerSpecs.replaceChildren(
@@ -922,7 +1211,7 @@ if (!('closedBy' in HTMLDialogElement.prototype)) {
 els.viewerReuse.addEventListener('click', () => {
   const job = state.jobs.get(state.viewerId);
   if (!job) return;
-  writeComposer({ ...job.input, seed: job.input.seed ?? null });
+  writeComposer(valuesFromJob(job));
   els.viewer.close();
   els.prompt.focus();
   els.prompt.setSelectionRange(els.prompt.value.length, els.prompt.value.length);
@@ -933,7 +1222,7 @@ els.viewerAgain.addEventListener('click', async () => {
   const job = state.jobs.get(state.viewerId);
   if (!job) return;
   els.viewerAgain.disabled = true;
-  const created = await queueJob(job.input, { fromViewer: true });
+  const created = await queueJob(payloadFrom(valuesFromJob(job)), { fromViewer: true });
   els.viewerAgain.disabled = false;
   if (created) openViewer(created.id);
 });
@@ -1024,7 +1313,13 @@ els.keyRemove.addEventListener('click', async () => {
 // ------------------------------------------------------------------ config + live connection
 
 function applyConfig(config) {
+  const wasReady = state.config?.ready;
   state.config = config;
+  if (config.ready && !wasReady) {
+    state.estimates.clear();
+    verifyStoredRefs();
+  }
+  refreshEstimate();
   els.demoBadge.hidden = !config.demo;
   els.demoNote.hidden = !config.demo;
   els.brandModel.textContent = config.model?.name ?? 'Wan 3.0 Prime';
@@ -1103,6 +1398,49 @@ els.form.addEventListener('keydown', (event) => {
     event.preventDefault();
     if (event.target.type === 'checkbox' && !event.repeat) event.target.click();
   }
+});
+
+els.dropzone.addEventListener('click', () => els.fileInput.click());
+els.fileInput.addEventListener('change', () => {
+  if (els.fileInput.files?.length) addFiles(els.fileInput.files);
+  els.fileInput.value = '';
+});
+
+// Dropping images anywhere on the composer adds them (and switches to Reference mode).
+let dragDepth = 0;
+const hasFiles = (event) => [...(event.dataTransfer?.types ?? [])].includes('Files');
+els.form.addEventListener('dragenter', (event) => {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  dragDepth += 1;
+  els.form.dataset.dragging = '';
+});
+els.form.addEventListener('dragover', (event) => {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'copy';
+});
+els.form.addEventListener('dragleave', () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) delete els.form.dataset.dragging;
+});
+els.form.addEventListener('drop', (event) => {
+  if (!hasFiles(event)) return;
+  event.preventDefault();
+  dragDepth = 0;
+  delete els.form.dataset.dragging;
+  addFiles(event.dataTransfer.files);
+});
+// Dropping a file elsewhere on the page shouldn't navigate away from the app.
+window.addEventListener('dragover', (event) => hasFiles(event) && event.preventDefault());
+window.addEventListener('drop', (event) => hasFiles(event) && event.preventDefault());
+
+document.addEventListener('paste', (event) => {
+  if (document.querySelector('dialog[open]')) return;
+  const images = [...(event.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+  if (!images.length) return;
+  event.preventDefault();
+  addFiles(images);
 });
 
 els.seed.addEventListener('input', () => {

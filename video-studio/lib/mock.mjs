@@ -11,6 +11,7 @@ import { createReadStream, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { UpstreamError, explainSubmitError } from './higgsfield.mjs';
+import { listPrice } from './model.mjs';
 
 export function createMockClient({ videoFile, speed = 1, now = () => Date.now() }) {
   const canceled = new Set();
@@ -20,9 +21,10 @@ export function createMockClient({ videoFile, speed = 1, now = () => Date.now() 
     provider: 'mock',
 
     async submit(_modelId, input) {
+      // (demo) Higgsfield would get an Idempotency-Key here; nothing is charged either way.
       await delay(250 * factor);
       if (input.prompt.includes('[credits]')) {
-        throw new UpstreamError(explainSubmitError(402, '(demo)'), { status: 402 });
+        throw new UpstreamError(explainSubmitError(403, '(demo)'), { status: 403 });
       }
       return { requestId: randomUUID(), statusUrl: null, cancelUrl: null, status: 'queued', videoUrl: null, error: null };
     },
@@ -43,7 +45,23 @@ export function createMockClient({ videoFile, speed = 1, now = () => Date.now() 
     },
 
     async cancel(job) {
+      if ((await this.getStatus(job)).status !== 'queued') {
+        throw new UpstreamError("Higgsfield can't cancel it any more: it has already started rendering.", { status: 400 });
+      }
       canceled.add(job.requestId);
+    },
+
+    async estimate(_modelId, input) {
+      return { usd: listPrice(input), discountPct: 0, source: 'account' };
+    },
+
+    async uploadImage() {
+      await delay(150 * factor);
+      return `https://demo.invalid/uploads/${randomUUID()}`;
+    },
+
+    async checkUrl() {
+      return true;
     },
 
     async fetchVideo(_url, { signal } = {}) {

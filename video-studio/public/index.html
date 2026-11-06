@@ -35,6 +35,20 @@
       <form id="composer" class="composer" novalidate autocomplete="off">
         <h1 id="composer-title" class="visually-hidden">Create a video</h1>
 
+        <fieldset class="field">
+          <legend class="visually-hidden">Mode</legend>
+          <div class="segmented mode-switch">
+            <label class="choice">
+              <input type="radio" name="mode" value="text" checked>
+              <span class="seg"><span>Text<small>prompt only</small></span></span>
+            </label>
+            <label class="choice">
+              <input type="radio" name="mode" value="reference">
+              <span class="seg"><span>Reference<small>prompt + your images</small></span></span>
+            </label>
+          </div>
+        </fieldset>
+
         <div class="field">
           <div class="field-head">
             <label for="prompt" class="field-label">Prompt</label>
@@ -45,6 +59,21 @@
             aria-describedby="prompt-tip"></textarea>
           <p class="field-tip" id="prompt-tip"><kbd>/</kbd> to focus · <kbd id="submit-kbd">Ctrl</kbd>+<kbd>Enter</kbd> to generate</p>
           <div class="starters" id="starters" role="group" aria-label="Example prompts"></div>
+        </div>
+
+        <div class="field refs-field" id="refs-field" hidden>
+          <div class="field-head">
+            <span class="field-label" id="refs-label">Reference images</span>
+            <span class="count" id="refs-count">0 / 10</span>
+          </div>
+          <ul class="refs" id="refs" aria-labelledby="refs-label"></ul>
+          <button type="button" class="dropzone" id="dropzone">
+            <svg class="i" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 13V4m0 0L6.5 7.5M10 4l3.5 3.5M4 13.5v1A1.5 1.5 0 0 0 5.5 16h9a1.5 1.5 0 0 0 1.5-1.5v-1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+            <span><b>Add images</b> or drop them here</span>
+            <small>JPEG, PNG, WebP or GIF · up to 10 · you can paste too</small>
+          </button>
+          <input type="file" id="file-input" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,image/avif" multiple hidden>
+          <p class="field-tip">Say in the prompt how each image should be used: who's in it, which style or setting to keep.</p>
         </div>
 
         <fieldset class="field">
@@ -81,6 +110,13 @@
             </span>
             <input type="checkbox" name="enable_thinking" switch role="switch">
           </label>
+          <label class="toggle" id="extend-toggle" hidden>
+            <span class="toggle-text">
+              <span class="toggle-title">Prompt expansion</span>
+              <span class="toggle-hint">Let Alibaba rewrite your prompt with more detail</span>
+            </span>
+            <input type="checkbox" name="prompt_extend" switch role="switch">
+          </label>
         </div>
 
         <div class="field">
@@ -104,6 +140,7 @@
           <button type="submit" class="btn-generate" id="generate">
             <span class="spinner" aria-hidden="true"></span>
             <span class="generate-label" id="generate-label">Generate</span>
+            <span class="generate-price" id="generate-price"></span>
           </button>
           <p class="form-error" id="form-error" role="alert"></p>
         </div>
@@ -117,6 +154,7 @@
       </div>
       <p class="demo-note" id="demo-note" hidden>
         Demo mode: every render is the same placeholder clip and nothing reaches Higgsfield.
+        Reference images are stored locally but never uploaded anywhere.
         Put <code>[fail]</code>, <code>[nsfw]</code>, <code>[credits]</code> or <code>[slow]</code> in a prompt to see those states.
       </p>
       <ol class="gallery" id="gallery" aria-live="off"></ol>
@@ -127,7 +165,7 @@
           <span class="empty-frame"><svg viewBox="0 0 24 24"><path d="M9 6.8v10.4c0 .7.8 1.1 1.4.7l8-5.2c.5-.4.5-1.1 0-1.4l-8-5.2C9.8 5.7 9 6.1 9 6.8z" fill="currentColor"/></svg></span>
         </div>
         <h3>Nothing rendered yet</h3>
-        <p>Describe a shot, pick a length and hit Generate. Jobs run on Higgsfield in the background, and every finished video is saved to <code>video-studio/outputs</code>.</p>
+        <p>Describe a shot (or add reference images), pick a length and hit Generate. Jobs run on Higgsfield in the background, and every finished video is saved to <code>video-studio/outputs</code>.</p>
       </div>
     </section>
   </main>
@@ -155,6 +193,7 @@
       </div>
       <div class="viewer-scroll">
         <p class="viewer-prompt" id="viewer-prompt"></p>
+        <ul class="viewer-refs" id="viewer-refs" aria-label="Reference images" hidden></ul>
         <p class="viewer-error" id="viewer-error" hidden></p>
         <dl class="specs" id="viewer-specs"></dl>
       </div>

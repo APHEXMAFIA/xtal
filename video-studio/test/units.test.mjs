@@ -143,10 +143,11 @@ test('error bodies become readable messages', () => {
 });
 
 test('normalizeStatus maps the documented shapes', () => {
-  assert.deepEqual(normalizeStatus({ status: 'completed', video: { url: 'https://cdn/x.mp4' } }), {
+  assert.deepEqual(normalizeStatus({ status: 'completed', video: { url: 'https://cdn/x.mp4' }, expires_at: '2026-11-13T00:00:00Z' }), {
     status: 'completed',
     videoUrl: 'https://cdn/x.mp4',
     error: null,
+    expiresAt: '2026-11-13T00:00:00Z',
     rawStatus: 'completed',
   });
   assert.equal(normalizeStatus({ status: 'failed', error: 'boom' }).error, 'boom');

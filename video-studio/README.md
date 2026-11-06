@@ -1,6 +1,11 @@
 # Video Studio
 
-A local web app for generating video with Higgsfield's **Wan 3.0 Prime** text-to-video model (`alibaba/wan-3.0-prime/text-to-video`). Write a prompt, pick length, aspect ratio, resolution and sound, and hit Generate. Jobs run in the background, and every finished video is downloaded to `outputs/` so it never depends on a CDN link that might expire.
+A local web app for generating video with Higgsfield's **Wan 3.0 Prime** model, in two modes:
+
+- **Text**: `alibaba/wan-3.0-prime/text-to-video`. A prompt is all it needs.
+- **Reference**: `alibaba/wan-3.0-prime/reference-to-video`. A prompt plus up to 10 of your images, which guide who or what appears and how it looks.
+
+Pick length, aspect ratio, resolution and sound, check the price on the Generate button, and go. Jobs run in the background, and every finished video is downloaded to `outputs/`. Higgsfield deletes its copy after seven days.
 
 It's self-contained: plain Node (20.8+, 22 LTS recommended), no `npm install`, no build step. It has nothing to do with the XTAL app around it and is excluded from its deploys.
 
@@ -32,7 +37,9 @@ Port 5150 is the default. If it's busy the next free port is used, unless you pi
 
 ## What it does
 
-- Every documented parameter: prompt, duration (2 to 30 s), resolution (480p, 720p, 1080p), aspect ratio (auto, 16:9, 4:3, 1:1, 3:4, 9:16), sound, deep thinking and seed.
+- Every documented parameter: prompt, duration (2 to 30 s), resolution (480p, 720p, 1080p), aspect ratio (auto, 16:9, 4:3, 1:1, 3:4, 9:16), sound, deep thinking and seed. In Reference mode, up to 10 images and prompt expansion too.
+- Reference images: pick them, drop them on the composer, or paste them. JPEG, PNG, WebP and GIF go straight up. Anything else your browser can open (HEIC photos in Safari, AVIF) is converted to JPEG first, and huge images are shrunk. Each image is uploaded to Higgsfield once, kept locally for thumbnails and reuse, and uploaded again automatically if Higgsfield's temporary copy has expired.
+- The price before you click. For Text it's Higgsfield's estimate for your account, discount included. For Reference it's the list price, $0.068, $0.14 or $0.28 per second at 480p, 720p or 1080p, before any discount. Failed and content-filtered generations aren't charged.
 - Several jobs at once. The server polls Higgsfield, not your browser, so you can close the tab. Jobs still running when you stop the server pick up again next time.
 - Live status in the page via Server-Sent Events, with elapsed time on every running job.
 - Saved videos stream locally with seeking, and download with a filename made from the prompt.
@@ -63,15 +70,16 @@ The server binds to `127.0.0.1` only. It refuses requests whose `Host` isn't loc
 ## Troubleshooting
 
 - **"Video Studio is already running with this data folder"**: a second copy would overwrite the first one's history, so it refuses to start. `npm start` opens the running one instead. If nothing is running (say, after a crash), delete `data/studio.lock`.
-- **"Lost the connection to Higgsfield while submitting… may still have been queued"**: the request may have reached Higgsfield before the connection dropped. Check your Higgsfield history before you generate again, or you could pay twice.
+- **Dropped connections while submitting**: every submit carries an `Idempotency-Key`, and a timeout, dropped connection or 5xx is retried with the same key, which Higgsfield answers with the original job instead of a second charge. Only if those retries also fail do you see "may still have been queued". Then check your Higgsfield history before generating again.
+- **Cancel isn't offered**: Higgsfield only cancels jobs that are still queued. Once one is rendering it will finish (and be charged) whatever you do.
 - **Behind a corporate proxy**: Node's built-in `fetch` ignores `HTTPS_PROXY` unless you opt in. On Node 22.21+ or 24, run `NODE_USE_ENV_PROXY=1 npm start`.
 - **A job stuck as "Generating" forever**: try Cancel job first. If Higgsfield never resolves it, Delete removes it from your history (it warns you that Higgsfield may still charge for it).
 
-## Assumptions to check
+## How it maps to Higgsfield's API
 
-Higgsfield's API docs weren't reachable when this was built, so a few details follow the model page and common queue conventions:
+Built against docs.higgsfield.ai (requests, polling, errors, idempotency, file uploads) and each model's `llms.txt`:
 
-- Status and cancel use the `status_url` and `cancel_url` returned on submit. If they're missing, the app falls back to `https://api.higgsfield.ai/requests/{request_id}/status` and `/cancel` (POST).
-- Cancelling may only work while a job is still queued. If Higgsfield refuses, the app shows its reason.
-
-If the first real generation fails in a way that points at either of these, the fix belongs in `lib/higgsfield.mjs`.
+- Submit `POST /alibaba/wan-3.0-prime/{text|reference}-to-video` with an `Idempotency-Key`; poll the returned `status_url` (2 s, backing off to 10 s with jitter); cancel with `POST cancel_url` while queued.
+- Reference images go through `POST /files/generate-upload-url`, then a `PUT` of the bytes to the presigned URL with the headers it came with (never the API key), then into `image_urls`.
+- Prices come from `POST /estimate/{model}`, falling back to the published per-second rates.
+- `403` means an empty balance or a disabled or expired key, `429` a full queue (the app shows the wait), and `423`/`503` a model that's blocked or not ready. Nothing is charged in any of those cases.

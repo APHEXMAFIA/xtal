@@ -105,8 +105,10 @@ test('config reports demo mode and the model schema', async () => {
   const config = await (await call(demo.url, 'GET', '/api/config')).json();
   assert.equal(config.demo, true);
   assert.equal(config.ready, true);
-  assert.equal(config.model.id, 'alibaba/wan-3.0-prime/text-to-video');
-  assert.deepEqual(config.model.fields.aspect_ratio.enum, ['adaptive', '16:9', '4:3', '1:1', '3:4', '9:16']);
+  assert.equal(config.model.modes.text.id, 'alibaba/wan-3.0-prime/text-to-video');
+  assert.equal(config.model.modes.reference.id, 'alibaba/wan-3.0-prime/reference-to-video');
+  assert.deepEqual(config.model.modes.text.fields.aspect_ratio.enum, ['adaptive', '16:9', '4:3', '1:1', '3:4', '9:16']);
+  assert.equal(config.model.modes.reference.fields.image_urls.max, 10);
 });
 
 test('a job runs to completion, is saved to disk, and streams with Range support', async () => {
@@ -168,19 +170,34 @@ test('a refused submit (no credits) returns a readable 502', async () => {
   const res = await call(demo.url, 'POST', '/api/jobs', { body: { ...VALID, prompt: 'x [credits]' } });
   assert.equal(res.status, 502);
   const body = await res.json();
-  assert.equal(body.upstreamStatus, 402);
-  assert.match(body.error, /Not enough Higgsfield credits/);
+  assert.equal(body.upstreamStatus, 403);
+  assert.match(body.error, /balance is too low/);
 });
 
-test('active jobs can be canceled but not deleted', async () => {
-  const { job } = await (await call(demo.url, 'POST', '/api/jobs', { body: { ...VALID, prompt: 'slow one [slow]', duration: 30 } })).json();
-  const del = await call(demo.url, 'DELETE', `/api/jobs/${job.id}`);
-  assert.equal(del.status, 409);
-  const cancel = await call(demo.url, 'POST', `/api/jobs/${job.id}/cancel`);
-  assert.equal(cancel.status, 200);
-  assert.equal((await cancel.json()).job.cancelRequested, true);
-  await waitFor(async () => (await jobById(demo.url, job.id))?.status === 'canceled');
-  assert.equal((await call(demo.url, 'DELETE', `/api/jobs/${job.id}`)).status, 200);
+test('queued jobs can be canceled but not deleted; rendering ones can be neither', async () => {
+  const s = await start({ demo: true, mockSpeed: 1, pollMs: 40 }); // [slow] stays queued ~6 s here
+  try {
+    const { job } = await (await call(s.url, 'POST', '/api/jobs', { body: { ...VALID, prompt: 'slow one [slow]', duration: 30 } })).json();
+    assert.equal((await call(s.url, 'DELETE', `/api/jobs/${job.id}`)).status, 409);
+    const cancel = await call(s.url, 'POST', `/api/jobs/${job.id}/cancel`);
+    assert.equal(cancel.status, 200);
+    assert.equal((await cancel.json()).job.cancelRequested, true);
+    await waitFor(async () => (await jobById(s.url, job.id))?.status === 'canceled');
+    assert.equal((await call(s.url, 'DELETE', `/api/jobs/${job.id}`)).status, 200);
+  } finally {
+    await s.studio.close();
+  }
+  // Once rendering, Higgsfield refuses cancellation; the studio says so up front.
+  const r = await start({ demo: true, mockSpeed: 40 });
+  try {
+    const { job } = await (await call(r.url, 'POST', '/api/jobs', { body: { ...VALID, prompt: 'rendering [slow]', duration: 30 } })).json();
+    await waitFor(async () => (await jobById(r.url, job.id))?.status === 'in_progress');
+    const refused = await call(r.url, 'POST', `/api/jobs/${job.id}/cancel`);
+    assert.equal(refused.status, 409);
+    assert.match((await refused.json()).error, /once it has started rendering/);
+  } finally {
+    await r.studio.close();
+  }
 });
 
 test('invalid input is rejected with per-field errors before anything is submitted', async () => {
@@ -630,4 +647,151 @@ test('extra hosts can be allowed programmatically for a trusted proxy, without d
   } finally {
     await s.studio.close();
   }
+});
+
+// ------------------------------------------------------------------ reference images
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+function upload(base, bytes, { type = 'image/png', name = 'ref.png' } = {}) {
+  return fetch(`${base}/api/uploads`, {
+    method: 'POST',
+    headers: { 'x-studio': '1', 'content-type': type, 'x-filename': encodeURIComponent(name) },
+    body: bytes,
+  });
+}
+
+test('reference images upload once, are served locally, and are checked by their bytes', async () => {
+  const res = await upload(demo.url, PNG, { name: 'my photo.png' });
+  assert.equal(res.status, 201);
+  const { upload: up } = await res.json();
+  assert.equal(up.name, 'my photo.png');
+  assert.equal(up.contentType, 'image/png');
+  const img = await call(demo.url, 'GET', up.url);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  assert.equal(Buffer.from(await img.arrayBuffer()).equals(PNG), true);
+
+  const again = await (await upload(demo.url, PNG, { name: 'same bytes.png' })).json();
+  assert.equal(again.upload.id, up.id, 'identical bytes reuse the existing upload');
+
+  assert.equal((await upload(demo.url, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'), { type: 'image/png' })).status, 415);
+  assert.equal((await upload(demo.url, Buffer.alloc(0))).status, 400);
+  assert.equal((await upload(demo.url, Buffer.alloc(20 * 1024 * 1024 + 1, 1))).status, 413);
+  const noHeader = await fetch(`${demo.url}/api/uploads`, { method: 'POST', headers: { 'content-type': 'image/png' }, body: PNG });
+  assert.equal(noHeader.status, 403, 'uploads need the same CSRF header as everything else');
+});
+
+test('a reference job sends the uploaded image URLs to reference-to-video', async () => {
+  const log = [];
+  const uploadsSeen = [];
+  const factory = () => ({
+    ...fakeClientFactory(log)({ key: 'k:s' }),
+    async uploadImage(bytes, type) {
+      uploadsSeen.push({ size: bytes.length, type });
+      return `https://cdn.example/ref-${uploadsSeen.length}.png`;
+    },
+    async checkUrl() {
+      return true;
+    },
+    async estimate() {
+      return { usd: 1.19, discountPct: 15, source: 'account' };
+    },
+  });
+  const modelsSeen = [];
+  const recording = (opts) => {
+    const c = factory(opts);
+    const submit = c.submit;
+    c.submit = (modelId, input, extra) => {
+      modelsSeen.push({ modelId, extra });
+      return submit(modelId, input, extra);
+    };
+    return c;
+  };
+  const s = await start({ key: 'k:s', clientFactory: recording });
+  try {
+    const { upload: up } = await (await upload(s.url, PNG)).json();
+    assert.equal(uploadsSeen.length, 1);
+
+    const missing = await call(s.url, 'POST', '/api/jobs', { body: { ...VALID, mode: 'reference' } });
+    assert.equal(missing.status, 400);
+    assert.match((await missing.json()).error, /at least one reference image/);
+    const unknown = await call(s.url, 'POST', '/api/jobs', { body: { ...VALID, mode: 'reference', references: ['00000000-0000-0000-0000-000000000000'] } });
+    assert.equal(unknown.status, 400);
+    const tooMany = await call(s.url, 'POST', '/api/jobs', {
+      body: { ...VALID, mode: 'reference', references: Array.from({ length: 11 }, (_, i) => `00000000-0000-0000-0000-0000000000${String(i).padStart(2, '0')}`) },
+    });
+    assert.equal(tooMany.status, 400);
+
+    const res = await call(s.url, 'POST', '/api/jobs', { body: { ...VALID, mode: 'reference', references: [up.id], prompt_extend: true } });
+    assert.equal(res.status, 201);
+    const { job } = await res.json();
+    assert.equal(job.mode, 'reference');
+    assert.equal(job.model, 'alibaba/wan-3.0-prime/reference-to-video');
+    assert.deepEqual(job.references, [{ id: up.id, name: up.name, url: up.url }]);
+    assert.equal(job.estimateUsd, 1.19);
+    const sent = log.at(-1).input;
+    assert.deepEqual(sent.image_urls, ['https://cdn.example/ref-1.png']);
+    assert.equal(sent.prompt_extend, true);
+    assert.equal('references' in sent, false, 'upload ids never reach Higgsfield');
+    assert.equal(modelsSeen.at(-1).modelId, 'alibaba/wan-3.0-prime/reference-to-video');
+    assert.match(modelsSeen.at(-1).extra.idempotencyKey, /^[0-9a-f-]{36}$/);
+
+    // Text mode never sends reference-only fields.
+    await call(s.url, 'POST', '/api/jobs', { body: { ...VALID, references: [up.id], prompt_extend: true } });
+    assert.equal('image_urls' in log.at(-1).input, false);
+    assert.equal('prompt_extend' in log.at(-1).input, false);
+  } finally {
+    await s.studio.close();
+  }
+});
+
+test('an expired Higgsfield copy of a reference is uploaded again before generating', async () => {
+  const dir = await tmp();
+  let uploadsDone = 0;
+  const factory = () => ({
+    ...fakeClientFactory([])({ key: 'k:s' }),
+    async uploadImage() {
+      uploadsDone += 1;
+      return `https://cdn.example/ref-${uploadsDone}.png`;
+    },
+    async checkUrl(url) {
+      return url !== 'https://cdn.example/ref-1.png'; // the first copy has expired
+    },
+  });
+  let s = await start({ dir, key: 'k:s', clientFactory: factory });
+  const { upload: up } = await (await upload(s.url, PNG)).json();
+  await s.studio.close();
+  const indexFile = path.join(dir, 'data', 'uploads.json');
+  const index = JSON.parse(await readFile(indexFile, 'utf8'));
+  index.uploads[0].uploadedAt = '2020-01-01T00:00:00.000Z';
+  const { writeFile } = await import('node:fs/promises');
+  await writeFile(indexFile, JSON.stringify(index));
+  s = await start({ dir, key: 'k:s', clientFactory: factory });
+  try {
+    const res = await call(s.url, 'POST', '/api/jobs', { body: { ...VALID, mode: 'reference', references: [up.id] } });
+    assert.equal(res.status, 201);
+    assert.equal(uploadsDone, 2);
+  } finally {
+    await s.studio.close();
+  }
+});
+
+test('the estimate endpoint prices a generation without submitting it', async () => {
+  const res = await call(demo.url, 'POST', '/api/estimate', { body: { mode: 'reference', duration: 5, resolution: '1080p' } });
+  assert.equal(res.status, 200);
+  const est = await res.json();
+  assert.equal(est.usd, 1.4);
+  assert.equal((await call(demo.url, 'POST', '/api/estimate', { body: { mode: 'text', duration: 99, resolution: '1080p' } })).status, 400);
+});
+
+test('demo mode runs a reference job end to end', async () => {
+  const { upload: up } = await (await upload(demo.url, PNG)).json();
+  const { job } = await (await call(demo.url, 'POST', '/api/jobs', { body: { ...VALID, mode: 'reference', references: [up.id] } })).json();
+  const done = await waitFor(async () => {
+    const j = await jobById(demo.url, job.id);
+    return j?.saved ? j : null;
+  });
+  assert.equal(done.mode, 'reference');
+  assert.equal(done.references.length, 1);
 });

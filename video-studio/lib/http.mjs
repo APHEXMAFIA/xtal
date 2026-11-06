@@ -15,6 +15,9 @@ export const MIME = {
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
   '.mov': 'video/quicktime',
+  '.jpg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
 };
 
 const CSP = [
@@ -78,6 +81,20 @@ export async function readJson(req, limit = 64 * 1024) {
   } catch {
     throw new BodyError('Request body is not valid JSON.', 400);
   }
+}
+
+/** Read a raw (binary) request body, up to `limit` bytes. */
+export async function readRaw(req, limit) {
+  const declared = Number(req.headers['content-length']);
+  if (declared > limit) throw new BodyError('That file is too large (20 MB max).', 413);
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw new BodyError('That file is too large (20 MB max).', 413);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 /** Parse a single `bytes=` range. Returns null for "whole file", or {start,end}, or 'invalid'. */

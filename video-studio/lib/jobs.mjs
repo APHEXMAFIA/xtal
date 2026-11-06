@@ -100,25 +100,38 @@ export class JobManager extends EventEmitter {
     return job ? toPublic(job) : null;
   }
 
-  create(input) {
+  /**
+   * Submit a generation.
+   * @param {object} input  exactly what Higgsfield receives
+   * @param {{ mode?: string, modelId?: string, references?: object[], estimateUsd?: number|null }} [meta]
+   */
+  create(input, meta = {}) {
     if (this.#closed) return Promise.reject(new JobError('Video Studio is shutting down.', 503));
-    const work = this.#create(input);
+    const work = this.#create(input, meta);
     this.#creating.add(work);
     const done = () => this.#creating.delete(work);
     work.then(done, done);
     return work;
   }
 
-  async #create(input) {
+  async #create(input, { mode = 'text', modelId = this.modelId, references = [], estimateUsd = null } = {}) {
     const client = this.#client();
-    const submitted = await client.submit(this.modelId, input);
+    // One key per intended generation: retries after a dropped connection can't double-charge.
+    const idempotencyKey = randomUUID();
+    const submitted = await client.submit(modelId, input, { idempotencyKey });
     const now = new Date().toISOString();
     const job = {
       id: randomUUID(),
       requestId: submitted.requestId,
+      idempotencyKey,
       provider: client.provider,
-      model: this.modelId,
+      mode,
+      model: modelId,
       input,
+      references,
+      estimateUsd,
+      expiresAt: null,
+      polls: 0,
       status: 'queued',
       error: null,
       createdAt: now,
@@ -147,6 +160,9 @@ export class JobManager extends EventEmitter {
   async cancel(id) {
     const job = this.#require(id);
     if (isTerminal(job.status)) return toPublic(job);
+    if (job.status === 'in_progress') {
+      throw new JobError("Higgsfield can't cancel a video once it has started rendering. It'll finish on its own.", 409);
+    }
     await this.#client().cancel(job);
     if (!this.#jobs.has(id)) throw new JobError('That generation no longer exists.', 404);
     if (isTerminal(job.status)) return toPublic(job);
@@ -209,6 +225,13 @@ export class JobManager extends EventEmitter {
     this.#saveVideo(job);
   }
 
+  /** Upload ids any job still refers to (so they're never pruned). */
+  usedUploadIds() {
+    const ids = new Set();
+    for (const job of this.#jobs.values()) for (const ref of job.references ?? []) ids.add(ref.id);
+    return ids;
+  }
+
   /** Resolve with the absolute path of a saved video, only if a job owns that exact file. */
   mediaPath(fileName) {
     for (const job of this.#jobs.values()) {
@@ -260,12 +283,11 @@ export class JobManager extends EventEmitter {
     this.#pollTimers.set(job.id, timer);
   }
 
+  // Higgsfield's polling guidance: start around 2 s, back off by 1.5x to 10 s, add jitter.
   #nextDelay(job) {
     if (job.pollFailures > 0) return Math.min(60_000, this.pollMs * 2 ** Math.min(job.pollFailures, 5));
-    const age = Date.now() - Date.parse(job.createdAt);
-    if (age < 2 * 60_000) return this.pollMs;
-    if (age < 15 * 60_000) return this.pollMs * 2;
-    return Math.max(this.pollMs * 5, 15_000);
+    const base = Math.min(this.pollMs * 1.5 ** Math.min(job.polls ?? 0, 12), this.pollMs * 5);
+    return Math.round(base + Math.random() * Math.min(500, this.pollMs / 4));
   }
 
   async #poll(id) {
@@ -277,6 +299,7 @@ export class JobManager extends EventEmitter {
       const client = this.getClient();
       if (!client) throw new JobError("No API key, so this job can't be checked. Add the key to resume.", 503);
       const result = await client.getStatus(job);
+      job.polls = (job.polls ?? 0) + 1;
       job.pollFailures = 0;
       job.notFound = 0;
       job.pollError = null;
@@ -304,6 +327,7 @@ export class JobManager extends EventEmitter {
 
   #apply(job, result) {
     const { status } = result;
+    if (result.expiresAt) job.expiresAt = result.expiresAt;
     if (status === job.status && status !== 'completed') return;
     if (status === 'queued' || status === 'in_progress') {
       if (status === 'in_progress' && !job.startedAt) job.startedAt = new Date().toISOString();
@@ -496,7 +520,7 @@ function isAlive(pid) {
 }
 
 function signature(job) {
-  return JSON.stringify([job.status, job.error, job.pollError, job.startedAt, job.remoteVideoUrl, job.cancelRequested, job.finishedAt]);
+  return JSON.stringify([job.status, job.error, job.pollError, job.startedAt, job.remoteVideoUrl, job.cancelRequested, job.finishedAt, job.expiresAt]);
 }
 
 function isUsableRecord(job) {
@@ -524,8 +548,12 @@ function toPublic(job) {
     id: job.id,
     requestId: job.requestId,
     provider: job.provider,
+    mode: job.mode ?? 'text',
     model: job.model,
     input: job.input,
+    references: (job.references ?? []).map(({ id, name, url }) => ({ id, name, url })),
+    estimateUsd: job.estimateUsd ?? null,
+    expiresAt: job.expiresAt ?? null,
     status: job.status,
     error: job.error,
     createdAt: job.createdAt,
