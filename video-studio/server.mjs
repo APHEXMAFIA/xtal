@@ -174,7 +174,11 @@ export async function createStudio(options = {}) {
           input.image_urls = items.map((item) => item.publicUrl);
           references = items.map((item) => ({ id: item.id, name: item.name, url: `/media/uploads/${item.file}` }));
         }
-        const estimate = await estimateFor(mode, input);
+        // The price is a label, so never let a slow estimate hold up the submit.
+        const estimate = await Promise.race([
+          estimateFor(mode, input),
+          new Promise((resolve) => setTimeout(() => resolve({ usd: listPrice(input) }), 1500).unref()),
+        ]);
         const job = await manager.create(input, { mode: mode.key, modelId: mode.id, references, estimateUsd: estimate.usd });
         return sendJson(res, 201, { job });
       }
