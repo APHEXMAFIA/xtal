@@ -588,8 +588,12 @@ test('the CLI starts when launched through a symlinked folder', { skip: process.
     await waitFor(() => /http:\/\/127\.0\.0\.1:\d+|already running/.test(out), { timeout: 8000 });
     assert.match(out, /Video Studio/);
   } finally {
-    child.kill('SIGINT');
-    await new Promise((r) => child.once('exit', r));
+    // It may already have exited (the "already running" path); waiting for 'exit' then would hang.
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = new Promise((r) => child.once('exit', r));
+      child.kill('SIGINT');
+      await exited;
+    }
   }
 });
 
@@ -609,6 +613,20 @@ test('a saved file deleted by hand is noticed and fetched again', async () => {
     });
     assert.equal(healed.saveError, null);
     assert.equal((await call(s.url, 'GET', healed.videoUrl)).status, 200);
+  } finally {
+    await s.studio.close();
+  }
+});
+
+test('extra hosts can be allowed programmatically for a trusted proxy, without dropping the CSRF header check', async () => {
+  const s = await start({ demo: true, allowedHosts: ['studio.internal'] });
+  try {
+    assert.equal((await rawRequest(s.port, { headers: { host: 'studio.internal' } })).status, 200);
+    assert.equal((await rawRequest(s.port, { headers: { host: 'other.internal' } })).status, 421);
+    const json = JSON.stringify(VALID);
+    const headers = { host: 'studio.internal', 'content-type': 'application/json', 'content-length': Buffer.byteLength(json), origin: 'https://studio.internal' };
+    assert.equal((await rawRequest(s.port, { method: 'POST', path: '/api/jobs', headers, body: json })).status, 403);
+    assert.equal((await rawRequest(s.port, { method: 'POST', path: '/api/jobs', headers: { ...headers, 'x-studio': '1' }, body: json })).status, 201);
   } finally {
     await s.studio.close();
   }

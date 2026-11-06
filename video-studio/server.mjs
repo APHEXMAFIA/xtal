@@ -86,6 +86,12 @@ export async function createStudio(options = {}) {
 
   // ---- request guard: localhost only, no cross-site writes, no DNS rebinding
   let allowedHosts = new Set();
+  // Programmatic only (not a CLI flag): extra Host values to accept, e.g. a reverse proxy you run.
+  // '*' accepts any host and turns off DNS-rebinding protection; the custom-header CSRF check stays.
+  const extraHosts = options.allowedHosts === '*' ? [] : (options.allowedHosts ?? []).map((h) => String(h).toLowerCase());
+  const anyHost = options.allowedHosts === '*';
+  const hostOk = (h) => anyHost || allowedHosts.has(h);
+  const rejectedHosts = new Set();
   let closing = false;
   const guard = (req, res) => {
     if (closing) {
@@ -94,7 +100,11 @@ export async function createStudio(options = {}) {
       return false;
     }
     const host = String(req.headers.host || '').toLowerCase();
-    if (!allowedHosts.has(host)) {
+    if (!hostOk(host)) {
+      if (!rejectedHosts.has(host) && rejectedHosts.size < 20) {
+        rejectedHosts.add(host);
+        log(`refused a request for Host "${host}" (only localhost is allowed)`);
+      }
       sendError(res, 421, 'Video Studio only answers on localhost.');
       return false;
     }
@@ -104,7 +114,7 @@ export async function createStudio(options = {}) {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       const origin = req.headers.origin;
-      if (req.headers['x-studio'] !== '1' || (origin && !allowedHosts.has(origin.replace(/^http:\/\//, '')))) {
+      if (req.headers['x-studio'] !== '1' || (origin && !hostOk(origin.replace(/^https?:\/\//, '').toLowerCase()))) {
         sendError(res, 403, 'Request blocked: it did not come from the Video Studio page.');
         return false;
       }
@@ -249,7 +259,7 @@ export async function createStudio(options = {}) {
       }
     }
     const actual = server.address().port;
-    allowedHosts = new Set([`127.0.0.1:${actual}`, `localhost:${actual}`, `[::1]:${actual}`]);
+    allowedHosts = new Set([`127.0.0.1:${actual}`, `localhost:${actual}`, `[::1]:${actual}`, ...extraHosts]);
     const url = `http://127.0.0.1:${actual}`;
     await manager.setLockInfo({ url });
     return { port: actual, url };
