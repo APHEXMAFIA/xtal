@@ -179,22 +179,26 @@ export function createHiggsfieldClient({
     async submit(modelId, input, { idempotencyKey } = {}) {
       const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {};
       let data;
+      // Once any attempt may have reached Higgsfield, the outcome stays unknown until one answers.
+      let mayHaveLanded = false;
       for (let attempt = 0; ; attempt += 1) {
         try {
           data = await call('POST', `${base}/${modelId}`, input, { timeout: submitTimeoutMs, headers });
           break;
         } catch (err) {
           if (!(err instanceof UpstreamError)) throw err;
+          if (err.code === 'maybe_sent' || [500, 502, 504].includes(err.status)) mayHaveLanded = true;
           const transient = err.code === 'maybe_sent' || err.code === 'network' || err.status >= 500;
           if (transient && idempotencyKey && attempt < submitRetryDelaysMs.length) {
             await new Promise((r) => setTimeout(r, submitRetryDelaysMs[attempt]));
             continue;
           }
-          if (err.status) {
-            err.message = explainSubmitError(err.status, err.detail, { retryAfter: err.retryAfter });
-          } else if (err.code === 'maybe_sent') {
-            err.message = `Lost the connection to Higgsfield while submitting, and retrying didn't get an answer. The generation may still have been queued. ${UNKNOWN_OUTCOME_ADVICE}`;
+          if (mayHaveLanded && (transient || !err.status)) {
+            const last = err.status ? `HTTP ${err.status}` : err.message.replace(/^Couldn't reach Higgsfield \((.*)\)\.$/, '$1');
+            err.message = `Higgsfield never gave a clear answer to this submit (last error: ${last}), so the generation may already be queued. Press Generate again with exactly the same settings: the studio resends the same request, and Higgsfield returns the original job instead of charging twice (as long as the studio hasn't been restarted in between).`;
             err.code = 'unknown_outcome';
+          } else if (err.status) {
+            err.message = explainSubmitError(err.status, err.detail, { retryAfter: err.retryAfter });
           }
           throw err;
         }

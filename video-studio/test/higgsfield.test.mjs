@@ -104,7 +104,7 @@ test('submit errors are explained by status code', async () => {
     [429, { detail: { code: 'account_queue_full', message: 'Too many queued generations', retry_after_seconds: 30 } }, /queue is full. Wait 30 seconds.*Nothing was charged/],
     [423, { detail: 'blocked' }, /temporarily blocked/],
     [503, { detail: 'admission_control_unavailable' }, /not accepting jobs right now.*Nothing was charged/],
-    [500, { detail: 'boom' }, /having trouble/],
+    [500, { detail: 'boom' }, /may already be queued.*same settings/], // a 5xx is ambiguous per Higgsfield's docs
   ];
   for (const [status, body, pattern] of cases) {
     nextSubmit = [status, body];
@@ -136,8 +136,8 @@ test('a submit that may have reached Higgsfield is never reported as "couldn\'t 
   for (const model of ['alibaba/hang-up', 'alibaba/slow']) {
     await assert.rejects(client.submit(model, { prompt: 'x' }), (err) => {
       assert.equal(err.code, 'unknown_outcome', model);
-      assert.match(err.message, /may still have been queued/);
-      assert.match(err.message, /Check your Higgsfield history/);
+      assert.match(err.message, /may already be queued/);
+      assert.match(err.message, /same settings/);
       return true;
     });
   }
@@ -245,4 +245,24 @@ test('estimates read the account price, and fall back when only a description co
   assert.deepEqual(await client.estimate('m', { prompt: 'x' }), { usd: 1.19, discountPct: 15, source: 'account' });
   const fallback = await client.estimate('m', { prompt: 'x' });
   assert.equal(fallback.usd, null);
+});
+
+test('once any attempt may have landed, running out of retries still reports an unknown outcome', async () => {
+  const outcomes = [
+    () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+    },
+    () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+    },
+    () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+    },
+  ];
+  const client = createHiggsfieldClient({ key: KEY, base: 'https://api.higgsfield.ai', submitRetryDelaysMs: [1, 1], fetchImpl: async () => outcomes.shift()() });
+  await assert.rejects(client.submit('m', { prompt: 'x' }, { idempotencyKey: 'k' }), (err) => {
+    assert.equal(err.code, 'unknown_outcome');
+    assert.match(err.message, /ENOTFOUND/);
+    return true;
+  });
 });

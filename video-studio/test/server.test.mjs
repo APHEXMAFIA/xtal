@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { createStudio } from '../server.mjs';
+import { UpstreamError } from '../lib/higgsfield.mjs';
 
 for (const name of ['HF_KEY', 'HF_CREDENTIALS', 'HF_API_KEY', 'HF_API_SECRET']) delete process.env[name];
 
@@ -794,4 +795,159 @@ test('demo mode runs a reference job end to end', async () => {
   });
   assert.equal(done.mode, 'reference');
   assert.equal(done.references.length, 1);
+});
+
+// ------------------------------------------------------------------ second review regressions
+
+test('after an unknown outcome, the same request reuses its Idempotency-Key and is not tracked twice', async () => {
+  const keys = [];
+  let calls = 0;
+  const factory = () => ({
+    ...fakeClientFactory([])({ key: 'k:s' }),
+    async submit(_m, _input, { idempotencyKey }) {
+      keys.push(idempotencyKey);
+      calls += 1;
+      if (calls === 1) throw new UpstreamError('lost', { code: 'unknown_outcome' });
+      return { requestId: 'req-same', statusUrl: null, cancelUrl: null, status: 'queued', videoUrl: null, error: null };
+    },
+  });
+  const s = await start({ key: 'k:s', clientFactory: factory });
+  try {
+    assert.equal((await call(s.url, 'POST', '/api/jobs', { body: VALID })).status, 502);
+    const second = await call(s.url, 'POST', '/api/jobs', { body: VALID });
+    assert.equal(second.status, 201);
+    assert.equal(keys[0], keys[1], 'same key for the same request');
+    // Higgsfield replays the same request_id: still only one job.
+    const third = await call(s.url, 'POST', '/api/jobs', { body: { ...VALID, prompt: 'different' } });
+    assert.notEqual(keys[2], keys[0], 'a different request gets a fresh key');
+    assert.equal((await third.json()).job.id, (await second.json()).job.id, 'a replayed request_id maps to the existing job');
+    assert.equal((await (await call(s.url, 'GET', '/api/jobs')).json()).jobs.length, 1);
+  } finally {
+    await s.studio.close();
+  }
+});
+
+test('a 404 while polling keeps the job alive (e.g. after switching accounts) instead of failing it', async () => {
+  let status = 404;
+  const factory = () => ({
+    ...fakeClientFactory([])({ key: 'k:s' }),
+    async getStatus() {
+      if (status === 404) throw new UpstreamError('Not found', { status: 404 });
+      return { status: 'in_progress', videoUrl: null, error: null };
+    },
+  });
+  const s = await start({ key: 'k:s', clientFactory: factory, pollMs: 20 });
+  try {
+    const { job } = await (await call(s.url, 'POST', '/api/jobs', { body: VALID })).json();
+    await new Promise((r) => setTimeout(r, 1500));
+    const during = await jobById(s.url, job.id);
+    assert.equal(during.status, 'queued');
+    assert.match(during.pollError, /can't find this job with the current API key/);
+    status = 200;
+    const after = await waitFor(async () => {
+      const j = await jobById(s.url, job.id);
+      return j.status === 'in_progress' ? j : null;
+    }, { timeout: 70_000 });
+    assert.equal(after.pollError, null);
+  } finally {
+    await s.studio.close();
+  }
+});
+
+test('a video Higgsfield already deleted is not retried forever, and its dead link is not offered', async () => {
+  let fetches = 0;
+  const factory = () => ({
+    ...fakeClientFactory([])({ key: 'k:s' }),
+    async getStatus() {
+      return { status: 'completed', videoUrl: 'https://cdn.example/gone.mp4', error: null, expiresAt: '2020-01-01T00:00:00Z' };
+    },
+    async fetchVideo() {
+      fetches += 1;
+      return new Response('gone', { status: 403 });
+    },
+  });
+  const s = await start({ key: 'k:s', clientFactory: factory });
+  try {
+    const { job } = await (await call(s.url, 'POST', '/api/jobs', { body: VALID })).json();
+    const done = await waitFor(async () => {
+      const j = await jobById(s.url, job.id);
+      return j.saveError && !j.saving ? j : null;
+    });
+    assert.match(done.saveError, /deleted this video/);
+    assert.equal(done.expired, true);
+    assert.equal(done.videoUrl, null);
+    await new Promise((r) => setTimeout(r, 4500));
+    assert.equal(fetches, 1, 'no retries after expiry');
+  } finally {
+    await s.studio.close();
+  }
+});
+
+test('an unreadable upload index is set aside and rebuilt from the image files, not wiped', async () => {
+  const dir = await tmp();
+  const { writeFile } = await import('node:fs/promises');
+  let s = await start({ dir, demo: true, mockSpeed: 40 });
+  const { upload: up } = await (await upload(s.url, PNG)).json();
+  await s.studio.close();
+  await writeFile(path.join(dir, 'data', 'uploads.json'), '');
+  s = await start({ dir, demo: true, mockSpeed: 40 });
+  try {
+    const files = await readdir(path.join(dir, 'data'));
+    assert.ok(files.some((f) => f.startsWith('uploads.json.corrupt-')));
+    assert.equal((await call(s.url, 'GET', up.url)).status, 200, 'the image survived');
+    const res = await call(s.url, 'POST', '/api/jobs', { body: { ...VALID, mode: 'reference', references: [up.id] } });
+    assert.equal(res.status, 201, 'and is usable again');
+  } finally {
+    await s.studio.close();
+  }
+});
+
+test('identical images uploaded at the same time become one upload', async () => {
+  const s = await start({ demo: true, mockSpeed: 1 });
+  try {
+    const [a, b] = await Promise.all([upload(s.url, PNG, { name: 'a.png' }), upload(s.url, PNG, { name: 'b.png' })]);
+    assert.equal((await a.json()).upload.id, (await b.json()).upload.id);
+  } finally {
+    await s.studio.close();
+  }
+});
+
+test('a missing reference is named in the error, by position and id', async () => {
+  const { upload: up } = await (await upload(demo.url, PNG)).json();
+  const ghost = '11111111-2222-3333-4444-555555555555';
+  const res = await call(demo.url, 'POST', '/api/jobs', { body: { ...VALID, mode: 'reference', references: [up.id, ghost] } });
+  assert.equal(res.status, 400);
+  const body = await res.json();
+  assert.match(body.error, /Reference image 2 is no longer stored/);
+  assert.deepEqual(body.missing, [ghost]);
+});
+
+test('odd mode or resolution values are rejected, not crashed on', async () => {
+  for (const mode of ['__proto__', 'constructor', 'toString']) {
+    assert.equal((await call(demo.url, 'POST', '/api/jobs', { body: { ...VALID, mode } })).status, 400, mode);
+    assert.equal((await call(demo.url, 'POST', '/api/estimate', { body: { mode, duration: 5, resolution: '1080p' } })).status, 400, mode);
+  }
+  assert.equal((await call(demo.url, 'POST', '/api/estimate', { body: { mode: 'text', duration: 5, resolution: '__proto__' } })).status, 400);
+});
+
+test('changing the key drops cached prices from the previous account', async () => {
+  let price = 1.0;
+  const factory = () => ({
+    ...fakeClientFactory([])({ key: 'k:s' }),
+    async estimate() {
+      return { usd: price, discountPct: 0, source: 'account' };
+    },
+  });
+  const s = await start({ clientFactory: factory });
+  try {
+    await call(s.url, 'PUT', '/api/key', { body: { key: 'one:account' } });
+    const first = await (await call(s.url, 'POST', '/api/estimate', { body: { mode: 'text', duration: 5, resolution: '1080p' } })).json();
+    assert.equal(first.usd, 1.0);
+    price = 0.5;
+    await call(s.url, 'PUT', '/api/key', { body: { key: 'two:account' } });
+    const second = await (await call(s.url, 'POST', '/api/estimate', { body: { mode: 'text', duration: 5, resolution: '1080p' } })).json();
+    assert.equal(second.usd, 0.5);
+  } finally {
+    await s.studio.close();
+  }
 });

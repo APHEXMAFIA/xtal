@@ -3,8 +3,8 @@
 // if it has expired, the local copy is uploaded again.
 
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync, renameSync } from 'node:fs';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -12,11 +12,15 @@ const RECHECK_AFTER_MS = 30 * 60_000;
 const PRUNE_AFTER_MS = 14 * 24 * 60 * 60_000;
 
 export class UploadError extends Error {
-  constructor(message, status) {
+  constructor(message, status, extra = {}) {
     super(message);
     this.status = status;
+    Object.assign(this, extra);
   }
 }
+
+const FILE_PATTERN = /^([0-9a-f-]{36})\.(jpg|png|gif|webp)$/;
+const TYPE_BY_EXT = { jpg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' };
 
 /** Identify an image by its bytes, never by the name or the type the browser claims. */
 export function sniffImage(bytes) {
@@ -36,6 +40,7 @@ export class UploadStore {
   #items = new Map();
   #persistChain = Promise.resolve();
   #inflight = new Map(); // id -> promise of an upload to Higgsfield
+  #adding = new Map(); // sha256 -> promise of add(), so identical concurrent uploads share one record
 
   constructor({ dataDir, getClient, log = () => {} }) {
     this.dir = path.join(dataDir, 'uploads');
@@ -53,15 +58,46 @@ export class UploadStore {
           if (isUsable(item) && existsSync(path.join(this.dir, item.file))) this.#items.set(item.id, item);
         }
       } catch (err) {
-        this.log(`upload index was unreadable (${err.message}); starting a fresh one`);
+        // Never throw images away because the index broke: set it aside and rebuild from the files.
+        const backup = `${this.index}.corrupt-${Date.now()}`;
+        try {
+          renameSync(this.index, backup);
+        } catch {}
+        this.log(`upload index was unreadable (${err.message}); moved it to ${path.basename(backup)} and rebuilt it from the image files`);
       }
     }
-    // Files without an index entry are leftovers from a crash mid-write.
     for (const name of await readdir(this.dir).catch(() => [])) {
-      const id = name.split('.')[0];
-      if (!this.#items.has(id)) await rm(path.join(this.dir, name), { force: true });
+      const full = path.join(this.dir, name);
+      if (name.endsWith('.tmp')) {
+        await rm(full, { force: true }); // a write cut off by a crash
+        continue;
+      }
+      const match = FILE_PATTERN.exec(name);
+      if (!match || this.#items.has(match[1])) continue; // not ours, or already indexed
+      await this.#adopt(match[1], name, full).catch(() => {});
     }
     await this.#persist();
+  }
+
+  /** Re-index an image file that has no index entry (lost index); it's re-uploaded on next use. */
+  async #adopt(id, file, full) {
+    const info = await stat(full);
+    if (!info.isFile()) return;
+    const bytes = await readFile(full);
+    const kind = sniffImage(bytes);
+    if (!kind) return;
+    this.#items.set(id, {
+      id,
+      name: file,
+      file,
+      contentType: kind.contentType ?? TYPE_BY_EXT[path.extname(file).slice(1)],
+      bytes: bytes.length,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      createdAt: info.mtime.toISOString(),
+      lastUsedAt: info.mtime.toISOString(),
+      publicUrl: null,
+      uploadedAt: null,
+    });
   }
 
   get(id) {
@@ -83,8 +119,22 @@ export class UploadStore {
     if (!this.getClient()) throw new UploadError('No Higgsfield API key yet. Add one with the API key button.', 503);
 
     const sha256 = createHash('sha256').update(bytes).digest('hex');
+    // Two identical files picked together must end up as one record, not two.
+    if (this.#adding.has(sha256)) return this.#adding.get(sha256);
+    const work = this.#addNew(bytes, name, kind, sha256);
+    this.#adding.set(sha256, work);
+    try {
+      return await work;
+    } finally {
+      this.#adding.delete(sha256);
+    }
+  }
+
+  async #addNew(bytes, name, kind, sha256) {
     let item = [...this.#items.values()].find((i) => i.sha256 === sha256);
-    if (!item) {
+    if (item) {
+      item.lastUsedAt = new Date().toISOString();
+    } else {
       const id = randomUUID();
       item = {
         id,
@@ -94,6 +144,7 @@ export class UploadStore {
         bytes: bytes.length,
         sha256,
         createdAt: new Date().toISOString(),
+        lastUsedAt: new Date().toISOString(),
         publicUrl: null,
         uploadedAt: null,
       };
@@ -104,6 +155,7 @@ export class UploadStore {
       await this.#persist();
     }
     if (!item.publicUrl) await this.#upload(item);
+    else await this.#persist();
     return toPublic(item);
   }
 
@@ -112,11 +164,18 @@ export class UploadStore {
    * Returns the full records, in the order given.
    */
   async resolve(ids) {
-    const items = ids.map((id) => {
-      const item = this.#items.get(id);
-      if (!item) throw new UploadError('One of the reference images is gone. Remove it and add it again.', 400);
-      return item;
-    });
+    const missing = ids.map((id, i) => (this.#items.has(id) ? null : { id, position: i + 1 })).filter(Boolean);
+    if (missing.length) {
+      const which = missing.map((m) => m.position).join(', ');
+      throw new UploadError(
+        `Reference image${missing.length === 1 ? '' : 's'} ${which} ${missing.length === 1 ? 'is' : 'are'} no longer stored. Remove ${missing.length === 1 ? 'it' : 'them'} and add ${missing.length === 1 ? 'it' : 'them'} again.`,
+        400,
+        { missing: missing.map((m) => m.id) },
+      );
+    }
+    const items = ids.map((id) => this.#items.get(id));
+    const now = new Date().toISOString();
+    for (const item of items) item.lastUsedAt = now;
     await Promise.all(
       items.map(async (item) => {
         if (!item.publicUrl) return this.#upload(item);
@@ -129,14 +188,16 @@ export class UploadStore {
         }
       }),
     );
+    await this.#persist();
     return items.map((item) => ({ ...item }));
   }
 
-  /** Remove uploads that no job uses and that haven't been touched for two weeks. */
+  /** Remove uploads that no job uses and that nobody has added or used for two weeks. */
   async prune(usedIds) {
     let removed = 0;
     for (const item of [...this.#items.values()]) {
-      if (usedIds.has(item.id) || Date.now() - Date.parse(item.createdAt) < PRUNE_AFTER_MS) continue;
+      const lastUsed = Date.parse(item.lastUsedAt || item.createdAt);
+      if (usedIds.has(item.id) || Date.now() - lastUsed < PRUNE_AFTER_MS) continue;
       this.#items.delete(item.id);
       await rm(path.join(this.dir, item.file), { force: true });
       removed += 1;

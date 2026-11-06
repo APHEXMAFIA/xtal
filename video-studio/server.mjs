@@ -66,7 +66,8 @@ export async function createStudio(options = {}) {
 
   const uploads = new UploadStore({ dataDir, getClient: () => client, log });
   await uploads.init();
-  uploads.prune(manager.usedUploadIds()).catch(() => {});
+  // Never prune against a history that was just reset because jobs.json was unreadable.
+  if (!manager.recovered) uploads.prune(manager.usedUploadIds()).catch(() => {});
 
   // ---- price estimates: Higgsfield's estimate endpoint (your account's price), else list price
   const estimates = new Map();
@@ -75,14 +76,24 @@ export async function createStudio(options = {}) {
     if (!client?.estimate) return list;
     const cacheKey = `${mode.key}|${input.resolution}|${input.duration}`;
     const hit = estimates.get(cacheKey);
-    if (hit && Date.now() - hit.at < 10 * 60_000) return hit.value;
+    if (hit && Date.now() - hit.at < hit.ttl) return hit.value;
     let value = list;
+    let ttl = 10 * 60_000;
     try {
       const result = await client.estimate(mode.id, { prompt: 'estimate', duration: input.duration, resolution: input.resolution });
       if (result.usd !== null) value = { usd: result.usd, discountPct: result.discountPct, source: result.source };
-    } catch {}
-    estimates.set(cacheKey, { at: Date.now(), value });
+    } catch {
+      ttl = 30_000; // an error (bad key, network) shouldn't pin the list price for long
+    }
+    if (value.source === 'list') value = { ...value, accountDiscountPct: knownDiscount() };
+    estimates.set(cacheKey, { at: Date.now(), ttl, value });
     return value;
+  }
+
+  // The discount Higgsfield reported on any account estimate (Text mode), to mention next to list prices.
+  function knownDiscount() {
+    for (const { value } of estimates.values()) if (value.source === 'account' && value.discountPct) return value.discountPct;
+    return 0;
   }
 
   // ---- live updates (Server-Sent Events)
@@ -187,7 +198,7 @@ export async function createStudio(options = {}) {
         const body = await readJson(req, 4096);
         const mode = modeFor(body?.mode ?? 'text');
         const duration = Number(body?.duration);
-        if (!mode || !Number.isInteger(duration) || duration < 2 || duration > 30 || !LIST_PRICE_PER_SECOND[body?.resolution]) {
+        if (!mode || !Number.isInteger(duration) || duration < 2 || duration > 30 || !Object.hasOwn(LIST_PRICE_PER_SECOND, String(body?.resolution))) {
           return sendError(res, 400, 'Send mode, duration (2-30) and resolution.');
         }
         return sendJson(res, 200, await estimateFor(mode, { duration, resolution: body.resolution }));
@@ -244,6 +255,7 @@ export async function createStudio(options = {}) {
           log(key ? 'API key removed from .env (an environment variable still provides one)' : 'API key removed');
         }
         client = makeClient();
+        estimates.clear(); // prices belong to the account behind the key
         manager.retryAllSaves();
         const config = publicConfig();
         broadcast('config', config);
@@ -299,7 +311,8 @@ export async function createStudio(options = {}) {
   const server = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       if (res.headersSent) return res.destroy();
-      if (err instanceof BodyError || err instanceof JobError || err instanceof UploadError) return sendError(res, err.status, err.message);
+      if (err instanceof UploadError) return sendError(res, err.status, err.message, err.missing ? { missing: err.missing } : {});
+      if (err instanceof BodyError || err instanceof JobError) return sendError(res, err.status, err.message);
       if (err instanceof UpstreamError) {
         log(`upstream error: ${err.message}`);
         return sendError(res, 502, err.message, { upstreamStatus: err.status || null });

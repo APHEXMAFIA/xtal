@@ -15,7 +15,6 @@ export const isTerminal = (status) => TERMINAL.has(status);
 const MAX_VIDEO_BYTES = 4 * 1024 ** 3;
 const SAVE_RETRY_BASE_MS = 4000;
 const SAVE_RETRY_MAX_MS = 5 * 60_000;
-const NOT_FOUND_LIMIT = 8;
 
 const EXT_BY_TYPE = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' };
 
@@ -41,6 +40,9 @@ export class JobManager extends EventEmitter {
   #persistChain = Promise.resolve();
   #lockFile = null;
   #closed = false;
+  // Idempotency keys of submits whose outcome is unknown, by exact request. Pressing Generate again
+  // with the same settings reuses the key, so Higgsfield returns the original job instead of charging twice.
+  #pendingKeys = new Map();
 
   /**
    * @param {object} opts
@@ -78,7 +80,7 @@ export class JobManager extends EventEmitter {
       if (!isTerminal(job.status)) {
         this.#schedule(job, 500 + stagger);
         stagger += 250;
-      } else if (job.status === 'completed' && !job.file && job.remoteVideoUrl) {
+      } else if (job.status === 'completed' && !job.file && job.remoteVideoUrl && !isExpired(job)) {
         this.#saveVideo(job);
       }
     }
@@ -117,8 +119,20 @@ export class JobManager extends EventEmitter {
   async #create(input, { mode = 'text', modelId = this.modelId, references = [], estimateUsd = null } = {}) {
     const client = this.#client();
     // One key per intended generation: retries after a dropped connection can't double-charge.
-    const idempotencyKey = randomUUID();
-    const submitted = await client.submit(modelId, input, { idempotencyKey });
+    const intent = `${modelId}\n${JSON.stringify(input)}`;
+    const pending = this.#pendingKeys.get(intent);
+    const idempotencyKey = pending && Date.now() - pending.at < 60 * 60_000 ? pending.key : randomUUID();
+    let submitted;
+    try {
+      submitted = await client.submit(modelId, input, { idempotencyKey });
+    } catch (err) {
+      if (err?.code === 'unknown_outcome') this.#pendingKeys.set(intent, { key: idempotencyKey, at: pending?.at ?? Date.now() });
+      else this.#pendingKeys.delete(intent);
+      throw err;
+    }
+    this.#pendingKeys.delete(intent);
+    const existing = [...this.#jobs.values()].find((j) => j.requestId === submitted.requestId);
+    if (existing) return toPublic(existing); // Higgsfield replayed a request we already track
     const now = new Date().toISOString();
     const job = {
       id: randomUUID(),
@@ -206,7 +220,7 @@ export class JobManager extends EventEmitter {
   /** Called when the key changes: anything that failed for lack of one gets another go. */
   retryAllSaves() {
     for (const job of this.#jobs.values()) {
-      if (job.status === 'completed' && !job.file && job.remoteVideoUrl && !this.#downloads.has(job.id)) this.retrySave(job.id);
+      if (job.status === 'completed' && !job.file && job.remoteVideoUrl && !isExpired(job) && !this.#downloads.has(job.id)) this.retrySave(job.id);
     }
     for (const job of this.#jobs.values()) {
       if (!isTerminal(job.status) && job.pollFailures > 0) this.#schedule(job, 200);
@@ -308,10 +322,10 @@ export class JobManager extends EventEmitter {
       job.pollFailures += 1;
       job.pollError = err?.message || 'Status check failed.';
       if (err?.status === 404) {
+        // Usually a different account's key: the job is still running (and paid for) on the original
+        // one. Keep checking, slowly, instead of declaring it failed.
         job.notFound += 1;
-        if (job.notFound >= NOT_FOUND_LIMIT) {
-          this.#finish(job, 'failed', 'Higgsfield no longer recognises this request (404).');
-        }
+        job.pollError = "Higgsfield can't find this job with the current API key (404). If you switched accounts, switch back and it resumes. Delete it if it's really gone.";
       } else if (err?.status === 401 || err?.status === 403) {
         job.pollError = 'Higgsfield rejected the API key while checking this job. Fix the key and it will resume.';
       }
@@ -337,6 +351,7 @@ export class JobManager extends EventEmitter {
     }
     if (status === 'completed') {
       if (!result.videoUrl) {
+        job.localFailure = true; // our verdict, not Higgsfield's: it may still be charged
         this.#finish(job, 'failed', 'Higgsfield marked the job complete but sent no video URL.');
         return;
       }
@@ -403,6 +418,11 @@ export class JobManager extends EventEmitter {
     } catch (err) {
       await rm(tmp, { force: true }).catch(() => {});
       if (controller.signal.aborted || !this.#jobs.has(job.id) || this.#closed) return;
+      if (isExpired(job)) {
+        job.saveError = `Higgsfield deleted this video on ${new Date(job.expiresAt).toLocaleString()}, before it could be saved.`;
+        this.log(`expired  ${short(job)}  Higgsfield's copy is gone; nothing left to download`);
+        return;
+      }
       job.saveError = `Couldn't save the video locally: ${err?.message || err}`;
       // Keep trying with backoff: the CDN link may expire, the local copy is what matters.
       const delay = Math.min(SAVE_RETRY_BASE_MS * 2 ** (attempt - 1), SAVE_RETRY_MAX_MS);
@@ -456,6 +476,7 @@ export class JobManager extends EventEmitter {
       const jobs = Array.isArray(data?.jobs) ? data.jobs : [];
       return jobs.filter(isUsableRecord).map((job) => ({ pollFailures: 0, notFound: 0, ...job, saving: false }));
     } catch (err) {
+      this.recovered = true; // history was reset; callers shouldn't prune anything based on it
       const backup = `${this.file}.corrupt-${Date.now()}`;
       try {
         renameSync(this.file, backup);
@@ -519,6 +540,10 @@ function isAlive(pid) {
   }
 }
 
+function isExpired(job) {
+  return Boolean(job.expiresAt) && Date.parse(job.expiresAt) <= Date.now();
+}
+
 function signature(job) {
   return JSON.stringify([job.status, job.error, job.pollError, job.startedAt, job.remoteVideoUrl, job.cancelRequested, job.finishedAt, job.expiresAt]);
 }
@@ -543,7 +568,8 @@ function stripVolatile(job) {
 
 function toPublic(job) {
   const local = job.file ? `/media/${job.file}` : null;
-  const remote = typeof job.remoteVideoUrl === 'string' && job.remoteVideoUrl.startsWith('https://') ? job.remoteVideoUrl : null;
+  const remote =
+    typeof job.remoteVideoUrl === 'string' && job.remoteVideoUrl.startsWith('https://') && !isExpired(job) ? job.remoteVideoUrl : null;
   return {
     id: job.id,
     requestId: job.requestId,
@@ -567,6 +593,8 @@ function toPublic(job) {
     saveError: job.saveError,
     pollError: job.pollError,
     cancelRequested: Boolean(job.cancelRequested),
+    localFailure: Boolean(job.localFailure),
+    expired: isExpired(job),
     bytes: job.bytes ?? null,
   };
 }

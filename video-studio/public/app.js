@@ -453,7 +453,9 @@ function renderPrice() {
   els.generate.title =
     est.source === 'account'
       ? `Higgsfield's estimate for your account${est.discountPct ? `, after your ${est.discountPct}% discount` : ''}.`
-      : 'List price per second of video. Your account discount, if any, lowers it.';
+      : `List price for this length and resolution (Higgsfield doesn't estimate this mode).${
+          est.accountDiscountPct ? ` Your ${est.accountDiscountPct}% account discount probably applies too.` : ' Any account discount lowers it.'
+        }`;
 }
 
 // ------------------------------------------------------------------ reference images
@@ -486,8 +488,15 @@ function renderRefs() {
           overlay.innerHTML = '<span class="spinner" aria-hidden="true"></span>';
           overlay.append(Object.assign(document.createElement('span'), { className: 'visually-hidden', textContent: 'Uploading' }));
         } else {
-          overlay.textContent = 'Failed';
-          overlay.title = ref.error || '';
+          // A failed tile is a retry button (the original file is kept in memory).
+          const retry = document.createElement('button');
+          retry.type = 'button';
+          retry.className = 'ref-retry';
+          retry.textContent = ref.file ? 'Retry' : 'Failed';
+          retry.disabled = !ref.file;
+          retry.setAttribute('aria-label', `${ref.file ? 'Retry uploading' : 'Upload failed for'} reference ${index + 1} (${ref.name}): ${ref.error || ''}`);
+          retry.addEventListener('click', () => retryRef(ref));
+          overlay.append(retry);
         }
         li.append(overlay);
       }
@@ -496,8 +505,12 @@ function renderRefs() {
     }),
   );
   const count = state.refs.length;
-  els.refsCount.textContent = `${count} / ${MAX_REFS}`;
+  const uploading = state.refs.filter((r) => r.status === 'uploading').length;
+  const failed = state.refs.filter((r) => r.status === 'error').length;
+  els.refsCount.textContent = [uploading && `${uploading} uploading`, failed && `${failed} failed`, `${count} / ${MAX_REFS}`].filter(Boolean).join(' · ');
+  const dropzoneHadFocus = document.activeElement === els.dropzone;
   els.dropzone.hidden = count >= MAX_REFS;
+  if (dropzoneHadFocus && els.dropzone.hidden) [...els.refsList.querySelectorAll('.ref-remove')].at(-1)?.focus();
 }
 
 function removeRef(key, index) {
@@ -527,14 +540,37 @@ async function addFiles(fileList) {
     return;
   }
   if (files.length > room) toast(`Only ${room} more image${room === 1 ? '' : 's'} fit; Higgsfield takes ${MAX_REFS} at most.`, { tone: 'bad' });
-  await Promise.all(files.slice(0, room).map(uploadFile));
+  const batch = files.slice(0, room);
+  await Promise.all(batch.map(uploadFile));
+  const ready = state.refs.filter((r) => r.status === 'ready').length;
+  const okCount = batch.length - state.refs.filter((r) => r.status === 'error' && batch.includes(r.file)).length;
+  if (okCount > 0) toast(`${okCount} reference image${okCount === 1 ? '' : 's'} added (${ready} of ${MAX_REFS}).`, { tone: 'ok', timeout: 3000 });
 }
 
 async function uploadFile(file) {
-  const ref = { key: crypto.randomUUID(), name: file.name || 'pasted image', preview: URL.createObjectURL(file), status: 'uploading' };
-  state.refs.push(ref);
+  const name = file.name || 'pasted image';
+  // Adding a file again replaces its failed tile instead of leaving that tile behind.
+  const failed = state.refs.find((r) => r.status === 'error' && r.name === name);
+  const ref = failed ?? { key: crypto.randomUUID(), name, status: 'uploading' };
+  if (ref.preview) URL.revokeObjectURL(ref.preview);
+  Object.assign(ref, { file, preview: URL.createObjectURL(file), status: 'uploading', error: null });
+  if (!failed) state.refs.push(ref);
   renderRefs();
   onComposerChange();
+  return sendRef(ref);
+}
+
+function retryRef(ref) {
+  if (!ref.file || ref.status === 'uploading') return;
+  ref.status = 'uploading';
+  ref.error = null;
+  renderRefs();
+  onComposerChange();
+  sendRef(ref);
+}
+
+async function sendRef(ref) {
+  const file = ref.file;
   try {
     const blob = await prepareImage(file);
     const res = await fetch('/api/uploads', {
@@ -551,7 +587,7 @@ async function uploadFile(file) {
       state.refs = state.refs.filter((r) => r !== ref);
       toast(`"${ref.name}" is already in the references.`, {});
     } else {
-      Object.assign(ref, { id: data.upload.id, url: data.upload.url, name: data.upload.name, status: 'ready' });
+      Object.assign(ref, { id: data.upload.id, url: data.upload.url, name: data.upload.name, status: 'ready', file: null });
     }
   } catch (err) {
     if (!state.refs.includes(ref)) return;
@@ -562,6 +598,11 @@ async function uploadFile(file) {
   }
   renderRefs();
   onComposerChange();
+}
+
+/** After a key is added, images that failed for lack of one go up on their own. */
+function retryFailedRefs() {
+  for (const ref of state.refs) if (ref.status === 'error' && ref.file) retryRef(ref);
 }
 
 /**
@@ -580,9 +621,20 @@ async function prepareImage(file) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(bitmap.width * scale);
   canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const encode = (type, quality) => new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+  // WebP keeps transparency (cut-out subjects stay cut out). Browsers that can't encode WebP
+  // hand back PNG instead, which is fine too if it fits.
+  let blob = await encode('image/webp', 0.92);
+  if (!blob || !['image/webp', 'image/png'].includes(blob.type) || blob.size > MAX_UPLOAD_BYTES) {
+    // JPEG has no alpha: paint transparent areas white rather than letting them turn black.
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    blob = await encode('image/jpeg', 0.92);
+  }
   bitmap.close?.();
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.92));
   if (!blob) throw new Error("Couldn't convert that image. Export it as JPEG or PNG and try again.");
   if (blob.size > MAX_UPLOAD_BYTES) throw new Error('That image is too large, even after shrinking it (20 MB max).');
   return blob;
@@ -593,12 +645,18 @@ async function verifyStoredRefs() {
   const ready = state.refs.filter((r) => r.status === 'ready' && r.id);
   if (!ready.length) return;
   const results = await Promise.all(ready.map((r) => fetch(`/api/uploads/${r.id}`).then((res) => res.status !== 404, () => true)));
-  const gone = new Set(ready.filter((_, i) => !results[i]).map((r) => r.key));
-  if (!gone.size) return;
-  state.refs = state.refs.filter((r) => !gone.has(r.key));
+  markRefsGone(ready.filter((_, i) => !results[i]).map((r) => r.id));
+}
+
+/** Flag references the server no longer has, so the user sees exactly which ones to replace. */
+function markRefsGone(ids) {
+  const gone = state.refs.filter((r) => r.id && ids.includes(r.id));
+  if (!gone.length) return;
+  for (const ref of gone) Object.assign(ref, { status: 'error', error: 'No longer stored. Remove it and add the image again.' });
   renderRefs();
   onComposerChange();
-  toast(`${gone.size} saved reference image${gone.size === 1 ? ' is' : 's are'} no longer stored and ${gone.size === 1 ? 'was' : 'were'} removed.`, {});
+  const positions = gone.map((r) => state.refs.indexOf(r) + 1).join(', ');
+  toast(`Reference image${gone.length === 1 ? '' : 's'} ${positions} ${gone.length === 1 ? 'is' : 'are'} no longer stored. Remove ${gone.length === 1 ? 'it' : 'them'} and add ${gone.length === 1 ? 'it' : 'them'} again.`, { tone: 'bad', timeout: 8000 });
 }
 
 function isValidSeed(raw) {
@@ -652,7 +710,7 @@ async function submit() {
       return;
     }
     if (state.refs.some((r) => r.status === 'error')) {
-      els.formError.textContent = 'Remove the images that failed to upload, or add them again.';
+      els.formError.textContent = 'Some images are marked Failed. Retry them, or remove them with ×.';
       return;
     }
     if (!v.references.length) {
@@ -685,7 +743,15 @@ function payloadFrom(v) {
 
 function valuesFromJob(job) {
   const { image_urls, ...input } = job.input;
-  return { ...input, mode: job.mode ?? 'text', references: job.references ?? [], seed: input.seed ?? null, prompt_extend: input.prompt_extend ?? false };
+  const reference = job.mode === 'reference';
+  return {
+    ...input,
+    mode: reference ? 'reference' : 'text',
+    // Loading a Text job's settings leaves the reference set you've been building alone.
+    references: reference ? job.references ?? [] : undefined,
+    seed: input.seed ?? null,
+    prompt_extend: reference ? input.prompt_extend ?? false : undefined,
+  };
 }
 
 async function queueJob(input, { fromViewer = false } = {}) {
@@ -702,6 +768,7 @@ async function queueJob(input, { fromViewer = false } = {}) {
     });
     return job;
   } catch (err) {
+    if (Array.isArray(err.data?.missing)) markRefsGone(err.data.missing);
     if (fromViewer) toast(err.message, { tone: 'bad', timeout: 8000 });
     else els.formError.textContent = err.message;
     if (err.status === 503) openKeyDialog();
@@ -892,6 +959,8 @@ function updateCard(card, job) {
   }
 
   const cancel = $('.card-cancel', card);
+  // Cancel disappears once rendering starts; don't strand keyboard focus on it.
+  if (document.activeElement === cancel && job.status !== 'queued') open.focus({ preventScroll: true });
   cancel.disabled = job.cancelRequested;
   cancel.textContent = job.cancelRequested ? 'Canceling…' : 'Cancel';
   cancel.setAttribute('aria-label', `Cancel: ${job.input.prompt.slice(0, 80)}`);
@@ -918,7 +987,7 @@ function describeState(job) {
       if (job.videoUrl) return { title: 'Loading preview…', sub: '', mono: false };
       return { title: job.saving ? 'Saving video…' : 'Video unavailable', sub: job.saveError || '', mono: false };
     case 'failed':
-      return { title: 'Failed', sub: `${job.error || 'Higgsfield reported a failure.'} Not charged.`, mono: false };
+      return { title: 'Failed', sub: `${job.error || 'Higgsfield reported a failure.'}${job.localFailure ? '' : ' Not charged.'}`, mono: false };
     case 'nsfw':
       return { title: 'Blocked by content filter', sub: 'Not charged. Rephrase the prompt (or swap a reference) and try again.', mono: false };
     case 'canceled':
@@ -1108,11 +1177,11 @@ function renderViewer({ autoplay = false } = {}) {
   els.viewerCancel.hidden = job.status !== 'queued';
   els.viewerCancel.disabled = job.cancelRequested;
   els.viewerCancel.textContent = job.cancelRequested ? 'Canceling…' : 'Cancel job';
-  els.viewerSave.hidden = !(job.status === 'completed' && !job.saved && !job.saving && job.saveError);
+  els.viewerSave.hidden = !(job.status === 'completed' && !job.saved && !job.saving && job.saveError && !job.expired);
   // Delete stays available for a job stuck in a running state; the confirm spells out the risk.
   els.viewerDelete.hidden = false;
   if (hadFocus instanceof HTMLElement && hadFocus.closest('.viewer-actions') && (hadFocus.hidden || hadFocus.disabled)) {
-    (active ? els.viewerCancel.disabled ? els.viewerCopy : els.viewerCancel : els.viewerAgain).focus();
+    [els.viewerCancel, els.viewerAgain, els.viewerReuse, els.viewerCopy].find((b) => !b.hidden && !b.disabled)?.focus();
   }
 }
 
@@ -1135,13 +1204,17 @@ function renderSpecs(job) {
     ['Deep thinking', i.enable_thinking ? 'On' : 'Off'],
     ['Seed', i.seed ?? 'Random'],
     ...(job.mode === 'reference' ? [['Prompt expansion', i.prompt_extend ? 'On' : 'Off']] : []),
-    ...(typeof job.estimateUsd === 'number' ? [['Estimated cost', job.status === 'failed' || job.status === 'nsfw' || job.status === 'canceled' ? 'Not charged' : `≈ ${formatUsd(job.estimateUsd)}`]] : []),
+    ...(typeof job.estimateUsd === 'number'
+      ? [['Estimated cost', (job.status === 'failed' && !job.localFailure) || job.status === 'nsfw' || job.status === 'canceled' ? 'Not charged' : `≈ ${formatUsd(job.estimateUsd)}`]]
+      : []),
     ['Created', new Date(job.createdAt).toLocaleString()],
   ];
   if (job.finishedAt) rows.push(['Render time', formatClock(Date.parse(job.finishedAt) - Date.parse(job.createdAt))]);
   if (job.bytes) rows.push(['File size', formatBytes(job.bytes)]);
   if (job.status === 'completed') rows.push(['Saved locally', job.saved ? 'Yes' : job.saving ? 'Saving…' : 'No']);
-  if (job.status === 'completed' && !job.saved && job.expiresAt) rows.push(['Higgsfield deletes it', new Date(job.expiresAt).toLocaleString()]);
+  if (job.status === 'completed' && !job.saved && job.expiresAt) {
+    rows.push([job.expired ? 'Deleted by Higgsfield' : 'Higgsfield deletes it', new Date(job.expiresAt).toLocaleString()]);
+  }
   rows.push(['Request ID', job.requestId, true]);
 
   els.viewerSpecs.replaceChildren(
@@ -1315,10 +1388,9 @@ els.keyRemove.addEventListener('click', async () => {
 function applyConfig(config) {
   const wasReady = state.config?.ready;
   state.config = config;
-  if (config.ready && !wasReady) {
-    state.estimates.clear();
-    verifyStoredRefs();
-  }
+  state.estimates.clear(); // a new key can mean a different account and price
+  if (config.ready) verifyStoredRefs(); // the server may have restarted with other uploads
+  if (config.ready && !wasReady) retryFailedRefs();
   refreshEstimate();
   els.demoBadge.hidden = !config.demo;
   els.demoNote.hidden = !config.demo;
@@ -1437,9 +1509,13 @@ window.addEventListener('drop', (event) => hasFiles(event) && event.preventDefau
 
 document.addEventListener('paste', (event) => {
   if (document.querySelector('dialog[open]')) return;
+  // Office, Numbers and Keynote put a picture of the selection next to the text. When pasting into
+  // a text field, the text is what was meant.
+  if (isTyping(event.target) && event.clipboardData?.getData('text/plain').trim()) return;
   const images = [...(event.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
   if (!images.length) return;
   event.preventDefault();
+  if (currentMode() !== 'reference') toast('Switched to Reference mode for the pasted image.', {});
   addFiles(images);
 });
 

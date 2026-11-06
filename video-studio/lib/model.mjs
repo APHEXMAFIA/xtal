@@ -42,11 +42,11 @@ export const LIST_PRICE_PER_SECOND = Object.freeze({ '480p': 0.068, '720p': 0.14
 export const IMAGE_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
 export function modeFor(key) {
-  return MODES[key] ?? null;
+  return typeof key === 'string' && Object.hasOwn(MODES, key) ? MODES[key] : null;
 }
 
 export function listPrice(input) {
-  const rate = LIST_PRICE_PER_SECOND[input.resolution] ?? LIST_PRICE_PER_SECOND['1080p'];
+  const rate = Object.hasOwn(LIST_PRICE_PER_SECOND, input.resolution) ? LIST_PRICE_PER_SECOND[input.resolution] : LIST_PRICE_PER_SECOND['1080p'];
   return Math.round(rate * input.duration * 1000) / 1000;
 }
 
