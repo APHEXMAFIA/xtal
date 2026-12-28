@@ -123,70 +123,66 @@ export function LiveTradeTicket({
     const token = ++generation.current;
     const intent = { tickerId: ticker.id, side, amount: atoms };
     try {
-      if (!quote) {
-        const result = localQuote(data.snapshot, intent);
-        if (!mounted.current || token !== generation.current) return;
-        if (!result.ok) {
-          setError(
-            tradeLimitMessage(result, side) ||
-              messages[result.code] ||
-              "This amount cannot be traded.",
-          );
-          if (["TICKER_UNAVAILABLE", "SEASON_CLOSED"].includes(result.code))
-            void session.refresh().catch(() => {});
-          return;
-        }
-        if (
-          result.ticker_id !== ticker.id ||
-          result.side !== side ||
-          result.amount !== atoms ||
-          result.season_id !== data.snapshot.season?.id
-        )
-          throw new WireError("UNAVAILABLE");
-        setQuote(result);
-      } else {
-        session.setBusy(true);
-        const baseline = data.snapshot.player.last_receipt_id;
-        setQuote(null);
-        try {
-          const result = await submitPreviewTrade(
-            {
-              quote: liveApi.quote,
-              trade: (i) =>
-                browserPendingTrades(data.snapshot.player.username).send(
-                  data.snapshot.season!.id,
-                  baseline,
-                  i,
-                  liveApi.trade,
-                ),
-            },
-            intent,
-            quote,
-            data.snapshot.season!.id,
-          );
-          if (result.kind === "moved") {
-            if (mounted.current) {
-              setQuote(result.quote.ok ? result.quote : null);
-              setError("Price moved, check the new quote");
-            }
-          } else if (mounted.current) {
-            setExecution(result.execution);
-            // After selling, a leftover amount larger than what is still held can't be sold again.
-            if (
-              side === "sell" &&
-              BigInt(atoms) > BigInt(result.execution.holding_coins)
-            )
-              setAmounts((old) => ({ ...old, sell: "" }));
+      // One press places the order. The estimate on screen sets the price the order is held to.
+      const current = quote ?? localQuote(data.snapshot, intent);
+      if (!current.ok) {
+        setError(
+          tradeLimitMessage(current, side) ||
+            messages[current.code] ||
+            "This amount cannot be traded.",
+        );
+        if (["TICKER_UNAVAILABLE", "SEASON_CLOSED"].includes(current.code))
+          void session.refresh().catch(() => {});
+        return;
+      }
+      if (
+        current.ticker_id !== ticker.id ||
+        current.side !== side ||
+        current.amount !== atoms ||
+        current.season_id !== data.snapshot.season?.id
+      )
+        throw new WireError("UNAVAILABLE");
+      session.setBusy(true);
+      const baseline = data.snapshot.player.last_receipt_id;
+      setQuote(null);
+      try {
+        const result = await submitPreviewTrade(
+          {
+            quote: liveApi.quote,
+            trade: (i) =>
+              browserPendingTrades(data.snapshot.player.username).send(
+                data.snapshot.season!.id,
+                baseline,
+                i,
+                liveApi.trade,
+              ),
+          },
+          intent,
+          current,
+          data.snapshot.season!.id,
+        );
+        if (result.kind === "moved") {
+          if (mounted.current) {
+            setQuote(result.quote.ok ? result.quote : null);
+            setError("Price moved. Nothing was traded, check the new estimate.");
           }
-          await session.refresh().catch(() => {});
-        } catch (e) {
-          if (e instanceof WireError && e.code === "OUTCOME_UNKNOWN") {
-            session.setUncertain({ baseline, intent });
-            setError(messages.OUTCOME_UNKNOWN);
-          } else throw e;
-        } finally {
-          session.setBusy(false);
+        } else if (mounted.current) {
+          setExecution(result.execution);
+          // After selling, a leftover amount larger than what is still held can't be sold again.
+          if (
+            side === "sell" &&
+            BigInt(atoms) > BigInt(result.execution.holding_coins)
+          )
+            setAmounts((old) => ({ ...old, sell: "" }));
         }
+        await session.refresh().catch(() => {});
+      } catch (e) {
+        if (e instanceof WireError && e.code === "OUTCOME_UNKNOWN") {
+          session.setUncertain({ baseline, intent });
+          setError(messages.OUTCOME_UNKNOWN);
+        } else throw e;
+      } finally {
+        session.setBusy(false);
       }
     } catch (e) {
       if (handleSession(e)) return;
@@ -403,9 +399,7 @@ export function LiveTradeTicket({
         >
           {pending
             ? "Placing order…"
-            : quote
-              ? `Confirm ${side}`
-              : `Review ${side}`}
+            : `${side === "buy" ? "Buy" : "Sell"} ${quote ? "at new price" : "now"}`}
         </button>
         <p className="disclosure">
           Estimates include the fee and price impact. Your order fills only if
