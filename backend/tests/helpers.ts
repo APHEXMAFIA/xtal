@@ -103,6 +103,7 @@ export const TEST_CONFIG: Record<string, number> = {
   COMEBACK_FLOOR_CASH: 1000,
   // School hours off by default in tests (school-hours.test.ts switches them on); production: 1, 465, 855, 31.
   SCHOOL_HOURS_ENABLED: 0, SCHOOL_CLOSE_START_MIN: 465, SCHOOL_CLOSE_END_MIN: 855, SCHOOL_DAYS: 31,
+  MAX_OPEN_PRICE_LINES: 5,
 };
 
 export async function wipe(c: pg.Client) {
@@ -117,7 +118,7 @@ export async function wipe(c: pg.Client) {
              public.tickers, public.seasons, public.invite_codes, public.profiles,
              xtal_private.admin_alerts, xtal_private.join_attempts,
              xtal_private.price_ticks, xtal_private.price_candles, xtal_private.leaderboard_cache,
-             xtal_private.engine_secret, xtal_private.engine_errors, xtal_private.job_heartbeat restart identity cascade;
+             xtal_private.engine_secret, xtal_private.engine_errors, xtal_private.job_heartbeat, xtal_private.price_lines restart identity cascade;
     alter table public.ledger enable trigger ledger_no_truncate;
     -- Staff identities and sessions reference auth.users; reset them so no leftover login blocks the delete.
     delete from xtal_private.operator_sessions;

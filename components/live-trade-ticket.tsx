@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useLiveMarket } from "./live-session";
+import { PriceLinesLink } from "./price-lines";
 import { useInterfacePreferences } from "./preferences-provider";
 import { cash, displayCoins, toAtoms } from "@/lib/live-display";
 import { formatAmount } from "@/lib/format";
@@ -412,6 +413,7 @@ export function LiveTradeTicket({
           the price stays within 2% of the estimate. No real money.
         </p>
       </form>
+      <PriceLinesLink ticker={ticker} />
       {session.uncertain && (
         <section className="uncertain-order">
           <p role="alert">{messages.OUTCOME_UNKNOWN}</p>

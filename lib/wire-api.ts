@@ -41,6 +41,14 @@ export const messages: Record<string, string> = {
   NOT_ELIGIBLE: "Your cash and coins are worth at least 10 XT, so there is nothing to top up.",
   ALREADY_CLAIMED: "You've already used today's top-up. The next one is after midnight Pacific.",
   COMEBACK_OFF: "Comeback cash is turned off right now.",
+  // Price lines.
+  LINES_OFF: "Price lines are turned off right now.",
+  LINE_LIMIT: "You already have as many open price lines as allowed. Cancel one first.",
+  LINE_WRONG_SIDE: "The price is already at or past that line. A take profit goes above the current price; a buy limit or stop-loss goes below it.",
+  LINE_NOT_FOUND: "That line is no longer open. It may have just filled.",
+  INVALID_PRICE: "Enter a price above zero with up to 4 decimal places.",
+  INVALID_AMOUNT: "That amount is not valid.",
+  INVALID_SIDE: "That type of order is not available.",
 };
 export const integer = (v: unknown): v is string =>
   typeof v === "string" && /^\d+$/.test(v);

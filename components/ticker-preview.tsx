@@ -7,6 +7,7 @@ import { Change, Price, TickerIdentity, Trend } from "./ticker-card";
 import { Icon } from "./icons";
 import Link from "next/link";
 import { ChartRangeControls } from "./chart-range";
+import { PriceLinesLink } from "./price-lines";
 import { useInterfacePreferences } from "./preferences-provider";
 import type { ChartRange } from "@/lib/chart";
 
@@ -263,6 +264,7 @@ export function TickerPreview({
                 No real money.
               </p>
             </form>
+            <PriceLinesLink ticker={ticker} />
           </section>
         )}
       </div>

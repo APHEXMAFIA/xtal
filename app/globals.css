@@ -2466,3 +2466,51 @@ body:has(.sidebar) .site-banner { margin-left:var(--sidebar-width); }
 .held-notice-card p { margin: 0 0 12px; font-size: 1.05rem; }
 .held-notice-card .button { width: 100%; margin-top: 10px; min-height: 48px; font-size: 1.05rem; }
 .held-notice-card .button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* Price lines: the panel on the coin page, the link in the trade box and the dashed lines on the coin chart. */
+.price-lines { margin-top:24px; padding:28px; border:1px solid var(--line); border-radius:var(--radius-card); scroll-margin-top:16px; min-width:0; }
+.price-lines h2 { font-size:18px; }
+.price-lines h3 { font-size:14px; }
+.price-lines-intro { margin-top:8px; font-size:13px; color:var(--muted); max-width:640px; }
+.price-lines-intro strong { color:var(--ink); }
+.price-lines-columns { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:32px; margin-top:20px; align-items:start; }
+.price-lines fieldset { border:0; margin:0; padding:0; min-width:0; }
+.line-kinds { display:grid; gap:8px; }
+.line-kinds legend { padding:0; }
+.line-kinds label { display:flex; align-items:flex-start; gap:10px; min-height:44px; padding:10px 12px; border:1px solid var(--line); border-radius:var(--radius-control); cursor:pointer; }
+.line-kinds label:has(input:checked) { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+.line-kinds input, .line-parts input { accent-color:var(--accent); margin:3px 0 0; }
+.line-kinds strong { display:block; font-size:13px; }
+.line-kinds small { display:block; margin-top:2px; font-size:12px; line-height:1.5; color:var(--muted); }
+.line-kinds + .field-label, .line-amount-label, .price-lines .line-parts { margin-top:18px; }
+.line-parts { display:flex; gap:8px; }
+.line-parts legend { padding:0; }
+.line-parts label { flex:1; display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:44px; border:1px solid var(--line); border-radius:var(--radius-control); font-size:13px; font-weight:700; cursor:pointer; }
+.line-parts label:has(input:checked) { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+.line-parts input { margin:0; }
+.line-summary { margin-top:14px; font-size:13px; font-weight:700; }
+.line-place { width:100%; margin-top:14px; }
+.line-notice { margin-top:8px; font-size:12px; }
+.line-list { list-style:none; margin:8px 0 0; padding:0; }
+.line-list li { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 0; border-top:1px solid var(--line); }
+.line-list li > div { min-width:0; overflow-wrap:anywhere; }
+.line-list strong { display:block; font-size:13px; font-variant-numeric:tabular-nums; }
+.line-list span { display:block; font-size:12px; color:var(--muted); line-height:1.6; }
+.line-name.buy_limit { color:var(--green); }
+.line-name.take_profit, .line-name.stop_loss { color:var(--red); }
+.line-elsewhere a { display:inline-flex; align-items:center; min-height:44px; margin-right:12px; }
+.line-list + h3, .line-book > .field-help + h3 { margin-top:24px; }
+.price-lines-link { margin-top:14px; font-size:12px; line-height:1.6; }
+.price-lines-link a { display:inline-flex; align-items:center; min-height:44px; margin-right:10px; font-weight:800; }
+.price-lines-link span { color:var(--muted); }
+/* Lines sit over the plot and never take the pointer, so hover, touch and keys still reach the chart. */
+.chart-price-line { position:absolute; left:0; right:0; height:0; border-top:1px dashed currentColor; pointer-events:none; }
+.chart-price-line.buy_limit { color:var(--green); }
+.chart-price-line.take_profit, .chart-price-line.stop_loss { color:var(--red); }
+.chart-price-line span { position:absolute; bottom:1px; padding:0 4px; border-radius:4px; background:var(--surface); font-size:11px; font-weight:750; line-height:1.45; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.chart-line-note { margin-top:8px; font-size:12px; color:var(--muted); }
+@media (max-width:900px) { .price-lines-columns { grid-template-columns:minmax(0,1fr); } }
+@media (max-width:700px) {
+  .price-lines { padding:20px 16px; }
+  .price-lines .amount-field input { font-size:22px; }
+}

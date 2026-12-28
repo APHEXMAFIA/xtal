@@ -3,18 +3,24 @@ import { useId, useMemo, useState } from "react";
 import { formatRoundedAmount } from "@/lib/format";
 import { nearestObservation, observationAtTime, type ChartObservation } from "@/lib/chart-display";
 import { PriceGraphic } from "./price-graphic";
+import type { LineMark } from "@/lib/price-lines";
 export function InteractiveChart({
   points,
   label,
   unit = "XT",
   direction = "neutral",
   stepped = false,
+  marks,
+  note,
 }: {
   points: ChartObservation[];
   label: string;
   unit?: string;
   direction?: string;
   stepped?: boolean;
+  /** Open price lines, already placed on this chart's scale. Drawn over the plot without taking pointer events. */
+  marks?: LineMark[];
+  note?: string;
 }) {
   const id = useId().replace(/:/g, ""),
     [active, setActive] = useState<string | null>(null);
@@ -144,9 +150,15 @@ export function InteractiveChart({
             </>
           )}
         </svg>
+        {marks?.map((m) => (
+          <span key={m.id} className={`chart-price-line ${m.kind}`} style={{ top: `${(m.y / 80) * 100}%` }} aria-hidden="true">
+            <span style={{ left: `${m.column * 34}%` }}>{m.label}</span>
+          </span>
+        ))}
         {readout && <span className="chart-selected-dot" aria-hidden="true" style={{left:`${readout.x / 320 * 100}%`,top:`${readout.y / 80 * 100}%`}} />}
         </div>
       </div>
+      {note && <p className="chart-line-note">{note}</p>}
     </div>
   );
 }

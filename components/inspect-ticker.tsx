@@ -7,6 +7,7 @@ import { AfterHoursBadge } from "./after-hours-badge";
 import { AccountControl } from "./account-control";
 import { Price, Change, Trend } from "./ticker-card";
 import { ChartRangeControls } from "./chart-range";
+import { PriceLinesPanel, PriceLinesProvider } from "./price-lines";
 import type { MarketTicker } from "@/lib/market";
 import type { ChartRange } from "@/lib/chart";
 export function InspectTicker({
@@ -47,7 +48,7 @@ export function InspectTicker({
           ← Back to Market
         </Link>
         {ticker ? (
-          <>
+          <PriceLinesProvider key={ticker.id} ticker={ticker} preview={preview}>
             <div className="inspect-heading">
               <div>
                 <h1>{ticker.symbol}</h1>
@@ -82,7 +83,8 @@ export function InspectTicker({
                   : "Prices from the current season."}
               </p>
             </section>
-          </>
+            <PriceLinesPanel ticker={ticker} />
+          </PriceLinesProvider>
         ) : (
           <section className="empty-state">
             <h1>Ticker unavailable</h1>

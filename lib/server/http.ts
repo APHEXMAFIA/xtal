@@ -11,6 +11,7 @@ const BUSINESS_CODES = new Set([
   'TICKER_PAUSED', 'SELL_COOLDOWN', 'INVALID_REQUEST_ID', 'REQUEST_ID_REUSED', 'REQUEST_ABANDONED',
   'INVALID_REQUEST', 'PLAYER_UNAVAILABLE', 'UNBLOCK_FIRST', 'LIMIT_REACHED',
   'NOT_ELIGIBLE', 'ALREADY_CLAIMED', 'COMEBACK_OFF',
+  'LINES_OFF', 'LINE_LIMIT', 'LINE_WRONG_SIDE', 'LINE_NOT_FOUND', 'INVALID_PRICE',
 ]);
 
 // SQLSTATE of xtal_private.raise_code: a deliberate rejection. Raising aborts the RPC's transaction, so nothing committed.

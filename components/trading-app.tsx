@@ -16,6 +16,7 @@ import { AfterHoursBadge } from "./after-hours-badge";
 import { Icon } from "./icons";
 import { TickerCard } from "./ticker-card";
 import { TickerPreview } from "./ticker-preview";
+import { PriceLinesProvider } from "./price-lines";
 import {
   filterTickers,
   type MarketFilter,
@@ -498,19 +499,22 @@ export function TradingApp({
         </main>
       </div>
       {selected && (
-        <TickerPreview
-          key={selected.ticker.id}
-          ticker={
-            tickers.find((t) => t.id === selected.ticker.id) || {
-              ...selected.ticker,
-              status: "unavailable",
+        // The dialog's chart and trade box share one read of the coin's price lines.
+        <PriceLinesProvider key={selected.ticker.id} ticker={tickers.find((t) => t.id === selected.ticker.id) ?? selected.ticker} preview={preview}>
+          <TickerPreview
+            key={selected.ticker.id}
+            ticker={
+              tickers.find((t) => t.id === selected.ticker.id) || {
+                ...selected.ticker,
+                status: "unavailable",
+              }
             }
-          }
-          trigger={selected.trigger}
-          initialSide={selected.initialSide}
-          preview={preview}
-          onClose={() => setSelected(null)}
-        />
+            trigger={selected.trigger}
+            initialSide={selected.initialSide}
+            preview={preview}
+            onClose={() => setSelected(null)}
+          />
+        </PriceLinesProvider>
       )}
     </div>
   );
