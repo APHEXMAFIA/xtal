@@ -87,7 +87,7 @@
     } else { current = null; add(event.type, event.text); }
   }
 
-  const post = (path, data, signal) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data), signal });
+  const post = (path, data, signal) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-viewer-token': location.hash.slice(1) }, body: JSON.stringify(data), signal });
 
   async function send(message) {
     add('you', message);
@@ -128,7 +128,8 @@
   });
   $('reset').addEventListener('click', async () => {
     if (running) return;
-    await post('/reset', {});
+    const response = await post('/reset', {});
+    if (!response.ok) return add('error', await response.text() || 'Could not start a new chat.');
     log.replaceChildren();
     total = { input: 0, output: 0, cached: 0 };
     $('usage').textContent = '';

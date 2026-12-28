@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A page on this computer only, showing what Claude is thinking and doing as it plays XTAL.
-//   npm run view      then open http://127.0.0.1:4545
+//   npm run view      then open the link it prints
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { parseEnv } from 'node:util';
@@ -11,6 +12,14 @@ import { Xtal, fromEnv } from './xtal.ts';
 const PORT = Number(process.env.VIEWER_PORT) || 4545;
 const HOSTS = [`127.0.0.1:${PORT}`, `localhost:${PORT}`];
 const page = new URL('../viewer.html', import.meta.url);
+// New on every start and printed only in this terminal. The page reads it from the part of its address after #,
+// which the browser never sends on its own, so fetching the page does not reveal it.
+const TOKEN = randomBytes(24).toString('base64url');
+
+function hasToken(request: IncomingMessage): boolean {
+  const sent = Buffer.from(String(request.headers['x-viewer-token'] ?? ''));
+  return sent.length === TOKEN.length && timingSafeEqual(sent, Buffer.from(TOKEN));
+}
 
 /** Read on every message, so a key typed into mcp/.env works without a restart. Real environment variables win. */
 function settings(): NodeJS.ProcessEnv {
@@ -81,8 +90,8 @@ async function chat(request: IncomingMessage, response: ServerResponse) {
 
 createServer((request, response) => {
   void (async () => {
-    // Only this computer's own page may talk to us: other websites can reach localhost from your browser,
-    // and a request here spends API credit and can trade.
+    // A request here spends API credit and can trade. Host and Origin keep other websites out of your browser;
+    // the token keeps out other programs and accounts on this computer.
     const host = request.headers.host ?? '';
     if (!HOSTS.includes(host)) return response.writeHead(403).end();
     if (request.method === 'GET' && request.url === '/') {
@@ -94,6 +103,7 @@ createServer((request, response) => {
     }
     if (request.method !== 'POST') return response.writeHead(404).end();
     if (request.headers.origin !== `http://${host}` || !request.headers['content-type']?.startsWith('application/json')) return response.writeHead(403).end();
+    if (!hasToken(request)) return response.writeHead(401).end('Open the link printed where the viewer is running (it ends in # and a code).');
     if (request.url === '/chat') return chat(request, response);
     if (request.url === '/reset') {
       if (busy) return response.writeHead(409).end();
@@ -106,4 +116,4 @@ createServer((request, response) => {
     if (!response.headersSent) response.writeHead(400);
     response.end();
   });
-}).listen(PORT, '127.0.0.1', () => console.log(`Claude viewer: http://127.0.0.1:${PORT}`));
+}).listen(PORT, '127.0.0.1', () => console.log(`Claude viewer: http://127.0.0.1:${PORT}/#${TOKEN}`));

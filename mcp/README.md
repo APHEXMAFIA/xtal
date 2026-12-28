@@ -49,7 +49,7 @@ A page on your own computer where you give Claude orders and see its thinking, e
 came back. Add `ANTHROPIC_API_KEY` to `mcp/.env` next to your XTAL sign-in, then:
 
 ```bash
-npm run view            # then open http://127.0.0.1:4545
+npm run view            # then open the link it prints
 ```
 
 - Claude can only look until you tick **Allow real trades**.
@@ -57,7 +57,7 @@ npm run view            # then open http://127.0.0.1:4545
 - Each message costs API credit; the token count is at the top of the page.
 - The default model is `claude-opus-5-6` with summarized thinking (`CLAUDE_MODEL` changes it). The model returns a
   summary of its thinking, not the raw text.
-- The page answers only to this computer.
+- The page answers only to this computer, and only through the printed link: the code after `#` changes on every start.
 
 ## Write a bot
 
