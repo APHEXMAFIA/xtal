@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude plays XTAL</title>
+<style>
+  :root { color-scheme: light dark; --line: color-mix(in srgb, CanvasText 15%, transparent); --soft: color-mix(in srgb, CanvasText 6%, transparent); --dim: color-mix(in srgb, CanvasText 60%, transparent); }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; font: 15px/1.5 system-ui, sans-serif; }
+  header, form { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border-color: var(--line); }
+  header { border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header b { margin-right: auto; }
+  #status, #usage { color: var(--dim); font-size: 13px; }
+  main { flex: 1; overflow: auto; padding: 16px; }
+  #log { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+  .item { border-radius: 8px; padding: 8px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .you { align-self: flex-end; background: var(--soft); max-width: 85%; }
+  .thinking { border-left: 3px solid #8b5cf6; color: var(--dim); border-radius: 0; font-style: italic; }
+  .tool { border: 1px solid var(--line); font: 13px/1.5 ui-monospace, monospace; }
+  .tool summary { cursor: pointer; }
+  .tool pre { margin: 8px 0 0; max-height: 240px; overflow: auto; white-space: pre-wrap; }
+  .failed { border-color: #dc2626; }
+  .notice { color: var(--dim); font-size: 13px; }
+  .error { color: #dc2626; }
+  form { border-top: 1px solid var(--line); }
+  textarea { flex: 1; font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); resize: none; }
+  button { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--line); cursor: pointer; }
+</style>
+<header>
+  <b>Claude plays XTAL</b>
+  <span id="status">Ready</span>
+  <span id="usage"></span>
+  <label><input type="checkbox" id="trades"> Allow real trades</label>
+  <button type="button" id="reset">New chat</button>
+</header>
+<main><div id="log"><div class="item notice">Ask something like "What's the market doing?". Purple is Claude's thinking (a summary), boxes are the actions it takes.</div></div></main>
+<form id="form">
+  <textarea id="input" rows="2" placeholder="Tell Claude what to do…" aria-label="Message to Claude"></textarea>
+  <button id="send">Send</button>
+</form>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const log = $('log'), main = log.parentElement;
+  let running = null, current = null, tools = new Map(), total = { input: 0, output: 0, cached: 0 };
+
+  // Everything from Claude or the game is put on the page as text, never as HTML.
+  function add(kind, text = '', tag = 'div') {
+    const near = main.scrollHeight - main.scrollTop - main.clientHeight < 80;
+    const el = document.createElement(tag);
+    el.className = 'item ' + kind;
+    el.textContent = text;
+    log.append(el);
+    if (near) main.scrollTop = main.scrollHeight;
+    return el;
+  }
+  function stream(kind, text) {
+    if (!current || !current.classList.contains(kind)) current = add(kind);
+    const near = main.scrollHeight - main.scrollTop - main.clientHeight < 80;
+    current.textContent += text;
+    if (near) main.scrollTop = main.scrollHeight;
+  }
+  const pretty = (text) => { try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; } };
+
+  function show(event) {
+    if (event.type === 'thinking_start') { $('status').textContent = 'Thinking…'; current = null; }
+    else if (event.type === 'thinking') stream('thinking', event.text);
+    else if (event.type === 'text') { $('status').textContent = 'Writing…'; stream('answer', event.text); }
+    else if (event.type === 'tool') {
+      current = null;
+      $('status').textContent = 'Running ' + event.name + '…';
+      const box = add('tool', '', 'details');
+      const title = document.createElement('summary');
+      title.textContent = event.name + ' ' + JSON.stringify(event.input);
+      box.append(title);
+      tools.set(event.id, { box, title });
+    } else if (event.type === 'result') {
+      const { box, title } = tools.get(event.id);
+      title.textContent += event.ok ? '  ✓' : '  ✗';
+      if (!event.ok) box.classList.add('failed');
+      if (!event.ok || title.textContent.startsWith('place_trade')) box.open = true;
+      const out = document.createElement('pre');
+      out.textContent = pretty(event.text);
+      box.append(out);
+    } else if (event.type === 'usage') {
+      for (const key of ['input', 'output', 'cached']) total[key] += event[key];
+      $('usage').textContent = `tokens: ${total.input} in, ${total.cached} cached, ${total.output} out`;
+    } else { current = null; add(event.type, event.text); }
+  }
+
+  const post = (path, data, signal) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data), signal });
+
+  async function send(message) {
+    add('you', message);
+    current = null;
+    running = new AbortController();
+    $('send').textContent = 'Stop';
+    $('status').textContent = 'Working…';
+    try {
+      const response = await post('/chat', { message, allowTrades: $('trades').checked }, running.signal);
+      if (!response.ok) throw new Error(await response.text() || 'Request failed (' + response.status + ')');
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buffer = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const lines = (buffer + value).split('\n');
+        buffer = lines.pop();
+        for (const line of lines) if (line) show(JSON.parse(line));
+      }
+    } catch (error) {
+      add(running.signal.aborted ? 'notice' : 'error', running.signal.aborted ? 'Stopped.' : error.message);
+    }
+    running = null;
+    $('send').textContent = 'Send';
+    $('status').textContent = 'Ready';
+  }
+
+  $('form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (running) return running.abort();
+    const message = $('input').value.trim();
+    if (!message) return;
+    $('input').value = '';
+    send(message);
+  });
+  $('input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!running) $('form').requestSubmit(); }
+  });
+  $('reset').addEventListener('click', async () => {
+    if (running) return;
+    await post('/reset', {});
+    log.replaceChildren();
+    total = { input: 0, output: 0, cached: 0 };
+    $('usage').textContent = '';
+  });
+</script>
+</html>

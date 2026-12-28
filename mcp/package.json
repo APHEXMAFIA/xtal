@@ -10,9 +10,11 @@
     "start": "node src/server.ts",
     "test": "node --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "watch": "node examples/watch.ts"
+    "watch": "node examples/watch.ts",
+    "view": "node src/viewer.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@modelcontextprotocol/server": "^2.6.0",
     "zod": "^4.6.7"
   },

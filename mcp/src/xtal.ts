@@ -294,10 +294,12 @@ export class Xtal {
 
 /** A client from XTAL_USERNAME, XTAL_PASSWORD and XTAL_URL, read from the environment or mcp/.env. */
 export function fromEnv(env: NodeJS.ProcessEnv = process.env): Xtal {
-  try {
-    process.loadEnvFile(fileURLToPath(new URL('../.env', import.meta.url))); // real environment variables win
-  } catch {
-    // no mcp/.env
+  if (env === process.env) {
+    try {
+      process.loadEnvFile(fileURLToPath(new URL('../.env', import.meta.url))); // real environment variables win
+    } catch {
+      // no mcp/.env
+    }
   }
   const { XTAL_USERNAME: username, XTAL_PASSWORD: password, XTAL_URL: baseUrl } = env;
   if (!username || !password) throw new Error('Set XTAL_USERNAME and XTAL_PASSWORD (for example in mcp/.env).');
