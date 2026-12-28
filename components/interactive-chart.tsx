@@ -9,12 +9,15 @@ export function InteractiveChart({
   unit = "XT",
   direction = "neutral",
   stepped = false,
+  overlay,
 }: {
   points: ChartObservation[];
   label: string;
   unit?: string;
   direction?: string;
   stepped?: boolean;
+  /** Extra markers drawn over the plot, positioned in percent of it. */
+  overlay?: React.ReactNode;
 }) {
   const id = useId().replace(/:/g, ""),
     [active, setActive] = useState<string | null>(null);
@@ -144,6 +147,7 @@ export function InteractiveChart({
             </>
           )}
         </svg>
+        {overlay}
         {readout && <span className="chart-selected-dot" aria-hidden="true" style={{left:`${readout.x / 320 * 100}%`,top:`${readout.y / 80 * 100}%`}} />}
         </div>
       </div>
