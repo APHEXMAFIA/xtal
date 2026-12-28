@@ -116,4 +116,10 @@ createServer((request, response) => {
     if (!response.headersSent) response.writeHead(400);
     response.end();
   });
-}).listen(PORT, '127.0.0.1', () => console.log(`Claude viewer: http://127.0.0.1:${PORT}/#${TOKEN}`));
+})
+  .on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EADDRINUSE') throw error;
+    console.error(`Port ${PORT} is in use, probably by a viewer that is already running. Stop it with Ctrl-C in its terminal, or start this one with VIEWER_PORT=${PORT + 1} npm run view`);
+    process.exitCode = 1;
+  })
+  .listen(PORT, '127.0.0.1', () => console.log(`Claude viewer: http://127.0.0.1:${PORT}/#${TOKEN}`));
