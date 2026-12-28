@@ -396,7 +396,7 @@ const commands: Record<string, () => Promise<void>> = {
     } finally { await c.end(); }
   },
 
-  // jobs on | jobs off — schedule or remove the pg_cron jobs (season clock, invariants/reconcile, cleanup). The engine needs no job.
+  // jobs on | jobs off — schedule or remove the pg_cron jobs (engine every 15 s, season clock, invariants/reconcile, cleanup).
   async jobs() {
     if (args[1] !== 'on' && args[1] !== 'off') throw new Error('usage: jobs on|off');
     const c = await db();

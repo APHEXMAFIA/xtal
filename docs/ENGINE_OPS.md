@@ -6,19 +6,22 @@ retune and comeback floor section 17). It runs in production (`nabjcpynsvmafijkn
 
 ## What runs, and when
 
-- **No engine cron.** The market advances inside calls players already make:
+- **Engine job:** pg_cron runs `xtal_private.engine_tick()` every 15 seconds (`xtal-engine`,
+  `20261228050000_engine_always_on.sql`), so prices move with nobody online. The market also still advances inside calls
+  players make:
   - authenticated `get_market` polls (non-blocking try);
   - every trade (`execute_trade`) and comeback claim (`claim_comeback`), which wait up to 1 s for the engine lock so
     they act on an up-to-date price. If the lock isn't free in 1 s the call goes ahead at the current prices and one
     `engine_errors` row records the skipped advance.
 - **Steps:** 15-second steps tied to the database clock (`now()`); polling faster can't create more steps. After hours
-  (22:00-07:00 Los Angeles) only every 8th step is eligible.
-- **Quiet periods:** more than 20 missed steps (5 minutes) apply one catch-up instead, at most
-  `swing_catchup_cap_bps` per coin (500 = 5% since 3 Nov 2026; 20% before). Because the engine only moves when
-  someone polls, anything that must happen step by step (an event, a glide) only advances while players are online.
+  (22:00-07:00 Los Angeles) every step is still eligible, with the gentler after-hours odds and sizes.
+- **Gaps:** more than 20 missed steps (5 minutes), which now means the job was down, apply one catch-up instead, at
+  most `swing_catchup_cap_bps` per coin (500 = 5%).
+- **Database size:** every price change writes ledger rows, which are never deleted. With 4 live coins that is roughly
+  4 MB a day; the Supabase Free plan stops accepting writes at 500 MB.
 - **Events:** 5-8 a day between 08:00 and 21:00 Los Angeles, at most two per coin in opposite halves of the day, each
   announced 5 minutes ahead with the direction hidden (`get_market.events`, shown on the ticker cards).
-- **pg_cron jobs** (`jobs on`): `xtal-season-clock` at :01 hourly (the Sunday reset), `xtal-invariants` at :31 hourly
+- **pg_cron jobs** (`jobs on`): `xtal-engine` every 15 seconds, `xtal-season-clock` at :01 hourly (the Sunday reset), `xtal-invariants` at :31 hourly
   (reconcile), `xtal-cleanup` daily. The leaderboard refreshes lazily, at most once per 60 seconds, on read.
 
 ## School hours
@@ -87,7 +90,7 @@ npx tsx scripts/admin.ts engine set swing_catchup_cap_bps 500
 | Engine lock busy for 1 s | The trade, claim or read goes ahead without advancing; `engine_errors` shows `lock timeout`. | Nothing, unless it repeats: then look for a long-running transaction in `pg_stat_activity`. |
 | Reconcile finds a violation | `run_invariant_check` halts trading **and** turns the engine off, and writes an `invariant_violation` alert. | Read the alert (`alerts`). Fix the data with a reviewed SQL change, then `season resume` (which re-checks), then `engine on`. |
 | 20+ clients hit a due step | One call gets the lock and applies it; the rest return the current state. The unique key on engine ledger rows is the backstop. | Nothing. |
-| Nobody online for hours | The first call afterwards applies one catch-up, at most 5% per coin. | Nothing. |
+| Engine job stopped for hours | The first call afterwards applies one catch-up, at most 5% per coin. | Check `xtal-engine` in `cron.job` and `cron.job_run_details`. |
 | Clock goes backwards | `cur <= last_step_no`, so nothing happens until time catches up. | Nothing. |
 | Reset while advancing | Both take the same locks (season, then engine), so one waits for the other. | Nothing. |
 
