@@ -10,3 +10,6 @@ supabase/.temp
 supabase/.branches
 XTAL_ALL.md
 *.tsbuildinfo
+
+# Bot MCP server: runs on a player's own computer, not part of the website.
+mcp
