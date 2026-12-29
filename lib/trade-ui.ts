@@ -40,3 +40,24 @@ export function maxSellAtoms(snapshot: WireSnapshot, tickerId: string): string {
   }
   return low.toString();
 }
+
+/** Pure BigInt buy preset (percent of available cash, capped at the ticker's per-trade max). */
+export function buyPresetAtoms(snapshot: WireSnapshot, tickerId: string, percent: number): string {
+  const rawCash = snapshot.player.cash;
+  const ticker = snapshot.tickers.find(t => t.id === tickerId);
+  if (!rawCash || !ticker) return "0";
+  const available = BigInt(rawCash);
+  const cap = BigInt(ticker.max_trade_cash);
+  if (available <= 0n || cap <= 0n) return "0";
+  const share = percent >= 100 ? available : (available * BigInt(percent)) / 100n;
+  const amount = share > cap ? cap : share;
+  return amount > 0n ? amount.toString() : "0";
+}
+
+/** Pure BigInt sell preset (percent of held coins). */
+export function sellPresetAtoms(heldCoins: string, percent: number): string {
+  const held = BigInt(heldCoins);
+  if (held <= 0n) return "0";
+  const amount = percent >= 100 ? held : (held * BigInt(percent)) / 100n;
+  return amount > 0n ? amount.toString() : "0";
+}

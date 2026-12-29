@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { atomsToInput, maxSellAtoms, sellInputDisplay, tradeLimitMessage } from "../lib/trade-ui";
+import { atomsToInput, buyPresetAtoms, maxSellAtoms, sellInputDisplay, sellPresetAtoms, tradeLimitMessage } from "../lib/trade-ui";
 import { toAtoms } from "../lib/live-display";
 import { localQuote } from "../lib/trade-preview";
 import type { WireSnapshot } from "../lib/wire";
@@ -49,4 +49,25 @@ test("a 28 XT wallet cannot bypass a 13.75 XT per-trade cap; copy distinguishes 
   assert.deepEqual(sellInputDisplay("1234.5678"), { text: "1234.57", rounded: true });
   assert.deepEqual(sellInputDisplay("1"), { text: "1.00", rounded: false });
   assert.deepEqual(sellInputDisplay(""), { text: "", rounded: false });
+});
+
+test("quick buy presets use BigInt math and respect the per-trade cap", () => {
+  // player cash 2800 (28.00 XT), max_trade_cash 1375 (13.75 XT)
+  assert.equal(buyPresetAtoms(snapshot, "1", 25), "700");
+  assert.equal(buyPresetAtoms(snapshot, "1", 50), "1375");
+  assert.equal(buyPresetAtoms(snapshot, "1", 100), "1375");
+  const smallCash = { ...snapshot, player: { ...snapshot.player, cash: "1000" } };
+  assert.equal(buyPresetAtoms(smallCash, "1", 25), "250");
+  assert.equal(buyPresetAtoms(smallCash, "1", 50), "500");
+  assert.equal(buyPresetAtoms(smallCash, "1", 100), "1000");
+  const noCash = { ...snapshot, player: { ...snapshot.player, cash: null } };
+  assert.equal(buyPresetAtoms(noCash, "1", 50), "0");
+});
+
+test("quick sell presets compute exact BigInt shares of holdings", () => {
+  assert.equal(sellPresetAtoms("334829", 25), "83707");
+  assert.equal(sellPresetAtoms("334829", 50), "167414");
+  assert.equal(sellPresetAtoms("334829", 75), "251121");
+  assert.equal(sellPresetAtoms("334829", 100), "334829");
+  assert.equal(sellPresetAtoms("0", 50), "0");
 });
