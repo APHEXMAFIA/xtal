@@ -353,6 +353,7 @@ export function SettingsPage({
                   )}
                 </form>
                 {!preview && <PrismLink />}
+                {!preview && <AgentKeysCard />}
                 {!preview && <OwnerControls />}
                 <section
                   className="settings-resources"
