@@ -12,13 +12,22 @@ export function trimPoints(points: WireChartPoint[], minutes: number, now: numbe
     // This bounds browser work during bursts without synthesizing prices or timestamps.
     if (window[0])
         kept.set(window[0].version, window[0]);
+    const extremes = new Map<number, { high: bigint; low: bigint }>();
     for (const point of window) {
-        buckets.set(Math.floor(Date.parse(point.t) / (seconds * 1000)), point);
+        const bucket = Math.floor(Date.parse(point.t) / (seconds * 1000));
+        buckets.set(bucket, point);
         if (point.catchup)
             kept.set(point.version, point);
+        // The held-price anchor sets no high or low: it was not a price inside the window.
+        if (Date.parse(point.t) < from)
+            continue;
+        const high = BigInt(point.high_e8 ?? point.price_e8), low = BigInt(point.low_e8 ?? point.price_e8), seen = extremes.get(bucket);
+        extremes.set(bucket, { high: seen && seen.high > high ? seen.high : high, low: seen && seen.low < low ? seen.low : low });
     }
-    for (const point of buckets.values())
-        kept.set(point.version, point);
+    for (const [bucket, point] of buckets) {
+        const range = extremes.get(bucket), price = BigInt(point.price_e8);
+        kept.set(point.version, range ? { ...point, ...(range.high > price ? { high_e8: String(range.high) } : {}), ...(range.low < price ? { low_e8: String(range.low) } : {}) } : point);
+    }
     return [...kept.values()].sort((a, b) => BigInt(a.version) < BigInt(b.version) ? -1 : 1);
 }
 export function appendTicks(points: WireChartPoint[], ticks: WireTick[], id: string, minutes: number, now: number) {

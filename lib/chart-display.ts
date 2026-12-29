@@ -7,6 +7,9 @@ export type ChartObservation = {
   y: number;
   version?: string;
   catchup?: boolean;
+  /** The sample's extremes, when they differ from its last value. Used by candles. */
+  high?: { atoms: string; y: number };
+  low?: { atoms: string; y: number };
 };
 /** Geometry only. Values stay integer strings; no portfolio or execution calculation. */
 export function observationPoints(

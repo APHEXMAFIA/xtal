@@ -64,3 +64,25 @@ test('rejects bad windows, other seasons, signed-out callers and non-players', a
   // No account or no live session: the launch gate refuses before any player check.
   await assert.rejects(asUser(c, stranger, () => c.query('select public.get_chart($1, 60)', [seasonTickers[0]])), /SEASON_CLOSED/);
 });
+
+test('each point carries the high and low of its sample, only when they differ from its price', async () => {
+  await c.query(`update public.config set value = 0 where key = 'TRADE_MIN_INTERVAL_MS'`);
+  await history(120, 60); // a change every 30 s: several in each 6-minute sample
+  const r = await chart(1440);
+  const real = new Map((await c.query(
+    `select floor(extract(epoch from created_at) / 360)::text b,
+            max(div(cash::numeric * 100000000, coins))::text high, min(div(cash::numeric * 100000000, coins))::text low
+       from xtal_private.price_ticks where ticker_id = $1 and created_at >= $2 group by 1`,
+    [seasonTickers[0], r.from])).rows.map((row) => [row.b, row]));
+  let extremes = 0;
+  // The first point can be the price held when the window opened, which is not a sample of its own.
+  for (const p of r.points.filter((q: any) => Date.parse(q.t) > Date.parse(r.from))) {
+    const sample = real.get(String(Math.floor(Date.parse(p.t) / 360000)))!;
+    assert.equal(p.high_e8 ?? p.price_e8, sample.high);
+    assert.equal(p.low_e8 ?? p.price_e8, sample.low);
+    assert.notEqual(p.high_e8, p.price_e8);
+    assert.notEqual(p.low_e8, p.price_e8);
+    if (p.high_e8 || p.low_e8) extremes++;
+  }
+  assert.ok(extremes > 3, `${extremes} samples had a high or low beyond their last price`);
+});

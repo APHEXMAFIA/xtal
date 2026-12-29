@@ -186,7 +186,8 @@ export type WireMarket = {
   me?: { cash: string; holdings: { ticker_id: string; coins: string; sellable_at?: string | null }[]; last_receipt_id: string | null } | null;
 };
 export type WireCatchup = { step_no: string; moves: { ticker_id: string; bps: number }[] };
-export type WireChartPoint = { t: string; version: string; price_e8: string; catchup?: boolean };
+/** price_e8 is the sample's last price; high_e8 / low_e8 are its extremes, absent when both equal it. */
+export type WireChartPoint = { t: string; version: string; price_e8: string; catchup?: boolean; high_e8?: string; low_e8?: string };
 export type WireChart = {
   ticker_id: string; minutes: number; bucket_seconds: number; from: string; to: string;
   market_version: string; points: WireChartPoint[];

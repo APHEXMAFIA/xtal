@@ -2470,3 +2470,81 @@ body:has(.sidebar) .site-banner { margin-left:var(--sidebar-width); }
 .held-notice-card p { margin: 0 0 12px; font-size: 1.05rem; }
 .held-notice-card .button { width: 100%; margin-top: 10px; min-height: 48px; font-size: 1.05rem; }
 .held-notice-card .button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* Line / Candles toggle and candlestick styling. */
+.chart-readout-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.chart-readout-row .chart-readout {
+  flex: 1;
+  min-width: 0;
+}
+
+.chart-mode-toggle {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.chart-mode-toggle button {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--surface);
+  transition: background-color var(--motion-control) ease, color var(--motion-control) ease;
+}
+
+.chart-mode-toggle button + button {
+  border-left: 1px solid var(--line);
+}
+
+.chart-mode-toggle button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--surface);
+}
+
+.candle-readout {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.candle-up {
+  color: var(--green);
+}
+
+.candle-down {
+  color: var(--red);
+}
+
+.candle-flat {
+  color: var(--muted);
+}
+
+/* A catch-up move: hollow and dashed, like the line chart's dashed segment. */
+.candle-catchup rect {
+  fill: var(--surface);
+  stroke: currentColor;
+  stroke-width: 1.5px;
+  stroke-dasharray: 3 2;
+}
+
+@media (max-width: 700px) {
+  .chart-mode-toggle button {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+}

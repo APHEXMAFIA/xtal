@@ -216,6 +216,8 @@ export function validateChart(v: unknown): WireChart {
   for (const p of c.points) {
     check(time(p.t) && integer(p.version) && integer(p.price_e8));
     if (p.catchup !== undefined) check(typeof p.catchup === "boolean");
+    if (p.high_e8 !== undefined) check(integer(p.high_e8) && BigInt(p.high_e8) >= BigInt(p.price_e8));
+    if (p.low_e8 !== undefined) check(integer(p.low_e8) && BigInt(p.low_e8) <= BigInt(p.price_e8));
     check(BigInt(p.version) > last && BigInt(p.version) <= BigInt(c.market_version) && Date.parse(p.t) >= at && Date.parse(p.t) <= Date.parse(c.to));
     last = BigInt(p.version); at = Date.parse(p.t);
   }

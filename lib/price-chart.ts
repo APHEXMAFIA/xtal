@@ -17,10 +17,13 @@ export function priceChartPoints(points: WireChartPoint[], minutes: number, now:
     if (!points.length)
         return { points: [] };
     const values = points.map(p => BigInt(p.price_e8));
-    let low = values.reduce((a, b) => a < b ? a : b), high = values.reduce((a, b) => a > b ? a : b);
+    // The band covers each sample's extremes too, so candle wicks stay on the chart.
+    let low = points.map(p => BigInt(p.low_e8 ?? p.price_e8)).reduce((a, b) => a < b ? a : b), high = points.map(p => BigInt(p.high_e8 ?? p.price_e8)).reduce((a, b) => a > b ? a : b);
     const pad = (high - low) / 8n || high / 100n || 1n;
     const band = prior && now - prior.at < 10000 && low >= prior.low && high <= prior.high ? prior : { low: low - pad, high: high + pad, at: now };
-    return { band, points: points.map((p, i) => ({ at: p.t, atoms: p.price_e8, scale: 4, version: p.version, catchup: p.catchup, x: Math.max(0, Math.min(320, 320 * (Date.parse(p.t) - (now - minutes * 60000)) / (minutes * 60000))), y: 72 - Number((values[i] - band.low) * 62000n / (band.high - band.low)) / 1000 })) };
+    const y = (value: bigint) => 72 - Number((value - band.low) * 62000n / (band.high - band.low)) / 1000;
+    const level = (atoms: string) => ({ atoms, y: y(BigInt(atoms)) });
+    return { band, points: points.map((p, i) => ({ at: p.t, atoms: p.price_e8, scale: 4, version: p.version, catchup: p.catchup, x: Math.max(0, Math.min(320, 320 * (Date.parse(p.t) - (now - minutes * 60000)) / (minutes * 60000))), y: y(values[i]), ...(p.high_e8 ? { high: level(p.high_e8) } : {}), ...(p.low_e8 ? { low: level(p.low_e8) } : {}) })) };
 }
 export function pricePaths(points: ChartObservation[]) {
     let solid = "", dashed = "";
