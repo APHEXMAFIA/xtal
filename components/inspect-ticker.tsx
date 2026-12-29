@@ -8,6 +8,7 @@ import { AfterHoursBadge } from "./after-hours-badge";
 import { AccountControl } from "./account-control";
 import { Price, Change, Trend } from "./ticker-card";
 import { ChartRangeControls } from "./chart-range";
+import { ChatterFeed } from "./chatter-feed";
 import type { MarketTicker } from "@/lib/market";
 import type { ChartRange } from "@/lib/chart";
 export function InspectTicker({
@@ -91,6 +92,7 @@ export function InspectTicker({
                 </aside>
               )}
             </div>
+            <ChatterFeed tickers={[ticker]} />
           </>
         ) : (
           <section className="empty-state">

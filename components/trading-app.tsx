@@ -16,6 +16,7 @@ import { AfterHoursBadge } from "./after-hours-badge";
 import { Icon } from "./icons";
 import { TickerCard } from "./ticker-card";
 import { TickerPreview } from "./ticker-preview";
+import { ChatterFeed } from "./chatter-feed";
 import {
   filterTickers,
   type MarketFilter,
@@ -323,7 +324,8 @@ export function TradingApp({
           </header>
           <div className="page-body">
             {page === "Market" && (
-              <>
+              <div className="market-layout">
+                <div className="market-main">
                 <div className="market-toolbar">
                   <label className="search">
                     <Icon name="search" />
@@ -401,7 +403,9 @@ export function TradingApp({
                     )}
                   </EmptyState>
                 )}
-              </>
+                </div>
+                {(preview || live) && <ChatterFeed tickers={tickers} />}
+              </div>
             )}
             {page === "Portfolio" &&
               (live ? (

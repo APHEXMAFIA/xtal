@@ -2799,3 +2799,32 @@ html[data-after-hours] {
     padding: 8px 12px;
   }
 }
+
+/* Made-up posts beside the market: a right-hand column on wide screens, below the coins otherwise. */
+.market-main { min-width: 0; }
+.chatter { margin-top: 24px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); overflow: hidden; }
+.chatter-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px 0; }
+.chatter-head h2 { font-size: 16px; font-weight: 800; }
+.chatter-head .text-button { min-height: 44px; }
+.chatter-note { padding: 0 16px 10px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.chatter-buzz { padding: 9px 16px; font-size: 13px; font-weight: 800; border-bottom: 1px solid var(--line); }
+.chatter-buzz.up { color: var(--green); }
+.chatter-buzz.down { color: var(--red); }
+.chatter-list { list-style: none; margin: 0; padding: 0; max-height: 520px; overflow-y: auto; }
+.chatter-post { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; animation: chatter-in var(--motion-panel) ease-out; }
+.chatter-post.moon { border-left-color: var(--green); background: color-mix(in srgb, var(--green) 7%, transparent); }
+.chatter-post.crash { border-left-color: var(--red); background: color-mix(in srgb, var(--red) 7%, transparent); }
+.chatter-avatar { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-weight: 800; text-transform: uppercase; }
+.chatter-by { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 13px; }
+.chatter-by span { color: var(--muted); }
+.chatter-text { margin-top: 2px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.chatter-counts { display: flex; gap: 18px; margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+@keyframes chatter-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@media (min-width: 1280px) {
+  .market-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+  .market-layout > .chatter { margin-top: 0; position: sticky; top: 16px; }
+  .market-layout .chatter-list { max-height: calc(100dvh - 190px); overscroll-behavior: contain; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chatter-post { animation: none; }
+}

@@ -1,0 +1,109 @@
+// The made-up social feed: who posts, what they say and how fast, from how hard a coin just moved.
+// Everything here is pretend. Posts are written ahead of time (lib/chatter-posts.json) and only ever
+// react to prices the player can already see.
+import pool from "./chatter-posts.json";
+import { marketRangeView } from "./window-change";
+import type { WireChartPoint } from "./wire";
+
+export type Mood = "calm" | "up" | "moon" | "down" | "crash";
+export type Person = { name: string; handle: string };
+export type ChatterCoin = { id: string; symbol: string; bps: number };
+export type ChatterPost = {
+  key: number;
+  coinId: string;
+  symbol: string;
+  mood: Mood;
+  person: Person;
+  text: string;
+  at: number;
+  likes: number;
+  reposts: number;
+};
+
+export const POSTS: Record<Mood, readonly string[]> = pool.posts;
+export const PEOPLE: readonly Person[] = pool.people;
+
+/** How far back a "just happened" move looks, and how big it has to be. */
+export const MOVE_WINDOW_MINUTES = 1;
+export const MOVING_BPS = 400;
+export const WILD_BPS = 800;
+
+export function moodFor(bps: number): Mood {
+  if (bps >= WILD_BPS) return "moon";
+  if (bps >= MOVING_BPS) return "up";
+  if (bps <= -WILD_BPS) return "crash";
+  if (bps <= -MOVING_BPS) return "down";
+  return "calm";
+}
+
+export const heat = (mood: Mood) =>
+  mood === "moon" || mood === "crash" ? 2 : mood === "calm" ? 0 : 1;
+
+/** The coin's move over the last minute in basis points; 0 unless the history is current and reaches back
+ *  to about a minute ago (an old cached chart must not read as a sudden jump). */
+export function recentBps(
+  points: readonly WireChartPoint[] | undefined,
+  now: number,
+  priceE8: string | undefined,
+): number {
+  const view = marketRangeView(points, MOVE_WINDOW_MINUTES, now, priceE8);
+  const opened = view.points[0];
+  if (!opened || Date.parse(opened.t) < now - 2 * MOVE_WINDOW_MINUTES * 60_000) return 0;
+  return Number(view.bps ?? 0);
+}
+
+/** Milliseconds until the next post: the hottest coin sets the pace. */
+export function nextDelay(coins: readonly ChatterCoin[], random = Math.random) {
+  const hottest = Math.max(0, ...coins.map((c) => heat(moodFor(c.bps))));
+  const base = [5000, 2200, 700][hottest];
+  return Math.round(base * (0.6 + random() * 0.8));
+}
+
+/** Busy coins get most of the posts. */
+export function pickCoin(coins: readonly ChatterCoin[], random = Math.random) {
+  const weights = coins.map((c) => [1, 4, 14][heat(moodFor(c.bps))]);
+  let at = random() * weights.reduce((a, b) => a + b, 0);
+  return coins.find((_, i) => (at -= weights[i]) < 0) ?? coins.at(-1);
+}
+
+const pick = <T>(list: readonly T[], random: () => number) =>
+  list[Math.floor(random() * list.length)];
+
+/** One new post about one of the coins, avoiding lines and people still on screen. */
+export function makePost(
+  coins: readonly ChatterCoin[],
+  recent: readonly ChatterPost[],
+  key: number,
+  at: number,
+  random = Math.random,
+): ChatterPost | null {
+  const coin = pickCoin(coins, random);
+  if (!coin) return null;
+  const mood = moodFor(coin.bps);
+  const size = `${Math.max(1, Math.round(Math.abs(coin.bps) / 100))}%`;
+  const fill = (line: string) =>
+    line.replaceAll("$SYM", `$${coin.symbol}`).replaceAll("{pct}", size);
+  const shown = new Set(recent.map((p) => p.text));
+  const fresh = POSTS[mood].filter((line) => !shown.has(fill(line)));
+  const busy = new Set(recent.slice(0, 8).map((p) => p.person.handle));
+  const free = PEOPLE.filter((p) => !busy.has(p.handle));
+  const crowd = [1, 4, 18][heat(mood)];
+  const likes = Math.floor(random() * random() * 40 * crowd);
+  return {
+    key,
+    coinId: coin.id,
+    symbol: coin.symbol,
+    mood,
+    person: pick(free.length ? free : PEOPLE, random),
+    text: fill(pick(fresh.length ? fresh : POSTS[mood], random)),
+    at,
+    likes,
+    reposts: Math.floor(likes * random() * 0.4),
+  };
+}
+
+export function ago(at: number, now: number) {
+  const seconds = Math.max(0, Math.floor((now - at) / 1000));
+  if (seconds < 5) return "now";
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m`;
+}
