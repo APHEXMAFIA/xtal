@@ -2793,6 +2793,87 @@ html[data-after-hours] {
   color: var(--red);
 }
 
+/* Candle chart axes, duration caption and hover card. The price axis sits in its own column beside the
+   plot, so its labels never cover candles. */
+.chart-plot-row {
+  display: flex;
+  align-items: stretch;
+}
+
+.chart-plot-row > .chart-plot {
+  flex: 1;
+  min-width: 0;
+}
+
+.chart-axis-y-col {
+  position: relative;
+  flex-shrink: 0;
+  width: 52px;
+  margin-top: 8px;
+}
+
+.chart-axis-y {
+  position: absolute;
+  right: 6px;
+  transform: translateY(-50%);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.chart-axis-x {
+  position: relative;
+  height: 14px;
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-plot-row + .chart-axis-x {
+  margin-left: 52px;
+}
+
+.chart-axis-x span {
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+}
+
+.candle-caption {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.candle-tooltip {
+  position: absolute;
+  top: 4px;
+  z-index: 2;
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  max-width: 220px;
+  transform: translateX(-50%);
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.candle-tooltip strong {
+  color: var(--ink);
+  font-weight: 800;
+}
+
 @media (max-width: 700px) {
   .chart-mode-toggle button {
     min-height: 44px;

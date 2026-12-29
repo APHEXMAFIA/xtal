@@ -3,6 +3,14 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { formatRoundedAmount } from "@/lib/format";
 import { nearestObservation, observationAtTime, type ChartObservation } from "@/lib/chart-display";
 import { buildCandles, nearestCandle } from "@/lib/candles";
+import {
+  candleSlotMs,
+  formatCandleDuration,
+  formatTooltipTime,
+  priceAxisTicks,
+  timeAxisTicks,
+  timeZoneLabel,
+} from "@/lib/chart-axes";
 import { PriceGraphic } from "./price-graphic";
 const CHART_MODE_KEY = "xtal-chart-mode";
 export function InteractiveChart({
@@ -12,6 +20,8 @@ export function InteractiveChart({
   direction = "neutral",
   stepped = false,
   overlay,
+  windowStart,
+  windowEnd,
 }: {
   points: ChartObservation[];
   label: string;
@@ -20,6 +30,9 @@ export function InteractiveChart({
   stepped?: boolean;
   /** Extra markers drawn over the plot, positioned in percent of it. */
   overlay?: React.ReactNode;
+  /** Time range the points cover (ms). Candles use fixed slots of it, and the time axis labels it. */
+  windowStart?: number;
+  windowEnd?: number;
 }) {
   const id = useId().replace(/:/g, ""),
     [active, setActive] = useState<string | null>(null),
@@ -38,7 +51,17 @@ export function InteractiveChart({
     } catch { }
   };
   const showCandles = stepped && mode === "candles";
-  const candles = useMemo(() => (showCandles ? buildCandles(points, 28) : []), [showCandles, points]);
+  const timed = windowStart !== undefined && windowEnd !== undefined && windowEnd > windowStart;
+  const candles = useMemo(
+    () => (showCandles ? buildCandles(points, 28, timed ? { start: windowStart!, end: windowEnd! } : undefined) : []),
+    [showCandles, points, timed, windowStart, windowEnd],
+  );
+  const priceTicks = useMemo(() => (showCandles ? priceAxisTicks(points) : []), [showCandles, points]);
+  const timeTicks = useMemo(
+    () => (showCandles && timed ? timeAxisTicks(windowStart!, windowEnd!) : []),
+    [showCandles, timed, windowStart, windowEnd],
+  );
+  const slotMs = timed ? candleSlotMs(windowStart!, windowEnd!) : 0;
   const index = observationAtTime(points, active),
     selected = index === null ? null : points[index];
   const activeCandle = useMemo(() => {
@@ -57,6 +80,12 @@ export function InteractiveChart({
     : "Hover, touch, or use arrow keys to explore";
   const line = useMemo(() => stepped ? "" : points.map((p) => `${p.x},${p.y}`).join(" "), [points, stepped]);
   const fmt = (atoms: string, scale: number) => formatRoundedAmount({ atoms, scale, unit });
+  // Axis and hover prices keep all four decimals, so sub-cent moves are not rounded away.
+  const fmt4 = (atoms: string) => formatRoundedAmount({ atoms, scale: 4, unit }, 4);
+  const candleSummary =
+    showCandles && active && activeCandle
+      ? `${formatTooltipTime(Date.parse(activeCandle.startAt))} to ${formatTooltipTime(Date.parse(activeCandle.endAt))}, open ${fmt4(activeCandle.open)}, high ${fmt4(activeCandle.high)}, low ${fmt4(activeCandle.low)}, close ${fmt4(activeCandle.close)} ${unit}`
+      : null;
   return (
     <div className={`interactive-chart ${direction}`}>
       <div className="chart-readout-row">
@@ -114,7 +143,8 @@ export function InteractiveChart({
         aria-valuemax={Math.max(0, points.length - 1)}
         aria-valuenow={index ?? 0}
         aria-valuetext={
-          selected ? text : "Use arrow keys to explore value and time"
+          candleSummary ??
+          (selected ? text : "Use arrow keys to explore value and time")
         }
         onFocus={() => setActive(points[0]?.at ?? null)}
         onBlur={() => setActive(null)}
@@ -162,6 +192,16 @@ export function InteractiveChart({
           );
         }}
       >
+        <div className={showCandles ? "chart-plot-row" : undefined}>
+        {showCandles && (
+          <div className="chart-axis-y-col" aria-hidden="true">
+            {priceTicks.map((t, i) => (
+              <span key={i} className="chart-axis-y" style={{ top: `${(t.y / 80) * 100}%` }}>
+                {fmt4(t.atoms)}
+              </span>
+            ))}
+          </div>
+        )}
         <div className="chart-plot">
         <svg
           className="trend large"
@@ -233,8 +273,51 @@ export function InteractiveChart({
           )}
         </svg>
         {overlay}
+        {showCandles && active && activeCandle && (
+          <div
+            className="candle-tooltip"
+            aria-hidden="true"
+            style={{
+              left: `clamp(110px, ${(activeCandle.x / 320) * 100}%, calc(100% - 110px))`,
+            }}
+          >
+            <strong>
+              {formatTooltipTime(Date.parse(activeCandle.startAt))} –{" "}
+              {formatTooltipTime(Date.parse(activeCandle.endAt))}
+            </strong>
+            <span>{timeZoneLabel(Date.parse(activeCandle.startAt))}</span>
+            <span>
+              Open {fmt4(activeCandle.open)} · High {fmt4(activeCandle.high)}
+            </span>
+            <span>
+              Low {fmt4(activeCandle.low)} · Close {fmt4(activeCandle.close)} {unit}
+            </span>
+          </div>
+        )}
         {readout && !showCandles && <span className="chart-selected-dot" aria-hidden="true" style={{left:`${readout.x / 320 * 100}%`,top:`${readout.y / 80 * 100}%`}} />}
         </div>
+        </div>
+        {timeTicks.length > 0 && (
+          <div className="chart-axis-x" aria-hidden="true">
+            {timeTicks.map((t, i) => (
+              <span
+                key={i}
+                style={{
+                  left: `${(t.x / 320) * 100}%`,
+                  transform:
+                    i === 0 ? "none" : i === timeTicks.length - 1 ? "translateX(-100%)" : "translateX(-50%)",
+                }}
+              >
+                {t.label}
+              </span>
+            ))}
+          </div>
+        )}
+        {timeTicks.length > 0 && (
+          <div className="candle-caption" aria-hidden="true">
+            Each candle: {formatCandleDuration(slotMs)}
+          </div>
+        )}
       </div>
     </div>
   );

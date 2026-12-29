@@ -45,6 +45,7 @@ export function LiveTrend({ ticker, range, large }: {
         return result.points;
     }, [raw, range, session.data.snapshot.server_time]);
     const move = view.move;
+    const serverNow = Date.parse(session.data.snapshot.server_time);
     const buy = useLastBuy(ticker.id, large);
     const [limitOrders, setLimitOrders] = useState<LimitOrderRow[]>([]);
     useEffect(() => {
@@ -75,7 +76,7 @@ export function LiveTrend({ ticker, range, large }: {
         {limitLines}
     </> : undefined;
     return <span ref={node} className={`live-trend ${move}`}>
-    {view.status === "unavailable" ? <span className="chart-empty">Price history unavailable {large && <button type="button" className="text-button" onClick={() => void session.retryChart?.(ticker.id, range).catch(() => { })}>Retry</button>}</span> : view.status !== "ready" ? <span className="chart-empty">{view.status === "updating" ? "Updating price history…" : view.status === "loading" ? "Loading price history…" : "Not enough price history for this window"}</span> : points.length === 1 ? <span className="chart-empty">One recorded price. The chart will appear after another price update.</span> : large ? <InteractiveChart points={points} label={`Explore ${ticker.symbol} price history`} direction={move} overlay={overlay} stepped/> : <svg className={`trend ${move}`} viewBox="0 0 320 80" preserveAspectRatio="none" role="img" aria-label={`${ticker.symbol} ${range}-minute price history`}><PriceGraphic points={points}/></svg>}
+    {view.status === "unavailable" ? <span className="chart-empty">Price history unavailable {large && <button type="button" className="text-button" onClick={() => void session.retryChart?.(ticker.id, range).catch(() => { })}>Retry</button>}</span> : view.status !== "ready" ? <span className="chart-empty">{view.status === "updating" ? "Updating price history…" : view.status === "loading" ? "Loading price history…" : "Not enough price history for this window"}</span> : points.length === 1 ? <span className="chart-empty">One recorded price. The chart will appear after another price update.</span> : large ? <InteractiveChart points={points} label={`Explore ${ticker.symbol} price history`} direction={move} overlay={overlay} stepped windowStart={serverNow - range * 60000} windowEnd={serverNow}/> : <svg className={`trend ${move}`} viewBox="0 0 320 80" preserveAspectRatio="none" role="img" aria-label={`${ticker.symbol} ${range}-minute price history`}><PriceGraphic points={points}/></svg>}
     {buy && <span className="chart-last-buy-note">You last bought at {formatRoundedAmount({ atoms: buy.price_e8, scale: 4, unit: "XT" })} XT a coin, fee included, at {new Date(buy.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}{mark?.y === null ? " (off this chart)" : ""}.</span>}
   </span>;
 }
