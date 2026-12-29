@@ -11,7 +11,7 @@ test("rules state the production cooldown, engine, ranking and comeback rules", 
   assert.match(rules, /wait two minutes after your latest buy of a coin before selling it/);
   assert.doesNotMatch(rules, /wait five minutes/);
   for (const phrase of [
-    "the engine checks for moves in 15-second steps",
+    "the engine checks for moves in 5-second steps",
     "Coins drift toward hidden targets that change every few hours",
     "the engine only moves money between the coins’ pools, so one coin’s engine rise is paid for by the others",
     "Each coin can have up to two big moves a day: after 2:15 PM Pacific on school days",

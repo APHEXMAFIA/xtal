@@ -17,8 +17,10 @@ retune and comeback floor section 17). It runs in production (`nabjcpynsvmafijkn
   (22:00-07:00 Los Angeles) every step is still eligible, with the gentler after-hours odds and sizes.
 - **Gaps:** more than 20 missed steps (5 minutes), which now means the job was down, apply one catch-up instead, at
   most `swing_catchup_cap_bps` per coin (500 = 5%).
-- **Database size:** every price change writes ledger rows, which are never deleted. With 4 live coins that is roughly
-  4 MB a day; the Supabase Free plan stops accepting writes at 500 MB.
+- **Database size:** with the fast market off, every price change writes ledger rows, which are never deleted (about
+  6 MB a day with 4 live coins; the Supabase Free plan stops accepting writes at 500 MB). With it on, routine engine
+  moves are summed per coin and hour and a step saves one chart point per coin. Chart points are cleared at the weekly
+  reset.
 - **Events:** 5-8 a day between 08:00 and 21:00 Los Angeles, at most two per coin in opposite halves of the day, each
   announced 5 minutes ahead with the direction hidden (`get_market.events`, shown on the ticker cards).
 - **pg_cron jobs** (`jobs on`): `xtal-engine` every 15 seconds, `xtal-season-clock` at :01 hourly (the Sunday reset), `xtal-invariants` at :31 hourly
@@ -26,6 +28,14 @@ retune and comeback floor section 17). It runs in production (`nabjcpynsvmafijkn
 
 To turn the engine job off and go back to the old behaviour, run `docs/engine_always_on_undo.sql` in the SQL editor.
 The job keeps one day of its own `cron.job_run_details` rows.
+
+## Fast market
+
+`docs/fast_market_on.sql` (needs `20261228060000_fast_market_storage.sql`) switches to 5-second steps with more and
+bigger moves, 5-second screen updates and summed bookkeeping. `docs/fast_market_off.sql` switches back. Run either in
+the SQL editor; both work mid-season. Run the off script before `jobs off` / `jobs on` only if you want 15 seconds
+again: `jobs on` uses whatever step length is set. Watch Vercel function and Supabase egress usage in the first week,
+since screens update three times as often.
 
 ## School hours
 
