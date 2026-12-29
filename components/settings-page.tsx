@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Brand } from "./brand";
 import { AccountControl } from "./account-control";
 import { PrismLink } from "./prism-link";
+import { AgentKeysCard } from "./agent-keys-card";
 import { OwnerControls } from "./owner-controls";
 import { formatRank, formatReturn, type PlayerProfile } from "@/lib/profile";
 import { SUPPORT_HREF } from "@/lib/support";
