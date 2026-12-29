@@ -222,6 +222,14 @@ export function TradingApp({
             <Icon name="Friends" />
             <span className="nav-label">Friends</span>
           </Link>
+          <Link className="nav-button" href="/wallet">
+            <Icon name="Portfolio" />
+            <span className="nav-label">Wallet</span>
+          </Link>
+          <Link className="nav-button" href="/ai">
+            <Icon name="Trades" />
+            <span className="nav-label">AI Trader</span>
+          </Link>
         </nav>
         <div className="sidebar-footer">
           <div className="sidebar-balance" aria-label="Your money">
