@@ -1,5 +1,6 @@
 // The made-up social feed: who posts, what they say and how fast, from how hard a coin just moved.
-// Everything here is pretend. Posts are written ahead of time (lib/chatter-posts.json) and only ever
+// Everything here is pretend. Posts are written by Claude Haiku 5.5: a starting set that ships with the app
+// (lib/chatter-posts.json), plus fresh batches when the site has a key (lib/server/chatter.ts). They only ever
 // react to prices the player can already see.
 import pool from "./chatter-posts.json";
 
@@ -82,6 +83,7 @@ export function makePost(
   key: number,
   at: number,
   random = Math.random,
+  latest: Partial<Record<Mood, readonly string[]>> = {},
 ): ChatterPost | null {
   const coin = pickCoin(coins, random);
   if (!coin) return null;
@@ -90,7 +92,10 @@ export function makePost(
   const fill = (line: string) =>
     line.replaceAll("$SYM", `$${coin.symbol}`).replaceAll("{pct}", size);
   const shown = new Set(recent.map((p) => p.text));
-  const fresh = POSTS[mood].filter((line) => !shown.has(fill(line)));
+  // Mostly the newest batch when there is one, with the shipped lines mixed in.
+  const newest = latest[mood] ?? [];
+  const lines = newest.length && random() < 0.75 ? newest : POSTS[mood];
+  const unseen = lines.filter((line) => !shown.has(fill(line)));
   const busy = new Set(recent.slice(0, 8).map((p) => p.person.handle));
   const free = PEOPLE.filter((p) => !busy.has(p.handle));
   const crowd = [1, 4, 18][heat(mood)];
@@ -101,7 +106,7 @@ export function makePost(
     symbol: coin.symbol,
     mood,
     person: pick(free.length ? free : PEOPLE, random),
-    text: fill(pick(fresh.length ? fresh : POSTS[mood], random)),
+    text: fill(pick(unseen.length ? unseen : lines, random)),
     at,
     likes,
     reposts: Math.floor(likes * random() * 0.4),

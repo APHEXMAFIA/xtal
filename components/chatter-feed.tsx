@@ -11,6 +11,7 @@ import {
   track,
   type ChatterCoin,
   type ChatterPost,
+  type Mood,
   type PriceSample,
 } from "@/lib/chatter";
 import type { MarketTicker } from "@/lib/market";
@@ -19,6 +20,20 @@ import type { MarketTicker } from "@/lib/market";
 const seen = new Map<string, PriceSample[]>();
 const SHOWN = 30;
 const START = 6;
+
+/** The newest batch from Haiku, shared by every feed on the page. Stays empty if the site has no key. */
+let newest: Partial<Record<Mood, string[]>> = {};
+let askedAt = 0;
+async function askForNewest() {
+  if (Date.now() - askedAt < 5 * 60_000) return;
+  askedAt = Date.now();
+  try {
+    const response = await fetch("/api/xtal/chatter", { cache: "no-store", credentials: "same-origin" });
+    if (response.ok) newest = (await response.json()).posts ?? newest;
+  } catch {
+    // The shipped posts carry on; it asks again in a few minutes.
+  }
+}
 
 export function ChatterFeed({ tickers }: { tickers: MarketTicker[] }) {
   const live = useLiveMarket();
@@ -41,10 +56,12 @@ export function ChatterFeed({ tickers }: { tickers: MarketTicker[] }) {
   const [stopped, setStopped] = useState(false);
   const nextKey = useRef(0);
 
+  const signedIn = !!live;
   useEffect(() => {
     if (!ids || stopped) return;
+    if (signedIn) void askForNewest();
     const add = (list: ChatterPost[], at: number) => {
-      const post = makePost(latest.current, list, nextKey.current++, at);
+      const post = makePost(latest.current, list, nextKey.current++, at, Math.random, newest);
       return post ? [post, ...list].slice(0, SHOWN) : list;
     };
     // Start with a few older posts so the feed is never empty.
@@ -59,6 +76,7 @@ export function ChatterFeed({ tickers }: { tickers: MarketTicker[] }) {
     const schedule = () => {
       timer = setTimeout(() => {
         if (!document.hidden) {
+          if (signedIn) void askForNewest();
           setClock(Date.now());
           setPosts((list) => add(list, Date.now()));
         }
@@ -67,7 +85,7 @@ export function ChatterFeed({ tickers }: { tickers: MarketTicker[] }) {
     };
     schedule();
     return () => clearTimeout(timer);
-  }, [ids, stopped]);
+  }, [ids, stopped, signedIn]);
 
   // A coin that just took off should not wait out a slow, calm timer.
   const hottest = Math.max(0, ...coins.map((c) => heat(moodFor(c.bps))));
@@ -76,7 +94,7 @@ export function ChatterFeed({ tickers }: { tickers: MarketTicker[] }) {
     if (hottest > before.current && !stopped)
       setPosts((list) => {
         const movers = latest.current.filter((c) => heat(moodFor(c.bps)) === hottest);
-        const post = makePost(movers, list, nextKey.current++, Date.now());
+        const post = makePost(movers, list, nextKey.current++, Date.now(), Math.random, newest);
         return post ? [post, ...list].slice(0, SHOWN) : list;
       });
     before.current = hottest;
@@ -94,7 +112,7 @@ export function ChatterFeed({ tickers }: { tickers: MarketTicker[] }) {
           {stopped ? "Resume" : "Pause"}
         </button>
       </div>
-      <p className="chatter-note">Made-up posters. Not real people, not advice.</p>
+      <p className="chatter-note">Made-up posts written by AI. Not real people, not advice.</p>
       {loud && (
         <p className={`chatter-buzz ${loud.bps > 0 ? "up" : "down"}`}>
           ${loud.symbol}{" "}
