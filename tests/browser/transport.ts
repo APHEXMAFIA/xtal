@@ -62,6 +62,5 @@ export async function openTrade(page: Page) {
   await page.locator(".ticker-card").first().click();
   await expect(page.locator("dialog[open]")).toBeVisible();
   await page.getByLabel("Cash to spend", { exact: true }).fill("5");
-  await page.locator(".trade-button").click();
-  await expect(page.locator(".trade-button")).toHaveText("Confirm buy");
+  await expect(page.locator(".trade-button")).toHaveText("Buy now");
 }

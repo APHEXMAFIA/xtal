@@ -20,7 +20,7 @@ export default function Rules() {
         <h2>Orders and fees</h2>
         <p>Buy with XT credits or sell coins you hold. A buy amount is the cash you spend, not a coin count. Prices shown per coin are indicative: your order changes the pool price, so the execution price can differ.</p>
         <p>Each trade has a 1% fee, rounded up to the next 0.01 XT, and a minimum value of 1 XT. The maximum is the greater of 5% of the coin’s pool cash or 50 XT. The trade form shows the current maximum, fee and estimated amount received.</p>
-        <p>Review the quote before confirming. Confirmation allows up to 2% less output than the estimate. If the price moves beyond that, review a new quote. An unconfirmed outcome must be checked against your receipts before placing another order.</p>
+        <p>Buy now and Sell now place the order in one press. It fills only if you get no more than 2% less than the estimate. If the price has moved beyond that, nothing trades and you can press again at the new price. An unconfirmed outcome must be checked against your receipts before placing another order.</p>
         <h2>Market hours</h2>
         <p>XTAL is closed on school days (Monday to Friday) from 7:45 AM to 2:15 PM Pacific. While it is closed, nobody can trade and prices do not move; the market picks up where it left off at 2:15 PM.</p>
         <h2>Cooldowns and pauses</h2>

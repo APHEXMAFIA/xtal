@@ -82,16 +82,15 @@ test("live portfolio renders authoritative exact values and private holdings onl
   assert.ok(html.includes("+1.23%"));
   assert.ok(!html.includes("unused"));
 });
-test("live trade ticket needs an explicit quote and blocks execution while stale or uncertain", () => {
+test("live trade ticket trades in one press and blocks execution while stale or uncertain", () => {
   const child = React.createElement(LiveTradeTicket, {
     ticker: liveTicker(data.snapshot.tickers[0], "open"),
   });
   const html = render(child);
-  assert.match(html, /class="button trade-button buy"[^>]*>Review buy<\/button>/);
+  assert.match(html, /class="button trade-button buy"[^>]*>Buy now<\/button>/);
   assert.ok(!html.includes("Get quote"));
-  assert.ok(!html.includes("Confirm buy"));
+  assert.ok(!html.includes("Review buy"));
   assert.ok(html.includes("None yet"));
-  assert.ok(html.includes("Review buy"));
   assert.ok(render(child, { error: "stale" }).includes('disabled=""'));
   assert.ok(
     render(child, {

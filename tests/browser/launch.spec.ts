@@ -54,8 +54,7 @@ test("sell all displays a short amount but submits the exact holding (mock trans
   await expect(page.getByText("The full coin amount is used for this trade; the display may be rounded.")).toBeVisible();
   await input.focus();
   await expect(input).toHaveValue("1.234567");
-  await page.locator(".trade-button").click();
-  await expect(page.locator(".trade-button")).toHaveText("Confirm sell");
+  await expect(page.locator(".trade-button")).toHaveText("Sell now");
   await page.locator(".trade-button").click();
   await expect.poll(() => state.orders.length).toBe(1);
   expect(state.orders[0].amount).toBe("1234567");
@@ -70,8 +69,6 @@ for (const code of ["SELL_COOLDOWN", "TICKER_PAUSED"]) {
     if (code === "SELL_COOLDOWN") {
       await page.getByRole("button", { name: "Sell", exact: true }).click();
       await page.getByLabel("Coins to sell", { exact: true }).fill("0.5");
-      await page.locator(".trade-button").click();
-      await expect(page.locator(".trade-button")).toHaveText("Confirm sell");
       state.onTrade = () => { state.data.snapshot.holdings[0].sellable_at = "2026-11-02T15:06:00Z"; state.data.snapshot.version = "2"; };
     } else state.onTrade = () => { state.data.snapshot.tickers[0].paused_until = "2026-11-02T15:04:00Z"; state.data.snapshot.version = "2"; };
     await page.locator(".trade-button").click();
@@ -153,7 +150,7 @@ test("repeated confirmation during a slow rejection sends one order (mock transp
   await expect(page.locator(".trade-button")).toBeEnabled();
 });
 
-test("price movement re-quotes once and requires another review (mock transport)", async ({ page, context }) => {
+test("price movement re-quotes once and requires another press (mock transport)", async ({ page, context }) => {
   const state = await mockMarket(context); state.tradeCode = "SLIPPAGE";
   await page.goto(BASE); await openTrade(page); await page.locator(".trade-button").click();
   await expect(page.locator("#live-trade-error")).toContainText("Price moved");
@@ -165,7 +162,7 @@ test("new definite TRADE_REJECTED response refreshes without uncertainty (mock t
   const state = await mockMarket(context); state.tradeCode = "TRADE_REJECTED";
   await page.goto(BASE); await openTrade(page); await page.locator(".trade-button").click();
   await expect(page.locator("#live-trade-error")).toContainText("order was not placed");
-  await expect(page.locator(".trade-button")).toHaveText("Buy");
+  await expect(page.locator(".trade-button")).toHaveText("Buy now");
   await expect(page.getByRole("button", { name: "Check order status", exact: true })).toHaveCount(0);
   expect(state.orders).toHaveLength(1);
 });
