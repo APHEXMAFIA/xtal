@@ -18,6 +18,7 @@ import {
 } from "@/lib/trade-ui";
 import { cooldownNote, pausedNote } from "@/lib/pump-guard";
 import { browserPendingTrades } from "@/lib/pending-trade";
+import { LimitOrdersPanel } from "./limit-orders-panel";
 export function LiveTradeTicket({
   ticker,
   initialSide = "buy",
@@ -451,6 +452,7 @@ export function LiveTradeTicket({
       {session.error && (
         <p role="status">Trading is paused until market data refreshes.</p>
       )}
+      <LimitOrdersPanel ticker={ticker} />
     </section>
   );
 }
