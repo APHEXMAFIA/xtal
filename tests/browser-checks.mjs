@@ -117,9 +117,13 @@ export async function runBrowserChecks(tab, viewport, baseURL = "http://127.0.0.
         .getByText("No order submitted.", { exact: false })
         .isVisible()),
   );
+  // With Chatter closed, the popup's first control is its message button and the trade form is last.
+  const popup = tab.playwright.getByRole("dialog");
+  const hideChatter = popup.getByRole("button", { name: "Hide chatter", exact: true });
+  if (await hideChatter.count()) await hideChatter.click();
   await tab.playwright.locator(".trade-button").press("Tab");
-  verify("Tab wraps forward", (await focus()).label === "Close ticker preview");
-  await button("Close ticker preview").press("Shift+Tab");
+  verify("Tab wraps forward", (await focus()).label === "Show chatter");
+  await popup.getByRole("button", { name: "Show chatter", exact: true }).press("Shift+Tab");
   verify("Tab wraps backward", (await focus()).text === "Sell");
   await tab.playwright.locator(".trade-button").press("Escape");
   verify(

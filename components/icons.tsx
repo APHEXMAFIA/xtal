@@ -9,7 +9,8 @@ export type IconName =
   | "collapse"
   | "expand"
   | "search"
-  | "close";
+  | "close"
+  | "message";
 const paths: Record<IconName, React.ReactNode> = {
   Market: (
     <>
@@ -45,6 +46,7 @@ const paths: Record<IconName, React.ReactNode> = {
     </>
   ),
   close: <path d="m6 6 12 12M18 6 6 18" />,
+  message: <path d="M4 5h16v11H9l-5 4V5Zm4 4h8m-8 3.5h5" />,
 };
 export function Icon({
   name,

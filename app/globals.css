@@ -2847,3 +2847,76 @@ html[data-after-hours] .agent-key-reveal { background: #14221b; }
 .agent-prefix { font-size: 11px; color: var(--muted); margin-left: 6px; }
 .agent-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
 @media (max-width: 700px) { .agent-key-actions button, .agent-key-item button { min-height: 44px; flex: 1; } }
+
+/* Chatter: made-up posts in a panel down the right side, opened and closed by the message button. */
+.chatter { display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--surface); }
+.chatter-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px 0; }
+.chatter-head h2 { font-size: 16px; font-weight: 800; }
+.chatter-head .text-button { min-height: 44px; }
+.chatter-note { padding: 0 16px 10px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--line); }
+.chatter-buzz { padding: 9px 16px; font-size: 13px; font-weight: 800; border-bottom: 1px solid var(--line); }
+.chatter-buzz.up { color: var(--green); }
+.chatter-buzz.down { color: var(--red); }
+/* position keeps the hidden screen-reader labels inside the list, so they cannot stretch what is around it. */
+.chatter-list { position: relative; list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.chatter-post { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); border-left: 3px solid transparent; animation: chatter-in var(--motion-panel) ease-out; }
+.chatter-post.moon { border-left-color: var(--green); background: color-mix(in srgb, var(--green) 7%, transparent); }
+.chatter-post.crash { border-left-color: var(--red); background: color-mix(in srgb, var(--red) 7%, transparent); }
+.chatter-avatar { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-weight: 800; text-transform: uppercase; }
+.chatter-by { display: flex; flex-wrap: wrap; gap: 0 6px; font-size: 13px; }
+.chatter-by span { color: var(--muted); }
+.chatter-text { margin-top: 2px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.chatter-counts { display: flex; gap: 18px; margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+@keyframes chatter-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+.chatter-toggle { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); cursor: pointer; }
+.chatter-toggle svg { width: 22px; height: 22px; }
+.chatter-toggle[aria-expanded="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+.chatter-fab { position: fixed; top: calc(14px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); z-index: 27; }
+.inspect-page .chatter-fab { top: calc(20px + env(safe-area-inset-top)); }
+.chatter-dock { position: fixed; top: 0; right: 0; bottom: 0; width: min(320px, calc(100vw - 48px)); z-index: 26; display: flex; flex-direction: column; background: var(--surface); border-left: 1px solid var(--line); padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0; }
+.chatter-dock[hidden] { display: none; }
+.chatter-dock .chatter-head { min-height: 68px; padding-right: 72px; }
+.inspect-page .chatter-dock .chatter-head { min-height: 82px; }
+.chatter-backdrop { position: fixed; inset: 0; z-index: 25; border: 0; background: #0006; }
+.inspect-page.has-chatter .inspect-topbar { padding-right: 76px; }
+/* The banner and the owner's strip sit above the page: keep their text and close button clear of the message button. */
+body:has(.chatter-fab) .site-banner, body:has(.chatter-fab) .owner-strip { padding-right: 76px !important; }
+
+.modal-header .modal-chatter-toggle { margin-left: auto; }
+.modal-chatter { grid-column: 1 / -1; border-top: 1px solid var(--line); height: 420px; min-height: 0; }
+.modal-chatter[hidden] { display: none; }
+
+@media (min-width: 701px) and (max-width: 1023px) {
+  .app-shell.has-chatter .content { padding-right: 72px; }
+}
+@media (max-width: 700px) {
+  .chatter-fab { top: calc(6px + env(safe-area-inset-top)); }
+  .app-shell.has-chatter .market-topbar { padding-right: 70px; }
+}
+@media (min-width: 1024px) {
+  .chatter-dock { width: 320px; }
+  .chatter-backdrop { display: none; }
+  body:has(.chatter-dock:not([hidden])) .site-banner, body:has(.chatter-dock:not([hidden])) .owner-strip { margin-right: 320px; padding-right: 16px !important; }
+  body:has(.chatter-dock:not([hidden])) .review-banner { right: 336px; max-width: calc(100% - 352px); }
+  .app-shell.chatter-open .shell { padding-right: 320px; }
+  .app-shell.chatter-open .content { padding-left: 28px; padding-right: 28px; }
+  .app-shell.has-chatter:not(.chatter-open) .content { padding-right: 76px; }
+  /* The panel's head has its own button spot, so the page header under the closed button is clear. */
+  .inspect-page.chatter-open { padding-right: 320px; }
+  .inspect-page.chatter-open .inspect-topbar { padding-right: 5%; }
+  .ticker-dialog.with-chatter { width: min(1480px, calc(100% - 32px)); }
+  .ticker-dialog.with-chatter .modal-body { grid-template-columns: minmax(0, 1fr) 300px 270px; }
+  .modal-chatter { grid-column: auto; position: relative; height: auto; min-height: 480px; border-top: 0; border-left: 1px solid var(--line); }
+  .modal-chatter > .chatter { position: absolute; inset: 0; }
+}
+@media (min-width: 1024px) and (max-width: 1199px) {
+  .inspect-page.chatter-open .inspect-terminal { grid-template-columns: minmax(0, 1fr); }
+  .inspect-page.chatter-open .inspect-trade { position: static; }
+}
+@media (min-width: 1280px) {
+  .ticker-dialog.with-chatter .modal-body { grid-template-columns: minmax(0, 1fr) 340px 320px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chatter-post { animation: none; }
+}
