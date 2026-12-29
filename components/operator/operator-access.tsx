@@ -33,8 +33,61 @@ function PlayersTab({call}:{call:(op:string,b?:Record<string,unknown>)=>Promise<
       <button disabled={pending||offset===0} onClick={()=>{const n=Math.max(0,offset-25);setOffset(n);void load(applied,n);}}>Previous players</button>
       <button disabled={pending||!snapshot||snapshot.players.length<25} onClick={()=>{const n=offset+25;setOffset(n);void load(applied,n);}}>Next players</button></div>
     {snapshot?<OperatorWorkspace snapshot={snapshot} embedded/>:<p className="operator-empty">Loading…</p>}
+    <CashForm call={call} done={()=>void load(applied,offset)}/>
     <RestrictForm call={call} done={()=>void load(applied,offset)}/>
   </section>;
+}
+
+// Parse a decimal XT string (e.g. "100", "50.25", "-10.5") into exact integer atoms (1 XT = 100 atoms).
+function parseXtAtoms(raw:string,allowNegative:boolean):number|null {
+  const s=raw.trim();
+  const re=allowNegative?/^-?\d{1,6}(?:\.\d{1,2})?$/:/^\d{1,6}(?:\.\d{1,2})?$/;
+  if(!re.test(s))return null;
+  const neg=s.startsWith('-');
+  const [wholePart,fracPart='']=(neg?s.slice(1):s).split('.');
+  const atoms=Number(wholePart)*100+Number(fracPart.padEnd(2,'0'));
+  return neg?-atoms:atoms;
+}
+
+// Owner only (the database refuses anyone else): add, subtract, or set a player's cash in the current season.
+function CashForm({call,done}:{call:(op:string,b?:Record<string,unknown>)=>Promise<{ok:boolean;status:number;data:any}>;done:()=>void}) {
+  const [player,setPlayer]=useState(''),[mode,setMode]=useState<'add'|'set'>('add'),[amount,setAmount]=useState('100'),[note,setNote]=useState(''),[code,setCode]=useState('');
+  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
+  const name=player.trim().replace(/^@/,'').toLowerCase();
+  const atoms=parseXtAtoms(amount,mode==='add');
+  const validAmount=atoms!==null&&(mode==='set'?atoms>=0:atoms!==0)&&Math.abs(atoms)<=10_000_000;
+  async function submit(event:React.FormEvent) {
+    event.preventDefault();
+    if(busy||!validAmount||atoms===null)return;
+    if(!/^\d{6}$/.test(code)){setMessage('Enter the 6-digit code from your authenticator app.');return;}
+    setBusy(true);setMessage('');
+    const v=await call('reverify',{code});setCode('');
+    if(!v.ok){setBusy(false);setMessage(v.status===400?"That code didn't work. Wait for the next one.":'Not changed. Sign in again if needed.');return;}
+    const r=await call('cash',{player:name,mode,amountAtoms:atoms,note:note.trim()||null});
+    setBusy(false);
+    if(r.ok&&r.data?.result){
+      const res=r.data.result as {player:string;old_cash:string;new_cash:string};
+      setMessage(`${res.player}: ${formatUnits(BigInt(res.old_cash),2)} XT → ${formatUnits(BigInt(res.new_cash),2)} XT`);
+      setNote('');done();
+    } else {
+      const err=r.data?.error?.code;
+      setMessage(err==='NO_SUCH_PLAYER'?`No player called ${name}.`:err==='NEGATIVE_BALANCE'?"Balance can't go below 0 XT.":err==='NO_WALLET'?`${name} has no wallet in this season.`:r.status===409?'Enter your authenticator code first.':'Not changed. Check the fields and try again.');
+    }
+  }
+  return <form className="staff-form" onSubmit={event=>void submit(event)} aria-labelledby="cash-title">
+    <h3 id="cash-title">Change a player&apos;s cash</h3>
+    <p className="staff-hint">Add, subtract, or set cash for the current season. Amounts are in XT (up to 2 decimal places). Logged in the owner audit log.</p>
+    <label>Player<input value={player} maxLength={21} placeholder="username" autoComplete="off" required onChange={event=>setPlayer(event.target.value)}/></label>
+    <label>Mode<select value={mode} onChange={event=>setMode(event.target.value as 'add'|'set')}><option value="add">Add / subtract XT</option><option value="set">Set exact XT</option></select></label>
+    <label>{mode==='add'?'Amount to add (negative subtracts)':'New balance (XT)'}<input inputMode="decimal" value={amount} maxLength={12} placeholder="100" required onChange={event=>setAmount(event.target.value)}/></label>
+    {mode==='add'&&<div className="staff-actions">
+      {['10','50','100','500','-100'].map(preset=><button key={preset} type="button" className="text-button" onClick={()=>setAmount(preset)}>{Number(preset)>0?`+${preset}`:preset} XT</button>)}
+    </div>}
+    <label>Note (optional)<input value={note} maxLength={200} placeholder="reason" onChange={event=>setNote(event.target.value)}/></label>
+    <label>Authenticator code<input inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={6} onChange={event=>setCode(event.target.value.replace(/\D/g,''))}/></label>
+    <div className="staff-actions"><button className="button" disabled={busy||!/^[a-z0-9_]{3,20}$/.test(name)||!validAmount}>{busy?'Saving…':mode==='add'?'Update cash':'Set cash'}</button></div>
+    <p className="staff-status" role="status" aria-live="polite">{message}</p>
+  </form>;
 }
 
 // Owner only (the database refuses anyone else): suspend or restore a player. Suspended players can sign in but can't

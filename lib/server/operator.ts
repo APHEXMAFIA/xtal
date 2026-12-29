@@ -112,7 +112,7 @@ export async function operatorRequest(request: Request, operation: string): Prom
 // Staff panels (docs/STAFF_PANELS.md). Each call is checked again by the database (role, AAL2, live session,
 // pinned factor, idle and absolute limits; market actions also need a code entered in the last five minutes).
 const OPERATIONS=new Set(['sign-in','verify','reverify','inspect','sign-out','overview','banner','banner-clear','notify',
-  'trades','market','glide','glide-stop','trading','suspend']);
+  'trades','market','glide','glide-stop','trading','suspend','cash']);
 type Body=Record<string,unknown>;
 const text=(v:unknown,max:number)=>typeof v==='string'&&v.trim().length>0&&v.length<=max?v:null;
 const whole=(v:unknown,lo:number,hi:number)=>Number.isInteger(v)&&Number(v)>=lo&&Number(v)<=hi?Number(v):null;
@@ -139,6 +139,11 @@ const STAFF_CALLS:Record<string,(b:Body)=>[string,Record<string,unknown>]|null>=
   suspend:(b)=>{const note=b.suspended===true?text(b.note,200):null;
     if(typeof b.player!=='string'||!/^[a-z0-9_]{3,20}$/.test(b.player)||typeof b.suspended!=='boolean'||(b.suspended&&!note))return null;
     return ['staff_suspend',{p_player:b.player,p_suspended:b.suspended,p_note:note}];},
+  cash:(b)=>{const mode=b.mode==='add'||b.mode==='set'?b.mode:null;
+    const note=b.note===null||b.note===undefined||b.note===''?null:text(b.note,200);
+    const amountAtoms=mode==='add'?whole(b.amountAtoms,-10000000,10000000):mode==='set'?whole(b.amountAtoms,0,10000000):null;
+    if(typeof b.player!=='string'||!/^[a-z0-9_]{3,20}$/.test(b.player)||!mode||amountAtoms===null||(mode==='add'&&amountAtoms===0)||(b.note&&!note))return null;
+    return ['staff_set_cash',{p_player:b.player,p_mode:mode,p_amount_atoms:amountAtoms,p_note:note}];},
 };
 function staffResult(data:unknown):Response {
   const d=data as Record<string,unknown>|null;
