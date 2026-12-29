@@ -9,6 +9,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Mood } from "@/lib/chatter";
 import { screenPosts } from "@/lib/chatter-screen";
+import { siteUnavailable, type SiteStatus } from "../site-pause";
 
 const MODEL = "claude-haiku-5-5";
 const EVERY_MS = 60 * 60_000;
@@ -106,6 +107,11 @@ const report = (what: string) => (error: unknown) => {
   );
   return null;
 };
+
+/** While XTAL is paused or closed nothing is asked of Claude, so a pause also stops the spending. */
+export async function feedPosts(status: SiteStatus, write: () => Promise<FreshPosts | null> = freshPosts) {
+  return siteUnavailable(status) ? null : write();
+}
 
 let last: { at: number; posts: FreshPosts | null } | undefined;
 let running: Promise<FreshPosts | null> | undefined;

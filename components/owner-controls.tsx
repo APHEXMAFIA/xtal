@@ -89,8 +89,8 @@ function PauseSection({ paused, onChange }: { paused: boolean; onChange: (paused
       <p className="settings-hint">
         Only your account sees this.{" "}
         {paused
-          ? "XTAL is paused: players see “XTAL is paused” and nobody can trade. You can still use the site."
-          : "XTAL is open. Pausing stops all trading and shows players “XTAL is paused” until you resume."}
+          ? "XTAL is paused: players see “XTAL is paused”, nobody can trade, prices stand still and no new AI posts are written. You can still use the site."
+          : "XTAL is open. Pausing stops trading, price moves and new AI posts, and shows players “XTAL is paused” until you resume."}
       </p>
       {confirming ? (
         <div className="settings-confirm-actions">

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makePost, POSTS } from "../lib/chatter";
 import { screenPosts } from "../lib/chatter-screen";
-import { batchRequests, freshPosts, refresh } from "../lib/server/chatter";
+import { batchRequests, feedPosts, freshPosts, refresh } from "../lib/server/chatter";
 
 const NOW = Date.parse("2026-12-28T12:00:00Z");
 const HOUR = 3_600_000;
@@ -142,6 +142,19 @@ test("without a key nothing is asked of Claude", async () => {
   } finally {
     if (had !== undefined) process.env.ANTHROPIC_API_KEY = had;
   }
+});
+
+test("a pause or a school closure stops Claude being asked for posts", async () => {
+  let asked = 0;
+  const write = async () => {
+    asked++;
+    return { calm: ["quiet $SYM"] };
+  };
+  assert.equal(await feedPosts({ paused: true, closed: false, reopensAt: null }, write), null);
+  assert.equal(await feedPosts({ paused: false, closed: true, reopensAt: null }, write), null);
+  assert.equal(asked, 0);
+  assert.deepEqual(await feedPosts({ paused: false, closed: false, reopensAt: null }, write), { calm: ["quiet $SYM"] });
+  assert.equal(asked, 1);
 });
 
 test("the feed uses the newest batch most of the time", () => {
