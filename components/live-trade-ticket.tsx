@@ -10,8 +10,10 @@ import type { WireQuote, WireExecution } from "@/lib/wire";
 import { localQuote, submitPreviewTrade } from "@/lib/trade-preview";
 import {
   atomsToInput,
+  buyPresetAtoms,
   maxSellAtoms,
   sellInputDisplay,
+  sellPresetAtoms,
   tradeLimitMessage,
 } from "@/lib/trade-ui";
 import { cooldownNote, pausedNote } from "@/lib/pump-guard";
@@ -307,18 +309,45 @@ export function LiveTradeTicket({
           </p>
         )}
         <div className="trade-amount-tools">
+          {side === "buy" ? (
+            <div className="trade-presets" role="group" aria-label="Quick buy amounts">
+              {([25, 50, 100] as const).map((pct) => {
+                const value = buyPresetAtoms(data.snapshot, ticker.id, pct);
+                const disabled = pending || session.busy || BigInt(value) === 0n;
+                return (
+                  <button
+                    key={pct}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => edit("buy", atomsToInput(value, 2))}
+                  >
+                    {pct === 100 ? "Max" : `${pct}%`}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="trade-presets" role="group" aria-label="Quick sell amounts">
+              {([25, 50, 75, 100] as const).map((pct) => {
+                const value = sellPresetAtoms(heldCoins, pct);
+                const disabled = pending || session.busy || BigInt(value) === 0n;
+                return (
+                  <button
+                    key={pct}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => edit("sell", atomsToInput(value, 6))}
+                  >
+                    {pct === 100 ? "Max" : `${pct}%`}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="trade-limits" aria-label="Trade limits">
-            <span>Minimum trade value</span>
-            <strong>
-              {formatAmount(cash(data.snapshot.rules.min_trade_cash))} XT
-            </strong>
+            <span>Min {formatAmount(cash(data.snapshot.rules.min_trade_cash))} XT</span>
             {rawTicker && (
-              <>
-                <span>Maximum per trade</span>
-                <strong>
-                  {formatAmount(cash(rawTicker.max_trade_cash))} XT
-                </strong>
-              </>
+              <strong>Max {formatAmount(cash(rawTicker.max_trade_cash))} XT</strong>
             )}
           </div>
           {side === "sell" && (
@@ -403,7 +432,7 @@ export function LiveTradeTicket({
         </button>
         <p className="disclosure">
           Estimates include the fee and price impact. Your order fills only if
-          the price stays within 2% of the estimate. No real money.
+          the price stays within 5% of the estimate. No real money.
         </p>
       </form>
       {session.uncertain && (
