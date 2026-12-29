@@ -7,6 +7,9 @@ import { Change, Price, TickerIdentity, Trend } from "./ticker-card";
 import { Icon } from "./icons";
 import Link from "next/link";
 import { ChartRangeControls } from "./chart-range";
+import { ChatterFeed } from "./chatter-feed";
+import { ChatterToggle } from "./chatter-dock";
+import { setChatterOpen, useChatterOpen, useWideScreen } from "@/lib/chatter-open";
 import { useInterfacePreferences } from "./preferences-provider";
 import type { ChartRange } from "@/lib/chart";
 
@@ -24,6 +27,18 @@ export function TickerPreview({
   initialSide?: "buy" | "sell";
 }) {
   const live = useLiveMarket();
+  // Beside the chart it shares the page's open/closed choice; on a narrow screen it opens under the
+  // trade box for this popup only, so it does not cover the page afterwards.
+  const wide = useWideScreen();
+  const sideOpen = useChatterOpen();
+  const [below, setBelow] = useState(false);
+  const chatterOpen = wide ? sideOpen : below;
+  const chatterPanel = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  // It opens below the trade box there, so bring it on screen or the button seems to do nothing.
+  useEffect(() => {
+    if (below && !wide) chatterPanel.current?.scrollIntoView({ block: "nearest" });
+  }, [below, wide]);
   const { preferences } = useInterfacePreferences();
   const dialog = useRef<HTMLDialogElement>(null);
   const [closing, setClosing] = useState(false);
@@ -55,6 +70,8 @@ export function TickerPreview({
     const priorOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     element.showModal();
+    // showModal picks the first button, which is the message button; start on Close instead.
+    closeButton.current?.focus();
     return () => {
       clearTimeout(closeTimer.current);
       document.body.style.overflow = priorOverflow;
@@ -98,7 +115,7 @@ export function TickerPreview({
     <dialog
       onKeyDown={containFocus}
       ref={dialog}
-      className={`ticker-dialog ${closing ? "closing" : ""}`}
+      className={`ticker-dialog ${chatterOpen ? "with-chatter" : ""} ${closing ? "closing" : ""}`}
       inert={closing}
       aria-labelledby="ticker-title"
       aria-describedby="preview-context"
@@ -121,8 +138,14 @@ export function TickerPreview({
     >
       <header className="modal-header">
         <TickerIdentity ticker={ticker} heading />
+        <ChatterToggle
+          className="modal-chatter-toggle"
+          open={chatterOpen}
+          controls="chatter-popup"
+          onToggle={() => (wide ? setChatterOpen(!sideOpen) : setBelow(!below))}
+        />
         <button
-          autoFocus
+          ref={closeButton}
           className="icon-button"
           disabled={live?.busy}
           aria-label="Close ticker preview"
@@ -269,6 +292,9 @@ export function TickerPreview({
             </form>
           </section>
         )}
+        <div id="chatter-popup" ref={chatterPanel} className="modal-chatter" hidden={!chatterOpen}>
+          {chatterOpen && <ChatterFeed tickers={[ticker]} />}
+        </div>
       </div>
     </dialog>
   );

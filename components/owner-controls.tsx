@@ -9,7 +9,8 @@ export function OwnerPausedStrip({ closed }: { closed: boolean }) {
   return (
     <div
       role="status"
-      style={{ padding: "8px 16px", background: "#111", color: "#fff", fontSize: "0.875rem", textAlign: "center" }}
+      className="owner-strip"
+      style={{ paddingBlock: 8, paddingInline: 16, background: "#111", color: "#fff", fontSize: "0.875rem", textAlign: "center" }}
     >
       {closed ? "XTAL is closed for school hours for everyone but you." : "XTAL is paused for everyone but you."}{" "}
       <Link href="/settings" style={{ color: "#fff", textDecoration: "underline" }}>

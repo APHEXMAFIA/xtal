@@ -105,7 +105,7 @@ export function ChatterFeed({ tickers }: { tickers: MarketTicker[] }) {
           }
         </p>
       )}
-      <ol className="chatter-list">
+      <ol className="chatter-list" tabIndex={0} aria-label="Posts">
         {posts.map((post) => (
           <li key={post.key} className={`chatter-post ${post.mood}`}>
             <span className="chatter-avatar" aria-hidden="true">

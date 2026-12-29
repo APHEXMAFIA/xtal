@@ -8,7 +8,8 @@ import { AfterHoursBadge } from "./after-hours-badge";
 import { AccountControl } from "./account-control";
 import { Price, Change, Trend } from "./ticker-card";
 import { ChartRangeControls } from "./chart-range";
-import { ChatterFeed } from "./chatter-feed";
+import { ChatterDock } from "./chatter-dock";
+import { useChatterOpen } from "@/lib/chatter-open";
 import type { MarketTicker } from "@/lib/market";
 import type { ChartRange } from "@/lib/chart";
 export function InspectTicker({
@@ -25,8 +26,12 @@ export function InspectTicker({
   const live = useLiveMarket();
   const reviewOnly = live?.reviewOnly;
   const [range, setRange] = useState(initialRange);
+  const chatterOpen = useChatterOpen();
   return (
-    <div className="inspect-page">
+    <div
+      className={`inspect-page ${ticker ? "has-chatter" : ""} ${ticker && chatterOpen ? "chatter-open" : ""}`}
+    >
+      {ticker && <ChatterDock tickers={[ticker]} />}
       <header className="inspect-topbar">
         <Brand preview={preview} />
         <div className="topbar-end">
@@ -92,7 +97,6 @@ export function InspectTicker({
                 </aside>
               )}
             </div>
-            <ChatterFeed tickers={[ticker]} />
           </>
         ) : (
           <section className="empty-state">

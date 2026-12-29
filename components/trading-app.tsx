@@ -16,7 +16,8 @@ import { AfterHoursBadge } from "./after-hours-badge";
 import { Icon } from "./icons";
 import { TickerCard } from "./ticker-card";
 import { TickerPreview } from "./ticker-preview";
-import { ChatterFeed } from "./chatter-feed";
+import { ChatterDock } from "./chatter-dock";
+import { useChatterOpen } from "@/lib/chatter-open";
 import {
   filterTickers,
   type MarketFilter,
@@ -38,6 +39,7 @@ export function TradingApp({
   initialPage?: Page;
 }) {
   const live = useLiveMarket();
+  const chatterOpen = useChatterOpen();
   const {
     warning: preferenceWarning,
     preferences,
@@ -70,6 +72,7 @@ export function TradingApp({
     [],
   );
   const visibleTickers = filterTickers(tickers, query, filter, popularIds);
+  const hasChatter = page === "Market" && (preview || !!live) && tickers.length > 0;
   const [notice, setNotice] = useState("");
   function navigate(next: Page, push = true) {
     scrollPositions.current[page] = window.scrollY;
@@ -163,7 +166,9 @@ export function TradingApp({
     };
   }, [mobileOpen]);
   return (
-    <div className={`app-shell ${mobileOpen ? "mobile-open" : ""}`}>
+    <div
+      className={`app-shell ${mobileOpen ? "mobile-open" : ""} ${hasChatter ? "has-chatter" : ""} ${hasChatter && chatterOpen ? "chatter-open" : ""}`}
+    >
       <a className="skip-link" href="#main">
         Skip to content
       </a>
@@ -241,6 +246,7 @@ export function TradingApp({
         </div>
       </aside>
       <div className="shell">
+        {hasChatter && <ChatterDock tickers={tickers} />}
         <header className="topbar market-topbar">
           <div className="topbar-start">
             <button
@@ -324,8 +330,7 @@ export function TradingApp({
           </header>
           <div className="page-body">
             {page === "Market" && (
-              <div className="market-layout">
-                <div className="market-main">
+              <>
                 <div className="market-toolbar">
                   <label className="search">
                     <Icon name="search" />
@@ -403,9 +408,7 @@ export function TradingApp({
                     )}
                   </EmptyState>
                 )}
-                </div>
-                {(preview || live) && <ChatterFeed tickers={tickers} />}
-              </div>
+              </>
             )}
             {page === "Portfolio" &&
               (live ? (
