@@ -9,6 +9,7 @@ import {
   PEOPLE,
   POSTS,
   recentBps,
+  track,
   type ChatterCoin,
   type ChatterPost,
   type Mood,
@@ -29,15 +30,17 @@ test("mood follows the size and direction of the move", () => {
   assert.equal(moodFor(-800), "crash");
 });
 
-test("the move is read over the last minute, and is flat without that much history", () => {
-  const now = Date.parse("2027-01-01T00:02:00Z");
-  const at = (seconds: number, price_e8: string) => ({ t: new Date(now - seconds * 1000).toISOString(), version: "1", price_e8 });
-  assert.equal(recentBps([at(90, "100"), at(60, "200"), at(5, "220")], now, "220"), 1000);
-  assert.equal(recentBps([at(30, "200")], now, "220"), 0);
-  assert.equal(recentBps(undefined, now, "220"), 0);
-  // An old cached chart, or one that has not caught up with the price, is not a sudden move.
-  assert.equal(recentBps([at(600, "100"), at(5, "220")], now, "220"), 0);
-  assert.equal(recentBps([at(90, "100"), at(60, "200")], now, "220"), 0);
+test("the move is read over the last minute, and old prices are forgotten", () => {
+  let samples = track([], 0, "100");
+  assert.equal(recentBps(samples), 0);
+  samples = track(samples, 30_000, "110");
+  assert.equal(recentBps(samples), 1000);
+  // The same poll read twice adds nothing.
+  assert.equal(track(samples, 30_000, "110").length, 2);
+  samples = track(samples, 75_000, "99");
+  assert.equal(recentBps(samples), -1000);
+  // Back after ten minutes: the old price is not a sudden jump.
+  assert.equal(recentBps(track(samples, 675_000, "300")), 0);
 });
 
 test("posts come faster and pile onto the coin that is moving", () => {

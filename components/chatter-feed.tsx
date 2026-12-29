@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useLiveMarket } from "./live-session";
-import { chartKey } from "@/lib/market-state";
 import {
   ago,
   heat,
@@ -9,32 +8,30 @@ import {
   moodFor,
   nextDelay,
   recentBps,
+  track,
   type ChatterCoin,
   type ChatterPost,
+  type PriceSample,
 } from "@/lib/chatter";
 import type { MarketTicker } from "@/lib/market";
 
-/** The 10-minute chart: fine enough to see the last minute, and kept current by the normal price polls. */
-const HISTORY_MINUTES = 10;
+/** Prices seen in the last minute, kept between visits to the page. Fed by the normal market polls. */
+const seen = new Map<string, PriceSample[]>();
 const SHOWN = 30;
 const START = 6;
 
 export function ChatterFeed({ tickers }: { tickers: MarketTicker[] }) {
   const live = useLiveMarket();
-  const watch = live?.watchChart;
   const ids = tickers.map((t) => t.id).join(",");
-  useEffect(() => {
-    if (!watch || !ids) return;
-    const stops = ids.split(",").map((id) => watch(id, HISTORY_MINUTES));
-    return () => stops.forEach((stop) => stop());
-  }, [watch, ids]);
-
   const now = Date.parse(live?.data.snapshot.server_time ?? "");
-  const coins: ChatterCoin[] = tickers.map((t) => ({
-    id: t.id,
-    symbol: t.symbol,
-    bps: recentBps(live?.charts?.[chartKey(t.id, HISTORY_MINUTES)], now, t.price?.atoms),
-  }));
+  const coins: ChatterCoin[] = tickers.map((t) => {
+    let samples = seen.get(t.id) ?? [];
+    if (Number.isFinite(now) && t.price) {
+      samples = track(samples, now, t.price.atoms);
+      seen.set(t.id, samples);
+    }
+    return { id: t.id, symbol: t.symbol, bps: recentBps(samples) };
+  });
   // The timer below reads the latest prices without restarting on every poll.
   const latest = useRef(coins);
   latest.current = coins;

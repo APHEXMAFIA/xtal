@@ -2,8 +2,6 @@
 // Everything here is pretend. Posts are written ahead of time (lib/chatter-posts.json) and only ever
 // react to prices the player can already see.
 import pool from "./chatter-posts.json";
-import { marketRangeView } from "./window-change";
-import type { WireChartPoint } from "./wire";
 
 export type Mood = "calm" | "up" | "moon" | "down" | "crash";
 export type Person = { name: string; handle: string };
@@ -24,7 +22,7 @@ export const POSTS: Record<Mood, readonly string[]> = pool.posts;
 export const PEOPLE: readonly Person[] = pool.people;
 
 /** How far back a "just happened" move looks, and how big it has to be. */
-export const MOVE_WINDOW_MINUTES = 1;
+export const MOVE_WINDOW_MS = 60_000;
 export const MOVING_BPS = 400;
 export const WILD_BPS = 800;
 
@@ -39,17 +37,25 @@ export function moodFor(bps: number): Mood {
 export const heat = (mood: Mood) =>
   mood === "moon" || mood === "crash" ? 2 : mood === "calm" ? 0 : 1;
 
-/** The coin's move over the last minute in basis points; 0 unless the history is current and reaches back
- *  to about a minute ago (an old cached chart must not read as a sudden jump). */
-export function recentBps(
-  points: readonly WireChartPoint[] | undefined,
-  now: number,
-  priceE8: string | undefined,
-): number {
-  const view = marketRangeView(points, MOVE_WINDOW_MINUTES, now, priceE8);
-  const opened = view.points[0];
-  if (!opened || Date.parse(opened.t) < now - 2 * MOVE_WINDOW_MINUTES * 60_000) return 0;
-  return Number(view.bps ?? 0);
+export type PriceSample = { at: number; priceE8: string };
+
+/** Adds the newest price and forgets anything over a minute old, so an old price (after the tab slept, say)
+ *  can never read as a sudden jump. */
+export function track(
+  samples: readonly PriceSample[],
+  at: number,
+  priceE8: string,
+): PriceSample[] {
+  const kept = samples.filter((s) => s.at < at && s.at >= at - MOVE_WINDOW_MS);
+  return [...kept, { at, priceE8 }];
+}
+
+/** The move from the oldest to the newest tracked price, in basis points. */
+export function recentBps(samples: readonly PriceSample[]): number {
+  if (samples.length < 2) return 0;
+  const from = BigInt(samples[0].priceE8);
+  const to = BigInt(samples[samples.length - 1].priceE8);
+  return from > 0n ? Number(((to - from) * 10000n) / from) : 0;
 }
 
 /** Milliseconds until the next post: the hottest coin sets the pace. */
