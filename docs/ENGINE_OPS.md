@@ -24,6 +24,9 @@ retune and comeback floor section 17). It runs in production (`nabjcpynsvmafijkn
 - **pg_cron jobs** (`jobs on`): `xtal-engine` every 15 seconds, `xtal-season-clock` at :01 hourly (the Sunday reset), `xtal-invariants` at :31 hourly
   (reconcile), `xtal-cleanup` daily. The leaderboard refreshes lazily, at most once per 60 seconds, on read.
 
+To turn the engine job off and go back to the old behaviour, run `docs/engine_always_on_undo.sql` in the SQL editor.
+The job keeps one day of its own `cron.job_run_details` rows.
+
 ## School hours
 
 XTAL is closed on school days (Monday to Friday) from 07:45 to 14:15 Los Angeles time

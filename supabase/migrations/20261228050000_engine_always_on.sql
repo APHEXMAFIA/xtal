@@ -16,9 +16,20 @@ alter table xtal_private.engine_config alter column ah_every_steps set default 1
 create function xtal_private.engine_tick() returns void
 language plpgsql set search_path = '' as $$
 begin
-  perform xtal_private.advance_market(false);
-exception when others then
-  perform xtal_private.engine_log_error('cron', sqlerrm);
+  begin
+    perform xtal_private.advance_market(false);
+  exception when others then
+    perform xtal_private.engine_log_error('cron', sqlerrm);
+  end;
+  -- pg_cron logs every run (5,760 rows a day for this job): keep one day of them. Checked about once an hour.
+  if extract(epoch from now())::bigint % 3600 < 15 then
+    begin
+      delete from cron.job_run_details d using cron.job j
+       where d.jobid = j.jobid and j.jobname = 'xtal-engine' and d.start_time < now() - interval '1 day';
+    exception when others then
+      perform xtal_private.engine_log_error('cron', sqlerrm);
+    end;
+  end if;
 end $$;
 revoke all on function xtal_private.engine_tick() from public, anon, authenticated;
 
