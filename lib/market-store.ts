@@ -180,9 +180,12 @@ export class MarketStore {
                 response = await this.api.chart(id, minutes, controller.signal);
             if (controller.signal.aborted || this.stopped || season !== this.data?.snapshot.season?.id)
                 return;
-            if (!acceptChart(this.highestVersion(), response))
-                throw new Error("Stale chart");
-            this.chartVersions[key] = response.market_version;
+            // Fast ticks can advance market_state.version during the retry; keep the response
+            // without regressing the watermark and merge any newer points already in memory.
+            if (this.charts[key]?.length && !acceptChart(this.chartVersions[key] ?? "0", response))
+                return;
+            if (!this.chartVersions[key] || BigInt(response.market_version) > BigInt(this.chartVersions[key]))
+                this.chartVersions[key] = response.market_version;
             const newer = (this.charts[key] ?? []).filter(p => BigInt(p.version) > BigInt(response.market_version));
             // Preserve catch-up flags already received through /market when a range reload overlaps them.
             const flags = new Set((this.charts[key] ?? []).filter(p => p.catchup).map(p => p.version));
