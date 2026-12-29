@@ -16,6 +16,7 @@ import { formatReturn, formatRank } from "@/lib/profile";
 import { seasonLabel, type WireStanding, type WireTrade } from "@/lib/wire";
 import { recentTrades, nextTradeExpiry } from "@/lib/recent-trades";
 import { ComebackCard } from "./comeback-card";
+import { WalletInsights } from "./wallet-insights";
 export function LivePortfolio({
   onTrade,
 }: {
@@ -72,6 +73,7 @@ export function LivePortfolio({
           <p>No season wallet is available.</p>
         </section>
       )}
+      {player.in_season && <WalletInsights />}
       {player.in_season && <PortfolioChart />}
       {holdings.length ? (
         <div className="table-scroll">

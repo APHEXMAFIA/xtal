@@ -2800,6 +2800,32 @@ html[data-after-hours] {
   }
 }
 
+/* XTAL Wallet insights panel on the Portfolio view. */
+.wallet-insights { display: grid; gap: 16px; margin-top: 22px; }
+.wallet-allocation-card { border: 1px solid var(--line); border-radius: var(--radius-card); padding: 20px 22px; background: var(--surface); }
+.wallet-card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
+.wallet-card-head h2 { font-size: 16px; font-weight: 800; }
+.wallet-card-head span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wallet-bar { display: flex; height: 14px; border-radius: 999px; overflow: hidden; background: var(--accent-soft, #f2f2f2); gap: 2px; }
+.wallet-bar > span { display: block; height: 100%; min-width: 2px; }
+.wallet-legend { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12px; }
+.wallet-legend li { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.wallet-swatch { width: 9px; height: 9px; border-radius: 3px; flex-shrink: 0; }
+.wallet-exposure { margin-top: 12px; padding: 8px 12px; border: 1px solid var(--strong-line); border-radius: var(--radius-control); font-size: 12px; color: var(--ink); background: var(--accent-soft, #f2f2f2); }
+html[data-after-hours] .wallet-bar, html[data-after-hours] .wallet-exposure { background: #1b2226; }
+.wallet-stats-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.wallet-stat { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: var(--surface); display: grid; gap: 4px; }
+.wallet-stat-label { font-size: 11px; font-weight: 700; color: var(--muted); }
+.wallet-stat strong { font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.wallet-stat .positive, .wallet-highlight .positive { color: var(--green); }
+.wallet-stat .negative, .wallet-highlight .negative { color: var(--red); }
+.wallet-highlights { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.wallet-highlight { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--surface); display: grid; gap: 3px; }
+.wallet-highlight > span { font-size: 11px; color: var(--muted); font-weight: 700; }
+.wallet-highlight strong { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.wallet-highlight small { font-size: 11px; font-weight: 600; color: var(--muted); }
+@media (max-width: 700px) { .wallet-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 /* Chatter: made-up posts in a panel down the right side, opened and closed by the message button. */
 .chatter { display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--surface); }
 .chatter-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px 0; }
