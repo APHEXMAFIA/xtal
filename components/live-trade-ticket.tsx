@@ -432,7 +432,7 @@ export function LiveTradeTicket({
         </button>
         <p className="disclosure">
           Estimates include the fee and price impact. Your order fills only if
-          the price stays within 2% of the estimate. No real money.
+          the price stays within 5% of the estimate. No real money.
         </p>
       </form>
       {session.uncertain && (

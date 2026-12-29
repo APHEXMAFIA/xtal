@@ -34,7 +34,7 @@ test("buildCandles groups observations into exact BigInt OHLC candles", () => {
   assert.equal(candles[0].up, true);
   assert.equal(candles[0].count, 4);
 
-  assert.equal(candles[1].open, "13000");
+  assert.equal(candles[1].open, "12000");
   assert.equal(candles[1].high, "13000");
   assert.equal(candles[1].low, "11000");
   assert.equal(candles[1].close, "11000");

@@ -252,12 +252,12 @@ test("timestamped chart windows use actual times and huge price ratios safely", 
 test("confirmation binds quote to exact intent and uses correct minimum received", () => {
   assert.equal(
     quotedIntent(intent, validateQuote(quote), "1").minOut,
-    "490000",
+    "475000",
   );
   const sell = { ...intent, side: "sell" as const };
   assert.equal(
     quotedIntent(sell, { ...quote, side: "sell" }, "1").minOut,
-    "1213",
+    "1176",
   );
   assert.throws(() => quotedIntent({ ...intent, amount: "1300" }, quote, "1"));
   assert.throws(() => quotedIntent(intent, quote, "2"));

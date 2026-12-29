@@ -47,18 +47,20 @@ export function buildCandles(points: ChartObservation[], bucketCount = 28): Cand
   const candles: Candle[] = [];
   const indices = Array.from(buckets.keys()).sort((a, b) => a - b);
 
+  let previous: ChartObservation | undefined;
   for (const idx of indices) {
     const group = buckets.get(idx)!;
-    const first = group[0];
+    // A candle opens where the one before it closed, so quiet slots still draw a body.
+    const first = previous ?? group[0];
     const last = group[group.length - 1];
+    previous = last;
 
     let highVal = BigInt(first.atoms);
     let lowVal = highVal;
     let highY = first.y;
     let lowY = first.y;
 
-    for (let i = 1; i < group.length; i++) {
-      const obs = group[i];
+    for (const obs of group) {
       const val = BigInt(obs.atoms);
       if (val > highVal) {
         highVal = val;

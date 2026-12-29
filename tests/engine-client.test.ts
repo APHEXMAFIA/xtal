@@ -243,7 +243,7 @@ test("local trade previews use exact BigInt minOut and SLIPPAGE re-quotes once w
     const intent = { tickerId: "1", side: "buy" as const, amount: "100" }, quote = localQuote(snapshot().snapshot, intent);
     assert.equal(quote.ok, true);
     const huge = { ...quote, coins: "9007199254740993123" };
-    assert.equal(quotedIntent(intent, huge, "1").minOut, (9007199254740993123n * 98n / 100n).toString());
+    assert.equal(quotedIntent(intent, huge, "1").minOut, (9007199254740993123n * 95n / 100n).toString());
     let trades = 0, quotes = 0;
     const result = await submitPreviewTrade({ trade: async () => { trades++; throw new WireError("SLIPPAGE"); }, quote: async () => { quotes++; return quote; } }, intent, quote, "1");
     assert.equal(result.kind, "moved");
