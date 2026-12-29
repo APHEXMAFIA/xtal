@@ -2920,3 +2920,34 @@ body:has(.chatter-fab) .site-banner, body:has(.chatter-fab) .owner-strip { paddi
 @media (prefers-reduced-motion: reduce) {
   .chatter-post { animation: none; }
 }
+
+/* XTAL AI Trader (/ai) */
+.ai-page { min-height: 100dvh; display: flex; flex-direction: column; background: var(--surface); color: var(--ink); }
+.ai-topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 5%; border-bottom: 1px solid var(--line); }
+.ai-nav { display: flex; gap: 18px; font-size: 13px; font-weight: 700; }
+.ai-nav a { text-decoration: none; color: var(--muted); }
+.ai-nav a:hover { color: var(--ink); }
+.ai-main { flex: 1; width: min(860px, 100%); margin: 0 auto; padding: 24px 20px 32px; display: flex; flex-direction: column; gap: 16px; }
+.ai-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ai-head h1 { font-size: 26px; font-weight: 800; }
+.ai-head p { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.ai-mode-badge { font-size: 11px; font-weight: 800; padding: 4px 10px; border: 1px solid var(--strong-line); border-radius: 999px; white-space: nowrap; }
+.ai-messages { flex: 1; min-height: 300px; max-height: 58dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); }
+.ai-msg { max-width: 85%; padding: 12px 14px; border-radius: 14px; display: grid; gap: 8px; }
+.ai-msg-user { align-self: flex-end; background: var(--accent); color: var(--surface); }
+.ai-msg-assistant { align-self: flex-start; border: 1px solid var(--line); background: var(--accent-soft, #f2f2f2); color: var(--ink); }
+html[data-after-hours] .ai-msg-assistant { background: #171d21; }
+.ai-msg-text { font-size: 14px; line-height: 1.5; white-space: pre-wrap; margin: 0; }
+.ai-card { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); display: grid; gap: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.ai-card strong { font-size: 13px; font-weight: 800; }
+.ai-card-trade { border-color: var(--green); }
+.ai-card-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 4px 12px; }
+.ai-card .positive { color: var(--green); font-weight: 800; }
+.ai-card .negative { color: var(--red); font-weight: 800; }
+.ai-starters { display: flex; flex-wrap: wrap; gap: 8px; }
+.ai-starters button { min-height: 36px; padding: 6px 12px; border: 1px solid var(--strong-line); border-radius: 999px; background: var(--surface); color: var(--ink); font-size: 12px; font-weight: 700; }
+.ai-starters button:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft, #f2f2f2); }
+.ai-composer { display: flex; gap: 10px; }
+.ai-composer input { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border: 1px solid var(--strong-line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font-size: 14px; }
+.ai-composer .button { min-width: 90px; min-height: 48px; font-weight: 800; }
+@media (max-width: 700px) { .ai-msg { max-width: 94%; } .ai-starters button { min-height: 44px; } }
