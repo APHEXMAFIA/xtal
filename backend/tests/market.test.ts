@@ -145,7 +145,7 @@ test('first season helper: next Sunday 6 PM Los Angeles, DST-aware', async () =>
 
 test('jobs can be scheduled and removed through pg_cron', async () => {
   const on = (await c.query('select xtal_private.admin_schedule_jobs(true) r')).rows[0].r;
-  assert.deepEqual(on.scheduled, ['xtal-cleanup', 'xtal-invariants', 'xtal-season-clock']); // no engine or leaderboard cron
+  assert.deepEqual(on.scheduled, ['xtal-cleanup', 'xtal-engine', 'xtal-invariants', 'xtal-season-clock']); // no leaderboard cron
   const off = (await c.query('select xtal_private.admin_schedule_jobs(false) r')).rows[0].r;
   assert.deepEqual(off.scheduled, []);
 });

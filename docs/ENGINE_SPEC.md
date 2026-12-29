@@ -291,7 +291,7 @@ The catch-up has no trend bias. Its only lean is back toward the band centre, so
 2. **Add a slippage guard:**
    - New parameter: `p_min_out` (coins for a buy, cash for a sell).
    - Reject with error `PRICE_MOVED` if the output is below it.
-   - The client sends its preview output × (1 - 2%) by default. Prices can step between the preview
+   - The client sends its preview output × (1 - 5%) by default. Prices can step between the preview
      and the click, so this protects players.
 3. Trades also update the pool's EMAs and insert a `price_ticks` row (source 1). That's the same row
    they already update, so there's no extra write.

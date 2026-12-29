@@ -133,19 +133,23 @@ export function TickerPreview({
       </header>
       <div className="modal-body">
         <section className="chart-area" aria-label="Ticker details">
-          <p className="secondary">Price per coin</p>
-          <div className="chart-price">
-            <Price ticker={ticker} />
-          </div>
-          <Change ticker={ticker} range={range} />
-          <div className="chart-tools">
-            <ChartRangeControls range={range} onChange={setRange} />
+          <div className="chart-area-head">
+            <div>
+              <p className="secondary">Price per coin</p>
+              <div className="chart-price">
+                <Price ticker={ticker} />
+              </div>
+              <Change ticker={ticker} range={range} />
+            </div>
             <Link
               className="inspect-link"
               href={`/inspect/${encodeURIComponent(ticker.id)}?${preview ? `preview=1&${live?.reviewOnly ? "review=1&" : ""}` : ""}range=${range}`}
             >
-              Inspect chart ↗
+              Full screen ↗
             </Link>
+          </div>
+          <div className="chart-tools">
+            <ChartRangeControls range={range} onChange={setRange} />
           </div>
           <Trend ticker={ticker} large range={range} />
           <div className="chart-axis">
