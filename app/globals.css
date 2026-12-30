@@ -3059,3 +3059,177 @@ html[data-after-hours] .limit-kind-row button.selected { background: #1b2226; }
 .limit-item.limit-limit_buy strong { color: #2563eb; }
 .limit-item.limit-take_profit strong { color: var(--green); }
 .limit-item.limit-stop_loss strong { color: var(--red); }
+
+/* Custom GPU-composited animations for live trading feel (respects reduced motion). */
+@keyframes xtal-card-rise {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes xtal-price-up {
+  0% { background-color: rgba(8, 123, 72, 0.24); color: var(--green); }
+  100% { background-color: transparent; }
+}
+
+@keyframes xtal-price-down {
+  0% { background-color: rgba(189, 48, 48, 0.24); color: var(--red); }
+  100% { background-color: transparent; }
+}
+
+@keyframes xtal-pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.45); }
+  70% { box-shadow: 0 0 0 7px rgba(22, 163, 74, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0); }
+}
+
+@keyframes xtal-confirm-pop {
+  0% { opacity: 0; transform: scale(0.96); }
+  60% { opacity: 1; transform: scale(1.02); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes xtal-msg-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes xtal-bar-grow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes xtal-dialog-spring {
+  from { opacity: 0; transform: translateY(12px) scale(0.975); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.price-flash {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 0 3px;
+  margin: 0 -3px;
+}
+
+.price-flash-up {
+  animation: xtal-price-up 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.price-flash-down {
+  animation: xtal-price-down 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ticker-grid > .ticker-card {
+  animation: xtal-card-rise 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease, box-shadow 180ms ease;
+}
+.ticker-grid > .ticker-card:nth-child(2) { animation-delay: 25ms; }
+.ticker-grid > .ticker-card:nth-child(3) { animation-delay: 50ms; }
+.ticker-grid > .ticker-card:nth-child(4) { animation-delay: 75ms; }
+.ticker-grid > .ticker-card:nth-child(5) { animation-delay: 100ms; }
+.ticker-grid > .ticker-card:nth-child(6) { animation-delay: 125ms; }
+.ticker-grid > .ticker-card:nth-child(n+7) { animation-delay: 140ms; }
+
+.ticker-grid > .ticker-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+}
+
+html[data-after-hours] .ticker-grid > .ticker-card:hover {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.ticker-grid > .ticker-card:active {
+  transform: translateY(0) scale(0.99);
+}
+
+.online-dot {
+  animation: xtal-pulse-ring 2s ease-out infinite;
+}
+
+.chart-selected-dot {
+  box-shadow: 0 0 0 4px rgba(0, 0, 0, 0.09);
+  transition: left 60ms linear, top 60ms linear;
+}
+
+html[data-after-hours] .chart-selected-dot {
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.14);
+}
+
+.ticker-dialog[open] {
+  animation: xtal-dialog-spring 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.trade-button {
+  transition: transform 110ms cubic-bezier(0.22, 1, 0.36, 1), filter 120ms ease, opacity 120ms ease;
+}
+
+.trade-button:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.trade-button:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+.quote-confirmed {
+  animation: xtal-confirm-pop 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wallet-bar > span {
+  transform-origin: left center;
+  animation: xtal-bar-grow 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wallet-stat {
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms ease;
+}
+
+.wallet-stat:hover {
+  transform: translateY(-1px);
+  border-color: var(--strong-line);
+}
+
+.ai-msg {
+  animation: xtal-msg-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.trade-presets button,
+.ai-starters button,
+.chart-mode-toggle button {
+  transition: transform 100ms ease, background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.trade-presets button:active:not(:disabled),
+.ai-starters button:active:not(:disabled),
+.chart-mode-toggle button:active {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .price-flash-up,
+  .price-flash-down,
+  .ticker-grid > .ticker-card,
+  .online-dot,
+  .ticker-dialog[open],
+  .quote-confirmed,
+  .wallet-bar > span,
+  .ai-msg {
+    animation: none !important;
+  }
+  .ticker-grid > .ticker-card:hover,
+  .wallet-stat:hover,
+  .trade-button:active:not(:disabled) {
+    transform: none !important;
+  }
+}
+
+html[data-motion="reduce"] .price-flash-up,
+html[data-motion="reduce"] .price-flash-down,
+html[data-motion="reduce"] .ticker-grid > .ticker-card,
+html[data-motion="reduce"] .online-dot,
+html[data-motion="reduce"] .ticker-dialog[open],
+html[data-motion="reduce"] .quote-confirmed,
+html[data-motion="reduce"] .wallet-bar > span,
+html[data-motion="reduce"] .ai-msg {
+  animation: none !important;
+}
