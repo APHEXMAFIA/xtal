@@ -12,3 +12,9 @@ supabase/.branches/
 # end-to-end test output (docs/QA_E2E.md)
 backend/e2e/.results/
 backend/e2e/shots/
+
+# M5Stack firmware: the API key and Wi-Fi password, and build output
+firmware/**/secrets.h
+# optional artwork for one device only
+firmware/**/emblem.h
+firmware/**/.pio/
