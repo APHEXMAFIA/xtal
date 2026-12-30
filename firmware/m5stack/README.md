@@ -77,17 +77,16 @@ If any of these is not normal, **stop and do not erase**. Someone set this devic
 
 `--after no-reset` keeps the chip waiting in its built-in loader instead of starting up. Do not unplug it or press its buttons.
 
-**Step 6. Read it all back and check it is empty.** This takes at least 6 minutes.
+**Step 6. Check that it is empty.** The chip works out a checksum of its whole 16 MB, and esptool compares it with the checksum of a blank file. One byte that is not blank makes it fail.
 
 ```sh
-rm -f /tmp/m5stack-readback.bin &&
-~/.platformio/packages/tool-esptool/esptool --chip esp32 --port /dev/cu.YOUR-PORT --baud 460800 --before no-reset --after no-reset read-flash 0 0x1000000 /tmp/m5stack-readback.bin &&
-python3 tools/check_blank.py /tmp/m5stack-readback.bin
+python3 -c "open('/tmp/m5stack-blank.bin', 'wb').write(b'\xff' * 0x1000000)" &&
+~/.platformio/packages/tool-esptool/esptool --chip esp32 --port /dev/cu.YOUR-PORT --after no-reset verify-flash 0 /tmp/m5stack-blank.bin
 ```
 
-This is one command: it deletes any older read-back first, and checks the new one only if the read worked. It must say `BLANK: all 16777216 bytes are 0xFF`. If it says `FAIL`, go back to step 5. If it fails a second time, stop: do not load anything. If it says neither, nothing was checked.
+It must say `Verification successful`. If it says `Verification failed`, go back to step 5. If it fails a second time, stop: do not load anything. If it says neither, nothing was checked, so run it again.
 
-If it cannot connect, run the whole command again with `--before default-reset` instead of `--before no-reset`. That restarts the chip into its built-in loader, which does not run anything from flash.
+(Copying all 16 MB back with `read-flash` also works in principle, but the USB connection dropped partway on the device this was tested with.)
 
 **Step 7. Load XTAL.**
 
@@ -111,7 +110,7 @@ It must say `Verification successful` for all four files.
 
 ## 4. What the wipe covers
 
-**Erased:** the whole 16 MB flash. That is where the startup program (bootloader), the partition table, the apps and the saved settings live. If step 6 says `BLANK`, no old program is left there to run.
+**Erased:** the whole 16 MB flash. That is where the startup program (bootloader), the partition table, the apps and the saved settings live. If step 6 says `Verification successful`, no old program is left there to run.
 
 **Not erased:**
 
