@@ -169,7 +169,8 @@ char askId[sizeof(Question::id)] = "";  // a question not sent yet
 NetworkClientSecure client;
 Link link = Link::WifiConnecting;
 Wallet fresh;
-char* body = nullptr;  // kMaxBody bytes, taken once at the start: too much for the static memory
+char* body = nullptr;  // grows to the longest answer so far: a secure connection needs most of the free memory
+size_t bodyRoom = 0;
 uint8_t rx[1024];
 size_t rxNext = 0;
 size_t rxEnd = 0;
@@ -193,6 +194,10 @@ bool configured() {
          !isPlaceholder(WIFI_PASSWORD) && !isPlaceholder(XTAL_API_KEY);
 }
 
+// Memory that can hold any data. ESP.getFreeHeap() also counts some that cannot, and once hid that this was too low.
+unsigned heapLeft() { return heap_caps_get_free_size(MALLOC_CAP_8BIT); }
+unsigned heapLow() { return heap_caps_get_minimum_free_size(MALLOC_CAP_8BIT); }
+
 void setLink(Link next) {
   if (next == link) return;
   link = next;
@@ -200,8 +205,8 @@ void setLink(Link next) {
     std::lock_guard<std::mutex> lock(sharedMutex);
     shared.link = next;
   }
-  Serial.printf("net: link %d, stack left %u, heap left %u\n", static_cast<int>(next),
-                static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)), static_cast<unsigned>(ESP.getFreeHeap()));
+  Serial.printf("net: link %d, stack left %u, heap left %u, lowest %u\n", static_cast<int>(next),
+                static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)), heapLeft(), heapLow());
 }
 
 void publish() {
@@ -248,6 +253,13 @@ bool parseSize(const char* text, int base, size_t& out) {
 // Adds `count` bytes to the body, or fails before going over the cap.
 bool readBody(size_t count, size_t& length) {
   if (count > kMaxBody - length) return false;
+  if (length + count > bodyRoom) {
+    const size_t room = (length + count + 1023) / 1024 * 1024;
+    char* bigger = static_cast<char*>(std::realloc(body, room));
+    if (bigger == nullptr) return false;
+    body = bigger;
+    bodyRoom = room;
+  }
   while (count-- > 0) {
     const int c = nextByte();
     if (c < 0) return false;
@@ -312,7 +324,12 @@ int fetch(const char* path, size_t& length) {
     client.stop();
     if (client.connect(kHost, 443, kConnectMs)) status = request(path, nullptr, length);
   }
-  if (status != 200) client.stop();  // the rest of the answer was not read
+  if (status != 200) {
+    char why[96] = "";
+    client.lastError(why, sizeof(why));
+    Serial.printf("net: %s status %d, heap left %u, lowest %u, TLS: %s\n", path, status, heapLeft(), heapLow(), why);
+    client.stop();  // the rest of the answer was not read
+  }
   return status;
 }
 
@@ -348,7 +365,7 @@ void serveExtras() {
     const int status = post("/api/agent/ask", json, length);
     static char text[kAnswerSize];
     const bool good = status == 200 && parseAnswer(body, length, text);
-    Serial.printf("net: question %d in %u ms\n", status, static_cast<unsigned>(millis() - now));
+    Serial.printf("net: question %d in %u ms, heap lowest %u\n", status, static_cast<unsigned>(millis() - now), heapLow());
     if (!good) return setAnswer(status == 429 ? AskState::DailyLimit : AskState::Failed);
     std::lock_guard<std::mutex> lock(sharedMutex);
     std::memcpy(extras.answer.text, text, sizeof(text));
@@ -364,6 +381,7 @@ void serveExtras() {
     const int status = fetch("/api/agent/chatter", length);
     std::lock_guard<std::mutex> lock(sharedMutex);
     if (status == 200 && parseChatter(body, length, chatterLines)) linesFetched.atMs = now;
+    Serial.printf("net: chatter %d, %u lines, heap lowest %u\n", status, static_cast<unsigned>(chatterLines.count), heapLow());
     extras.chatterFailed = chatterLines.count == 0;
   }
 }
@@ -441,7 +459,6 @@ void netTask(void*) {
 // Bluetooth library is linked. There is no access point and no server, so no port is open.
 void netBegin() {
   const bool ready = configured();
-  if (ready) body = new char[kMaxBody];
   {
     std::lock_guard<std::mutex> lock(sharedMutex);
     shared.link = ready ? link : Link::SetupNeeded;

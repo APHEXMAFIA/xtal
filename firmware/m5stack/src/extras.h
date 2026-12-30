@@ -82,7 +82,7 @@ class Chatter {
 
   static constexpr size_t kSamples = 14;  // a minute of prices, one every 5 seconds
   uint32_t times_[kSamples] = {};
-  int64_t prices_[kSamples][kMaxTickers] = {};
+  float prices_[kSamples][kMaxTickers] = {};  // only for the mood, never shown as money
   size_t samples_ = 0;  // oldest first
   char ids_[kMaxTickers][sizeof(Ticker::id)] = {};
   char symbols_[kMaxTickers][sizeof(Ticker::symbol)] = {};

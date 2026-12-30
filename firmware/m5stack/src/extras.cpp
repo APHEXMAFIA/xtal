@@ -130,14 +130,14 @@ void Chatter::watch(const Wallet& wallet, uint32_t atMs) {
   std::memmove(times_, times_ + drop, samples_ * sizeof(times_[0]));
   std::memmove(prices_, prices_ + drop, samples_ * sizeof(prices_[0]));
   times_[samples_] = atMs;
-  for (size_t i = 0; i < tickers_; i++) prices_[samples_][i] = wallet.tickers[i].priceE4;
+  for (size_t i = 0; i < tickers_; i++) prices_[samples_][i] = static_cast<float>(wallet.tickers[i].priceE4);
   samples_++;
 }
 
 int32_t Chatter::recentBps(size_t ticker) const {
   if (samples_ < 2 || ticker >= tickers_) return 0;
-  const double from = static_cast<double>(prices_[0][ticker]);
-  const double to = static_cast<double>(prices_[samples_ - 1][ticker]);
+  const double from = prices_[0][ticker];
+  const double to = prices_[samples_ - 1][ticker];
   return from > 0 ? static_cast<int32_t>(std::clamp((to - from) * 10000 / from, -1e6, 1e6)) : 0;
 }
 
