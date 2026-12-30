@@ -634,6 +634,8 @@ struct View {
   bool hasTicker;
   bool paused;
   int8_t direction;
+  int8_t batteryBars;  // 0 to 4, or -1 for no symbol
+  bool charging;
   char symbol[16];
   char position[16];
   char age[24];
@@ -670,12 +672,37 @@ void notice(const View& v, int y, int cap) {
   text(kBold, "Paused", right - width + 4, y, width, cap, Ink::White);
 }
 
+// A battery with up to four bars, and a bolt beside it while charging. Empty is red. Returns the left edge.
+int battery(const View& v, int right, int y) {
+  if (v.batteryBars < 0) return right;
+  constexpr int kBody = 25, kTall = 13;
+  const uint8_t line = v.batteryBars == 0 ? 15 : 7;
+  int x = right - kBody - 2;
+  rect(x, y, kBody, kTall, line);
+  rect(x + 2, y + 2, kBody - 4, kTall - 4, 0);
+  rect(x + kBody, y + 4, 2, kTall - 8, line);
+  for (int i = 0; i < v.batteryBars; i++) rect(x + 3 + i * 5, y + 3, 4, kTall - 6, 7);
+  if (!v.charging) return x;
+  x -= 11;
+  shape.begin(x, y);
+  shape.move(5.5f, 0);
+  shape.line(0, 7.5f);
+  shape.line(3.5f, 7.5f);
+  shape.line(2.5f, 13);
+  shape.line(8, 5.5f);
+  shape.line(4.5f, 5.5f);
+  shape.close();
+  shape.fill(Ink::Black);
+  return x;
+}
+
 void drawTicker(const View& v) {
   draw(kSmall, kMargin, 2);
+  const int right = battery(v, kWidth - kMargin, 16) - (v.batteryBars < 0 ? 0 : 9);
   const Face small = fitFace(v.position, 70, 18);
   const int positionWidth = numberWidth(v.position, small);
-  text(kBold, v.symbol, 52, 11, kWidth - kMargin - positionWidth - 12 - 52, 21, Ink::Black);
-  number(v.position, kWidth - kMargin - positionWidth, 14, small, Ink::Black);
+  text(kBold, v.symbol, 52, 11, right - positionWidth - 12 - 52, 21, Ink::Black);
+  number(v.position, right - positionWidth, 14, small, Ink::Black);
   rule(41, 5);
 
   const Face big = fitFace(v.price, kInner, 77);
@@ -702,8 +729,9 @@ void message(const char* title, const char* body, int y = 66, int cap = 12, int 
   paragraph(body, y + 43, cap, lineHeight);
 }
 
-void plainMessage(const char* title, const char* body) {
+void plainMessage(const View& v, const char* title, const char* body) {
   draw(kMedium, kMargin, 3);
+  battery(v, kWidth - kMargin, 16);
   message(title, body);
 }
 
@@ -714,6 +742,7 @@ Disc emblemDisc(Link link) { return link == Link::Loading ? Disc{71, 71, kLargeR
 void drawConnecting(const View& v, uint32_t frame) {
   const Disc disc = emblemDisc(v.link);
   emblem(disc.x, disc.y, disc.r, frame);
+  battery(v, kWidth - kMargin, 219);  // the logo is in the top corner
   if (v.link == Link::Loading) {
     draw(kLarge, kWidth - kMargin - kLarge.w, 8);
     message("Connecting to XTAL", "Wi-Fi is working. Getting your prices.", 152);
@@ -729,13 +758,13 @@ void drawConnecting(const View& v, uint32_t frame) {
 void drawMarketClosed(const View& v) {
   switch (v.status) {
     case MarketStatus::Halted:
-      plainMessage("Trading halted", "XTAL stopped trading for now. Prices come back here on their own.");
+      plainMessage(v, "Trading halted", "XTAL stopped trading for now. Prices come back here on their own.");
       break;
     case MarketStatus::Pending:
-      plainMessage("Market not open yet", "The season has not started. Prices appear when it opens.");
+      plainMessage(v, "Market not open yet", "The season has not started. Prices appear when it opens.");
       break;
     default:
-      plainMessage("Market closed", "No season is open right now. Prices come back when the next one opens.");
+      plainMessage(v, "Market closed", "No season is open right now. Prices come back when the next one opens.");
       break;
   }
   text(kPlain, v.age, kMargin, 170, kInner, 11, Ink::Black);
@@ -747,30 +776,30 @@ void drawMarketClosed(const View& v) {
 void drawView(const View& v, uint32_t frame) {
   switch (v.screen) {
     case Screen::Setup:
-      plainMessage("Setup needed",
+      plainMessage(v, "Setup needed",
                    "Put your Wi-Fi name, Wi-Fi password and XTAL key in secrets.h, then load the firmware again.");
       break;
     case Screen::Connecting: drawConnecting(v, frame); break;
     case Screen::WifiLost:
-      plainMessage("Wi-Fi lost", "Reconnecting on its own. If it stays like this, check that your Wi-Fi is on.");
+      plainMessage(v, "Wi-Fi lost", "Reconnecting on its own. If it stays like this, check that your Wi-Fi is on.");
       break;
     case Screen::KeyRefused:
-      plainMessage("Key refused",
+      plainMessage(v, "Key refused",
                    "XTAL may be having trouble, so wait a few minutes first. If this stays, check or replace the key "
                    "in XTAL Settings. Put a new key in secrets.h and load the firmware again.");
       break;
     case Screen::AccountRefused:
-      plainMessage("Account refused",
+      plainMessage(v, "Account refused",
                    "XTAL did not accept this account. It may be suspended or not be a player. Sign in at "
                    "xtal-market.com to check.");
       break;
     case Screen::Unavailable:
-      plainMessage("XTAL unavailable",
+      plainMessage(v, "XTAL unavailable",
                    "No usable answer from XTAL. Trying again on its own. If this stays, check that your internet is "
                    "working.");
       break;
     case Screen::NotInSeason:
-      plainMessage("Not in this season",
+      plainMessage(v, "Not in this season",
                    "Your account has no wallet in this season. Sign in at xtal-market.com to check.");
       break;
     case Screen::MarketClosed: drawMarketClosed(v); break;
@@ -778,7 +807,7 @@ void drawView(const View& v, uint32_t frame) {
       if (v.hasTicker) {
         drawTicker(v);
       } else {
-        plainMessage("No tickers yet",
+        plainMessage(v, "No tickers yet",
                      "The market is open but has nothing listed. Tickers appear here on their own.");
         rule(190, 2);
         moneyStrip(v, 199);
@@ -787,7 +816,9 @@ void drawView(const View& v, uint32_t frame) {
   }
 }
 
-void fillView(const AppState& state, size_t selected, uint32_t nowMs, View& v) {
+void fillView(const AppState& state, size_t selected, uint32_t nowMs, const Battery& battery, View& v) {
+  v.batteryBars = battery.level < 0 ? -1 : std::min(battery.level / 25, 4);
+  v.charging = battery.level >= 0 && battery.charging;
   v.screen = chooseScreen(state, nowMs);
   if (v.screen == Screen::Connecting) v.link = state.link;
   if (v.screen != Screen::Ticker && v.screen != Screen::MarketClosed) return;
@@ -840,10 +871,10 @@ void uiBegin() {
   for (size_t i = 0; useCanvas && i < 16; i++) canvas.setPaletteColor(i, kRgb[i]);
 }
 
-void uiDraw(const AppState& state, size_t selected, uint32_t nowMs) {
+void uiDraw(const AppState& state, size_t selected, uint32_t nowMs, const Battery& battery) {
   View next;
   std::memset(&next, 0, sizeof(next));
-  fillView(state, selected, nowMs, next);
+  fillView(state, selected, nowMs, battery, next);
   const uint32_t frame = nowMs / kFrameMs;
   const bool same = hasShown && std::memcmp(&next, &shown, sizeof(next)) == 0;
   if (same && (!useCanvas || !kEmblemMoves || next.screen != Screen::Connecting || frame == shownFrame)) return;

@@ -13,6 +13,18 @@ char selectedId[sizeof(xtal::Ticker::id)] = "";
 
 constexpr int kSpeakerPin = 25;
 
+xtal::Battery battery{-1, false};
+uint32_t batteryReadAtMs = 0;
+constexpr uint32_t kBatteryMs = 5000;
+
+void readBattery() {
+  const xtal::Battery next{static_cast<int8_t>(M5.Power.getBatteryLevel()), M5.Power.isCharging()};
+  if (next.level != battery.level || next.charging != battery.charging) {
+    Serial.printf("battery: level %d, charging %d\n", next.level, next.charging);
+  }
+  battery = next;
+}
+
 }  // namespace
 
 void setup() {
@@ -28,6 +40,7 @@ void setup() {
   pinMode(kSpeakerPin, OUTPUT);
   digitalWrite(kSpeakerPin, LOW);
 
+  readBattery();
   xtal::uiBegin();  // before the network, while there is still one large free block of memory
   xtal::netBegin();
 }
@@ -47,6 +60,10 @@ void loop() {
     std::memcpy(selectedId, wallet.tickers[selected].id, sizeof(selectedId));
   }
 
-  xtal::uiDraw(state, selected, now);
+  if (now - batteryReadAtMs >= kBatteryMs) {
+    batteryReadAtMs = now;
+    readBattery();
+  }
+  xtal::uiDraw(state, selected, now, battery);
   delay(20);
 }
