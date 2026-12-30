@@ -513,8 +513,8 @@ int text(const Font& font, const char* chars, int x, int y, int maxWidth, int ca
   return text(font, chars, std::strlen(chars), x, y, maxWidth, cap, ink, align);
 }
 
-// Breaks between words, and at a line feed.
-void paragraph(const char* words, int y, int cap, int lineHeight) {
+// Breaks between words, and at a line feed. Returns the y after the last line. With `draw` off it only measures.
+int paragraph(const char* words, int y, int cap, int lineHeight, bool draw = true) {
   while (*words != '\0') {
     size_t length = 0;
     for (size_t end = 0; words[end] != '\0' && words[end] != '\n';) {
@@ -522,11 +522,12 @@ void paragraph(const char* words, int y, int cap, int lineHeight) {
       if (length > 0 && textWidth(kPlain, words, end, cap) > kInner) break;
       length = end;
     }
-    text(kPlain, words, length, kMargin, y, kInner, cap, Ink::Black);
+    if (draw) text(kPlain, words, length, kMargin, y, kInner, cap, Ink::Black);
     y += lineHeight;
     words += length;
     while (*words == ' ' || *words == '\n') words++;
   }
+  return y;
 }
 
 // ---- Art ----
@@ -625,6 +626,8 @@ void emblem(int cx, int cy, int radius, uint32_t frame) {
 
 // ---- Screens ----
 
+constexpr size_t kRows = 6;  // questions on screen at once
+
 // Everything on screen, so an unchanged frame can be skipped. Always zeroed first, because it is compared with memcmp.
 struct View {
   Screen screen;
@@ -645,6 +648,14 @@ struct View {
   char value[40];
   char cash[40];
   char total[40];
+  Page page;
+  bool failed;
+  AskState ask;
+  uint8_t marked;                     // the row in `rows` that is marked
+  char rows[kRows][sizeof(Question::text)];
+  char asked[sizeof(Question::text)];
+  char answer[kAnswerSize];
+  Post posts[Chatter::kPosts];
 };
 
 View shown;
@@ -696,6 +707,18 @@ int battery(const View& v, int right, int y) {
   return x;
 }
 
+// What each button does, right above it. An empty label draws nothing.
+void tabs(const char* left, const char* middle, const char* right) {
+  int x = 65;
+  for (const char* label : {left, middle, right}) {
+    if (label[0] != '\0') {
+      rect(x - 36, 225, 72, 15, 7);
+      text(kBold, label, x, 227, 68, 10, Ink::White, Align::Center);
+    }
+    x += 95;
+  }
+}
+
 void drawTicker(const View& v) {
   draw(kSmall, kMargin, 2);
   const int right = battery(v, kWidth - kMargin, 16) - (v.batteryBars < 0 ? 0 : 9);
@@ -719,8 +742,7 @@ void drawTicker(const View& v) {
   amount("Value (XT)", v.value, kWidth / 2 + 6, 164);
   moneyStrip(v, 195);
 
-  rect(kWidth / 2 - 28, 225, 56, 15, 7);
-  text(kBold, "Next", kWidth / 2, 227, 60, 10, Ink::White, Align::Center);
+  tabs("Ask", "Next", "Chatter");
 }
 
 void message(const char* title, const char* body, int y = 66, int cap = 12, int lineHeight = 21) {
@@ -733,6 +755,76 @@ void plainMessage(const View& v, const char* title, const char* body) {
   draw(kMedium, kMargin, 3);
   battery(v, kWidth - kMargin, 16);
   message(title, body);
+}
+
+// ---- Questions and chatter ----
+
+// `note` is small, under the battery's left side.
+void pageHeader(const View& v, const char* title, const char* note = "") {
+  draw(kSmall, kMargin, 2);
+  const int right = battery(v, kWidth - kMargin, 16) - 9;
+  const int width = text(kBold, title, 52, 13, 150, 17, Ink::Black);
+  text(kPlain, note, right, 18, right - 52 - width - 8, 10, Ink::Black, Align::Right);
+  rule(41, 5);
+}
+
+void drawAsk(const View& v) {
+  pageHeader(v, "Ask Claude");
+  if (v.rows[0][0] == '\0') {
+    paragraph(v.failed ? "No questions from XTAL right now. Trying again on its own." : "Getting the questions...", 62, 12, 21);
+    tabs("", "", "Prices");
+    return;
+  }
+  constexpr int kTall = 28;
+  for (size_t i = 0; i < kRows; i++) {
+    const int y = 51 + static_cast<int>(i) * kTall;
+    const bool marked = i == v.marked;
+    if (marked) rect(kMargin, y, kInner, kTall, 7);
+    text(marked ? kBold : kPlain, v.rows[i], kMargin + 8, y + 8, kInner - 16, 12, marked ? Ink::White : Ink::Black);
+  }
+  tabs("Ask", "Next", "Prices");
+}
+
+void drawAnswer(const View& v) {
+  pageHeader(v, "Ask Claude");
+  text(kBold, v.asked, kMargin, 55, kInner, 12, Ink::Black);
+  rule(76, 2);
+  constexpr int kTop = 87, kBottom = 221;
+  switch (v.ask) {
+    case AskState::Waiting:
+      paragraph("Claude is looking...", kTop, 16, 24);
+      break;
+    case AskState::Answered: {
+      int cap = 20;  // as large as fits
+      while (cap > 9 && paragraph(v.answer, kTop, cap, cap * 3 / 2, false) > kBottom) cap--;
+      paragraph(v.answer, kTop, cap, cap * 3 / 2);
+      break;
+    }
+    case AskState::DailyLimit:
+      paragraph("No questions left for today. You can ask again after midnight, Pacific time.", kTop, 14, 23);
+      break;
+    default:
+      paragraph("No answer this time. Try again in a moment.", kTop, 14, 23);
+      break;
+  }
+  tabs(v.ask == AskState::Waiting ? "" : "Questions", "", "Prices");
+}
+
+void drawChatter(const View& v) {
+  pageHeader(v, "Chatter", "made up by AI");
+  if (v.posts[0].text[0] == '\0') {
+    paragraph(v.failed ? "No chatter from XTAL right now. Trying again on its own." : "Getting the chatter...", 62, 12, 21);
+  }
+  int y = 54;
+  for (const Post& post : v.posts) {
+    constexpr int kCap = 12, kLine = 18;
+    if (post.text[0] == '\0' || paragraph(post.text, y + 15, kCap, kLine, false) > 224) break;
+    const Ink ink = post.mood == Mood::Calm ? Ink::Black
+                    : post.mood == Mood::Up || post.mood == Mood::Moon ? Ink::Green : Ink::Red;
+    text(kBold, post.handle, kMargin, y, kInner, 9, ink);
+    y = paragraph(post.text, y + 15, kCap, kLine) + 6;
+  }
+  tabs("Ask", "", "Prices");
 }
 
 // Where the emblem is on the two connecting screens.
@@ -804,7 +896,13 @@ void drawView(const View& v, uint32_t frame) {
       break;
     case Screen::MarketClosed: drawMarketClosed(v); break;
     case Screen::Ticker:
-      if (v.hasTicker) {
+      if (v.page == Page::Ask) {
+        drawAsk(v);
+      } else if (v.page == Page::Answer) {
+        drawAnswer(v);
+      } else if (v.page == Page::Chatter) {
+        drawChatter(v);
+      } else if (v.hasTicker) {
         drawTicker(v);
       } else {
         plainMessage(v, "No tickers yet",
@@ -816,12 +914,42 @@ void drawView(const View& v, uint32_t frame) {
   }
 }
 
-void fillView(const AppState& state, size_t selected, uint32_t nowMs, const Battery& battery, View& v) {
+void fillPage(const PageState& pages, View& v) {
+  v.page = pages.page;
+  const Questions& questions = pages.extras.questions;
+  switch (v.page) {
+    case Page::Ask: {
+      v.failed = pages.extras.questionsFailed;
+      // The marked row stays in the middle where it can.
+      const size_t last = questions.count > kRows ? questions.count - kRows : 0;
+      const size_t first = std::min(pages.question > 2 ? pages.question - 2 : 0, last);
+      v.marked = pages.question - first;
+      for (size_t i = 0; i < kRows && first + i < questions.count; i++) {
+        std::snprintf(v.rows[i], sizeof(v.rows[i]), "%s", questions.items[first + i].text);
+      }
+      break;
+    }
+    case Page::Answer:
+      std::snprintf(v.asked, sizeof(v.asked), "%s", pages.asked);
+      v.ask = pages.extras.answer.state;
+      if (v.ask == AskState::Answered) std::snprintf(v.answer, sizeof(v.answer), "%s", pages.extras.answer.text);
+      break;
+    case Page::Chatter:
+      v.failed = pages.extras.chatterFailed;
+      for (size_t i = 0; i < pages.chatter.count(); i++) v.posts[i] = pages.chatter.post(i);
+      break;
+    case Page::Prices: break;
+  }
+}
+
+void fillView(const AppState& state, size_t selected, uint32_t nowMs, const Battery& battery, const PageState& pages,
+              View& v) {
   v.batteryBars = battery.level < 0 ? -1 : std::min(battery.level / 25, 4);
   v.charging = battery.level >= 0 && battery.charging;
   v.screen = chooseScreen(state, nowMs);
   if (v.screen == Screen::Connecting) v.link = state.link;
   if (v.screen != Screen::Ticker && v.screen != Screen::MarketClosed) return;
+  if (pages.page != Page::Prices && pagesOpen(state, nowMs)) return fillPage(pages, v);
 
   const Wallet& wallet = state.wallet;
   v.status = wallet.status;
@@ -871,10 +999,14 @@ void uiBegin() {
   for (size_t i = 0; useCanvas && i < 16; i++) canvas.setPaletteColor(i, kRgb[i]);
 }
 
-void uiDraw(const AppState& state, size_t selected, uint32_t nowMs, const Battery& battery) {
-  View next;
+bool pagesOpen(const AppState& state, uint32_t nowMs) {
+  return chooseScreen(state, nowMs) == Screen::Ticker && state.wallet.tickerCount > 0;
+}
+
+void uiDraw(const AppState& state, size_t selected, uint32_t nowMs, const Battery& battery, const PageState& pages) {
+  static View next;  // over 2 KB, too much for the loop stack
   std::memset(&next, 0, sizeof(next));
-  fillView(state, selected, nowMs, battery, next);
+  fillView(state, selected, nowMs, battery, pages, next);
   const uint32_t frame = nowMs / kFrameMs;
   const bool same = hasShown && std::memcmp(&next, &shown, sizeof(next)) == 0;
   if (same && (!useCanvas || !kEmblemMoves || next.screen != Screen::Connecting || frame == shownFrame)) return;

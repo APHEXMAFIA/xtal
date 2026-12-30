@@ -2,9 +2,20 @@
 
 ## 1. What it does
 
-Shows your XTAL prices, cash and holdings, updated about every 5 seconds. The middle button moves to the next ticker.
+Shows your XTAL prices, cash and holdings, updated about every 5 seconds. The label above each button says what it does:
 
-**This version cannot trade.** It only reads your wallet. There is no code in it that places an order.
+| Page | Left | Middle | Right |
+| --- | --- | --- | --- |
+| Prices | Ask | Next coin | Chatter |
+| Ask Claude | Ask the marked question | Next question | Prices |
+| Answer | Questions | | Prices |
+| Chatter | Ask | | Prices |
+
+**Ask Claude** sends one ready-made question to XTAL. XTAL gives Claude your balances and the market's prices, but not your name, and sends back a short answer. Claude's picks are guesses. The Claude key stays on XTAL's server. Each player can ask 50 questions a day, and everyone together 500. To add or change a question, edit [`lib/device-questions.ts`](../../lib/device-questions.ts) and deploy XTAL; the M5Stack picks it up without new firmware.
+
+**Chatter** is made up: AI-written posts like the ones on the site, picked by how the prices moved in the last minute.
+
+**This version cannot trade.** It only reads your wallet and asks questions. There is no code in it that places an order.
 
 **Known gap:** if XTAL's school-hours closure is switched on, the device keeps showing the last prices as if the market were open. XTAL does not tell the device about that closure. A normal pause does show, as "Trading halted".
 

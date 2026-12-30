@@ -1,5 +1,6 @@
 #pragma once
 
+#include "extras.h"
 #include "model.h"
 
 namespace xtal {
@@ -11,6 +12,16 @@ struct Battery {
   bool charging;
 };
 
-void uiDraw(const AppState& state, size_t selected, uint32_t nowMs, const Battery& battery);
+// The page the buttons chose. It is drawn only while prices could be: problems and a closed market come first.
+struct PageState {
+  Page page;
+  const Extras& extras;
+  size_t question;     // the marked one on the Ask page
+  const char* asked;   // the question on the Answer page
+  const Chatter& chatter;
+};
+bool pagesOpen(const AppState& state, uint32_t nowMs);
+
+void uiDraw(const AppState& state, size_t selected, uint32_t nowMs, const Battery& battery, const PageState& pages);
 
 }  // namespace xtal

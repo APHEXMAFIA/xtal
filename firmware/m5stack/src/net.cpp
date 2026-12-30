@@ -4,6 +4,8 @@
 #include <NetworkClientSecure.h>
 #include <WiFi.h>
 
+#include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
@@ -25,13 +27,13 @@ namespace xtal {
 namespace {
 
 constexpr char kHost[] = "xtal-market.com";
-constexpr char kRequest[] =
-    "GET /api/agent/wallet HTTP/1.1\r\n"
+constexpr char kHeaders[] =
+    " HTTP/1.1\r\n"
     "Host: xtal-market.com\r\n"
     "Authorization: Bearer " XTAL_API_KEY "\r\n"
     "Accept: application/json\r\n"
     "Accept-Encoding: identity\r\n"
-    "User-Agent: xtal-m5stack\r\n\r\n";
+    "User-Agent: xtal-m5stack\r\n";
 
 constexpr uint32_t kPollMs = 5000;
 constexpr uint32_t kSlowPollMs = 30000;
@@ -39,7 +41,12 @@ constexpr uint32_t kWifiRetryMs = 30000;
 constexpr int32_t kConnectMs = 8000;
 constexpr unsigned long kHandshakeSeconds = 10;
 constexpr uint32_t kResponseMs = 8000;  // for the whole answer, so a server that trickles bytes cannot hold us
+constexpr uint32_t kAnswerMs = 20000;   // the same for a question: XTAL gives Claude up to 14 seconds
 constexpr size_t kMaxBody = 32 * 1024;
+
+constexpr uint32_t kQuestionsMs = 10 * 60000;  // how long a list of questions or a set of chatter lines is used
+constexpr uint32_t kLinesMs = 3 * 60000;
+constexpr uint32_t kExtrasRetryMs = 15000;
 
 // Bytes. ESP-IDF's own HTTPS examples use 8 KB. This adds half again for the RSA-4096 links in our chain and for
 // parsing. The large buffers and wallets below are static, not on this stack.
@@ -153,16 +160,31 @@ p/SgguMh1YQdc4acLa/KNJvxn7kjNuK8YAOdgLOaVsjh4rsUecrNIdSUtUlD
 
 std::mutex sharedMutex;
 AppState shared{};
+Extras extras{};
+ChatterLines chatterLines{};
+Page page = Page::Prices;
+char askId[sizeof(Question::id)] = "";  // a question not sent yet
 
 // Everything below is used only by the network task.
 NetworkClientSecure client;
 Link link = Link::WifiConnecting;
 Wallet fresh;
-char body[kMaxBody];
+char* body = nullptr;  // kMaxBody bytes, taken once at the start: too much for the static memory
 uint8_t rx[1024];
 size_t rxNext = 0;
 size_t rxEnd = 0;
 uint32_t requestAtMs = 0;
+uint32_t responseMs = kResponseMs;
+
+// When something was last tried and last fetched. Each is 0 for never.
+struct Fetched {
+  uint32_t triedAtMs, atMs;
+  bool due(uint32_t nowMs, uint32_t keepMs) const {
+    return (triedAtMs == 0 || nowMs - triedAtMs >= kExtrasRetryMs) && (atMs == 0 || nowMs - atMs >= keepMs);
+  }
+};
+Fetched questionsFetched{};
+Fetched linesFetched{};
 
 bool isPlaceholder(const char* value) { return std::strncmp(value, "CHANGE_ME", 9) == 0; }
 
@@ -192,7 +214,7 @@ void publish() {
 // The next byte of the answer, or -1 when the time is up or the connection is gone.
 int nextByte() {
   while (rxNext == rxEnd) {
-    if (millis() - requestAtMs > kResponseMs) return -1;
+    if (millis() - requestAtMs > responseMs) return -1;
     const int count = client.read(rx, sizeof(rx));
     if (count > 0) {
       rxNext = 0;
@@ -248,14 +270,21 @@ bool readChunks(size_t& length) {
   return true;
 }
 
-// Sends the request on the open connection. Returns the HTTP status, or 0 without a complete answer.
-// The body is read only for a 200. Redirects are never followed: that would send the key to another address.
-int request(size_t& length) {
+// Sends the request on the open connection: a POST when there is `json` to send, otherwise a GET. Returns the HTTP
+// status, or 0 without a complete answer. The body is read only for a 200. Redirects are never followed: that would
+// send the key to another address.
+int request(const char* path, const char* json, size_t& length) {
   length = 0;
   rxNext = rxEnd = 0;
   requestAtMs = millis();
-  constexpr size_t kRequestLength = sizeof(kRequest) - 1;
-  if (client.write(reinterpret_cast<const uint8_t*>(kRequest), kRequestLength) != kRequestLength) return 0;
+  static char out[512];
+  const int size =
+      json == nullptr
+          ? std::snprintf(out, sizeof(out), "GET %s%s\r\n", path, kHeaders)
+          : std::snprintf(out, sizeof(out), "POST %s%sContent-Type: application/json\r\nContent-Length: %u\r\n\r\n%s",
+                          path, kHeaders, static_cast<unsigned>(std::strlen(json)), json);
+  if (size < 0 || static_cast<size_t>(size) >= sizeof(out)) return 0;
+  if (client.write(reinterpret_cast<const uint8_t*>(out), size) != static_cast<size_t>(size)) return 0;
 
   char line[128];
   if (!readLine(line, sizeof(line)) || std::strncmp(line, "HTTP/1.1 ", 9) != 0) return 0;
@@ -264,26 +293,86 @@ int request(size_t& length) {
 
   bool chunked = false;
   bool sized = false;
-  size_t size = 0;
+  size_t bodySize = 0;
   while (true) {
     if (!readLine(line, sizeof(line))) return 0;
     if (line[0] == '\0') break;
-    if (strncasecmp(line, "content-length:", 15) == 0) sized = parseSize(line + 15, 10, size);
+    if (strncasecmp(line, "content-length:", 15) == 0) sized = parseSize(line + 15, 10, bodySize);
     if (strncasecmp(line, "transfer-encoding:", 18) == 0) chunked = strcasestr(line + 18, "chunked") != nullptr;
   }
-  const bool complete = chunked ? readChunks(length) : sized && readBody(size, length);
+  const bool complete = chunked ? readChunks(length) : sized && readBody(bodySize, length);
   return complete ? status : 0;
 }
 
-int fetch(size_t& length) {
-  int status = client.connected() ? request(length) : 0;
+int fetch(const char* path, size_t& length) {
+  responseMs = kResponseMs;
+  int status = client.connected() ? request(path, nullptr, length) : 0;
   if (status == 0) {
     // No connection yet, or the server closed the idle one: try once on a new connection.
     client.stop();
-    if (client.connect(kHost, 443, kConnectMs)) status = request(length);
+    if (client.connect(kHost, 443, kConnectMs)) status = request(path, nullptr, length);
   }
   if (status != 200) client.stop();  // the rest of the answer was not read
   return status;
+}
+
+// Sent once, never repeated: each question counts toward the daily limit and costs money.
+int post(const char* path, const char* json, size_t& length) {
+  responseMs = kAnswerMs;
+  int status = 0;
+  if (client.connected() || client.connect(kHost, 443, kConnectMs)) status = request(path, json, length);
+  if (status != 200) client.stop();
+  return status;
+}
+
+void setAnswer(AskState state) {
+  std::lock_guard<std::mutex> lock(sharedMutex);
+  extras.answer.state = state;
+}
+
+// Does one thing the open page needs, if anything.
+void serveExtras() {
+  char id[sizeof(askId)];
+  Page open;
+  {
+    std::lock_guard<std::mutex> lock(sharedMutex);
+    std::memcpy(id, askId, sizeof(id));
+    askId[0] = '\0';
+    open = page;
+  }
+  size_t length = 0;
+  const uint32_t now = std::max<uint32_t>(millis(), 1);
+  if (id[0] != '\0') {
+    char json[40];
+    std::snprintf(json, sizeof(json), "{\"question\":\"%s\"}", id);
+    const int status = post("/api/agent/ask", json, length);
+    static char text[kAnswerSize];
+    const bool good = status == 200 && parseAnswer(body, length, text);
+    Serial.printf("net: question %d in %u ms\n", status, static_cast<unsigned>(millis() - now));
+    if (!good) return setAnswer(status == 429 ? AskState::DailyLimit : AskState::Failed);
+    std::lock_guard<std::mutex> lock(sharedMutex);
+    std::memcpy(extras.answer.text, text, sizeof(text));
+    extras.answer.state = AskState::Answered;
+  } else if (open == Page::Ask && questionsFetched.due(now, kQuestionsMs)) {
+    questionsFetched.triedAtMs = now;
+    const int status = fetch("/api/agent/ask", length);
+    std::lock_guard<std::mutex> lock(sharedMutex);
+    if (status == 200 && parseQuestions(body, length, extras.questions)) questionsFetched.atMs = now;
+    extras.questionsFailed = extras.questions.count == 0;
+  } else if (open == Page::Chatter && linesFetched.due(now, kLinesMs)) {
+    linesFetched.triedAtMs = now;
+    const int status = fetch("/api/agent/chatter", length);
+    std::lock_guard<std::mutex> lock(sharedMutex);
+    if (status == 200 && parseChatter(body, length, chatterLines)) linesFetched.atMs = now;
+    extras.chatterFailed = chatterLines.count == 0;
+  }
+}
+
+// Without Wi-Fi a waiting question cannot be sent. Say so instead of sending it much later.
+void dropQuestion() {
+  std::lock_guard<std::mutex> lock(sharedMutex);
+  askId[0] = '\0';
+  if (extras.answer.state == AskState::Waiting) extras.answer.state = AskState::Failed;
 }
 
 // Not WiFi.status(): the library leaves that at WL_CONNECTED after a disconnect with reason AUTH_EXPIRE.
@@ -307,6 +396,7 @@ void netTask(void*) {
     if (!online()) {
       setLink(wasOnline ? Link::WifiLost : Link::WifiConnecting);
       client.stop();
+      dropQuestion();
       // The library reconnects after most failures, but gives up after some, such as a refused password.
       if (startedAtMs - wifiTriedAtMs >= kWifiRetryMs) {
         wifiTriedAtMs = startedAtMs;
@@ -320,7 +410,7 @@ void netTask(void*) {
     if (link == Link::WifiConnecting || link == Link::WifiLost) setLink(Link::Loading);
 
     size_t length = 0;
-    const int status = fetch(length);
+    const int status = fetch("/api/agent/wallet", length);
     if (!online()) continue;
 
     uint32_t waitMs = kPollMs;
@@ -338,7 +428,10 @@ void netTask(void*) {
       failures++;
       setLink(Link::Unavailable);
     }
-    while (online() && millis() - startedAtMs < waitMs) delay(50);
+    do {  // at least once, also when the prices took longer than the wait
+      serveExtras();
+      delay(50);
+    } while (online() && millis() - startedAtMs < waitMs);
   }
 }
 
@@ -348,6 +441,7 @@ void netTask(void*) {
 // Bluetooth library is linked. There is no access point and no server, so no port is open.
 void netBegin() {
   const bool ready = configured();
+  if (ready) body = new char[kMaxBody];
   {
     std::lock_guard<std::mutex> lock(sharedMutex);
     shared.link = ready ? link : Link::SetupNeeded;
@@ -359,6 +453,28 @@ void netBegin() {
 void netCopyState(AppState& out) {
   std::lock_guard<std::mutex> lock(sharedMutex);
   out = shared;
+}
+
+void netSetPage(Page next) {
+  std::lock_guard<std::mutex> lock(sharedMutex);
+  page = next;
+}
+
+void netCopyExtras(Extras& out) {
+  std::lock_guard<std::mutex> lock(sharedMutex);
+  out = extras;
+}
+
+void netAsk(const Question& question) {
+  std::lock_guard<std::mutex> lock(sharedMutex);
+  if (extras.answer.state == AskState::Waiting) return;
+  extras.answer.state = AskState::Waiting;
+  std::memcpy(askId, question.id, sizeof(askId));
+}
+
+void netStepChatter(Chatter& chatter, uint32_t nowMs) {
+  std::lock_guard<std::mutex> lock(sharedMutex);
+  if (chatterLines.count > 0) chatter.step(chatterLines, nowMs, esp_random);
 }
 
 }  // namespace xtal
