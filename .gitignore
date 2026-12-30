@@ -15,4 +15,6 @@ backend/e2e/shots/
 
 # M5Stack firmware: the API key and Wi-Fi password, and build output
 firmware/**/secrets.h
+# optional artwork for one device only
+firmware/**/emblem.h
 firmware/**/.pio/
