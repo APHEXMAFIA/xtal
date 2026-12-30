@@ -1,4 +1,4 @@
-// Daily limit for the M5Stack's questions to Claude (migration 20261230050000_device_question_limit).
+// Daily limit for the M5Stack's questions to Claude (migration 20261230045042_device_question_limit).
 // Disposable stack only.
 import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
