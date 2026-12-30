@@ -1,4 +1,4 @@
-import { authenticateAgent, agentError, agentOk } from '@/lib/server/agent';
+import { authenticateAgent, agentDbError, agentError, agentOk } from '@/lib/server/agent';
 import { secretClient } from '@/lib/server/supabase';
 
 export async function GET(req: Request) {
@@ -15,6 +15,6 @@ export async function GET(req: Request) {
     p_season_id: season && /^\d+$/.test(season) ? season : null,
     p_limit: limit,
   });
-  if (error) return agentError(500, 'UNAVAILABLE', error.message);
+  if (error) return agentDbError(error, 500, 'UNAVAILABLE');
   return agentOk({ ok: true, trades: data ?? [] });
 }

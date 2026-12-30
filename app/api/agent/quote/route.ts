@@ -1,4 +1,4 @@
-import { authenticateAgent, agentError, agentOk } from '@/lib/server/agent';
+import { authenticateAgent, agentDbError, agentError, agentOk } from '@/lib/server/agent';
 import { secretClient } from '@/lib/server/supabase';
 
 export async function POST(req: Request) {
@@ -24,6 +24,6 @@ export async function POST(req: Request) {
     p_side: side,
     p_amount: amount,
   });
-  if (error) return agentError(400, 'QUOTE_FAILED', error.message);
+  if (error) return agentDbError(error, 400, 'QUOTE_FAILED');
   return agentOk({ ok: true, quote: data });
 }
