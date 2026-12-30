@@ -14,7 +14,7 @@ const BUSINESS_CODES = new Set([
 ]);
 
 // SQLSTATE of xtal_private.raise_code: a deliberate rejection. Raising aborts the RPC's transaction, so nothing committed.
-const REJECTED_SQLSTATE = 'XT400';
+export const REJECTED_SQLSTATE = 'XT400';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
@@ -29,15 +29,22 @@ export function fail(status: number, code: string): Response {
 export const unauthenticated = () => fail(401, 'SESSION_EXPIRED');
 export const unavailable = () => fail(503, 'UNAVAILABLE');
 
-// Maps a database/PostgREST error to a public response without leaking internals.
 // PostgREST rejects a missing, malformed or expired JWT with these codes.
 const JWT_REJECTED = new Set(['PGRST301', 'PGRST302', 'PGRST303']);
 
+// A known business rejection as status and public code, or null when the message is anything else.
+export function businessRejection(error: { message?: string } | null | undefined): { status: number; code: string } | null {
+  const code = error?.message ?? '';
+  if (!BUSINESS_CODES.has(code)) return null;
+  return { status: code === 'NOT_A_PLAYER' || code === 'ACCOUNT_SUSPENDED' ? 403 : 409, code };
+}
+
+// Maps a database/PostgREST error to a public response without leaking internals.
 export function fromDbError(error: { message?: string; code?: string } | null | undefined): Response {
   const code = error?.message ?? '';
   if (code === 'NOT_AUTHENTICATED' || JWT_REJECTED.has(error?.code ?? '')) return unauthenticated();
-  if (BUSINESS_CODES.has(code)) return fail(code === 'NOT_A_PLAYER' || code === 'ACCOUNT_SUSPENDED' ? 403 : 409, code);
-  return unavailable();
+  const known = businessRejection(error);
+  return known ? fail(known.status, known.code) : unavailable();
 }
 
 // /trade only. Business rejections and auth failures are definite (nothing executed). A raise_code rejection

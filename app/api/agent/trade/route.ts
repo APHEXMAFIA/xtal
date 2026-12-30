@@ -1,4 +1,4 @@
-import { authenticateAgent, agentError, agentOk } from '@/lib/server/agent';
+import { authenticateAgent, agentError, agentOk, agentOutcomeUnknown, agentTradeError, agentTradeRefused } from '@/lib/server/agent';
 import { secretClient } from '@/lib/server/supabase';
 
 export async function POST(req: Request) {
@@ -20,14 +20,23 @@ export async function POST(req: Request) {
     return agentError(400, 'INVALID_INPUT', 'Expected integer ticker_id, side ("buy"|"sell"), amount, and optional min_out.');
   }
 
-  const { data, error } = await secretClient().rpc('server_agent_trade', {
-    p_user_id: agent.user_id,
-    p_ticker_id: tickerId,
-    p_side: side,
-    p_amount: amount,
-    p_min_out: minOut,
-    p_max_trade_cash: agent.max_trade_cash,
-  });
-  if (error) return agentError(400, 'TRADE_FAILED', error.message);
+  const db = secretClient();
+  let result;
+  try {
+    result = await db.rpc('server_agent_trade', {
+      p_user_id: agent.user_id,
+      p_ticker_id: tickerId,
+      p_side: side,
+      p_amount: amount,
+      p_min_out: minOut,
+      p_max_trade_cash: agent.max_trade_cash,
+    });
+  } catch {
+    return agentOutcomeUnknown();
+  }
+  const { data, error } = result;
+  if (error) return agentTradeError(error);
+  if (!data) return agentOutcomeUnknown();
+  if (data.ok === false) return agentTradeRefused(data);
   return agentOk({ ok: true, result: data });
 }
