@@ -163,7 +163,7 @@ Migrations (local only, **not applied to the XTAL project**, not in `xtal_schema
     prices work. `price_e8 / 10^4` = XT per coin.
   - **Config:** `ROTATION_TICK_BPS` 20 (CHECK 0–40), `ROTATION_BAND_BPS` 2000, `ROTATION_ENABLED`,
     `TRADE_MIN_INTERVAL_MS` 2000, `POOL_SEED_CASH` 37500 (reused unless changed; `POOL_SEED_COINS` removed).
-  - **Tickers:** `start_price` per ticker. A season needs 2–10 approved tickers; with none staged,
+  - **Tickers:** `start_price` per ticker. A season needs 2–50 approved tickers; with none staged,
     the reset reuses last season's.
   - **Rotation:** `rotation_tick` moves cash only, within the band, with a non-blocking lock and two
     zero-sum `rotation` ledger rows. It asserts conservation.
@@ -186,7 +186,7 @@ Differences from the plan text, and why:
   differ from the board for up to a minute.
 - **Statement timeouts:** set in each cron command. API roles rely on Supabase's default role
   timeouts; this migration doesn't change roles.
-- **Ticker count:** 2–10 allowed (the plan ships 4 and suggests 5 at 100 players).
+- **Ticker count:** 2–50 allowed (the plan ships 4 and suggests 5 at 100 players).
 - **Vercel cron:** the `vercel.json` nightly invariant check and the Vercel reset route remain but
   are superseded by pg_cron once it is turned on.
 
