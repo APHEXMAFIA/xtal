@@ -20,6 +20,7 @@ export class MarketPolling {
     private failures = 0;
     private interval = 15000;
     private again = false;
+    private startedAt?: number;
     paused = false;
     constructor(private options: {
         clock?: Clock;
@@ -92,7 +93,9 @@ export class MarketPolling {
         if (!this.eligible())
             return;
         const delay = this.failures ? (this.focused ? retryDelay(this.failures) : Math.max(retryDelay(this.failures), this.interval) * 2) : this.interval * (this.focused ? 1 : 2);
-        this.timer = this.clock.set(() => void this.run(), delay + Math.floor((this.options.random ?? Math.random)() * 1000));
+        // The cadence runs from when the last request started, so each price step is picked up once and evenly.
+        const elapsed = this.failures || this.startedAt === undefined ? 0 : Math.min(delay / 2, this.clock.now() - this.startedAt);
+        this.timer = this.clock.set(() => void this.run(), delay - elapsed + Math.floor((this.options.random ?? Math.random)() * 250));
     }
     immediate() {
         this.clear();
@@ -114,6 +117,7 @@ export class MarketPolling {
         }
         const request = new AbortController();
         this.request = request;
+        this.startedAt = this.clock.now();
         try {
             const result = await this.options.poll(request.signal);
             if (request.signal.aborted || !this.eligible())
