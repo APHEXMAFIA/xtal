@@ -54,6 +54,10 @@ type MarketSession = {
 };
 export const Live = createContext<MarketSession | null>(null);
 export const useLiveMarket = () => useContext(Live);
+/** The market as this browser tab last saw it, in memory only, so moving between pages draws at once while the
+ *  fresh copy loads. A full page load (which sign-out and session expiry both do) empties it. */
+let remembered: { data: SnapshotResponse; charts: Record<string, WireChartPoint[]>; at: number } | null = null;
+const recall = () => remembered && Date.now() - remembered.at < 60000 ? remembered : null;
 export function MarketStatus() {
     const session = useLiveMarket();
     return <>{session?.paused && <button type="button" className="market-pause" onClick={session.resume}>Paused, tap to resume</button>}
@@ -65,8 +69,8 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
     initialRange?: 10 | 30 | 60 | 1440;
     initialPage?: Page;
 }) {
-    const [data, setData] = useState<SnapshotResponse | null>(null), [error, setError] = useState("");
-    const [charts, setCharts] = useState<Record<string, WireChartPoint[]>>({}), [historyErrors, setHistoryErrors] = useState<Record<string, string>>({});
+    const [data, setData] = useState<SnapshotResponse | null>(() => recall()?.data ?? null), [error, setError] = useState("");
+    const [charts, setCharts] = useState<Record<string, WireChartPoint[]>>(() => recall()?.charts ?? {}), [historyErrors, setHistoryErrors] = useState<Record<string, string>>({});
     const [paused, setPaused] = useState(false), [notice, setNotice] = useState(""), [estimated, setEstimated] = useState(false);
     const [afterHours, setAfterHours] = useState(false), [events, setEvents] = useState<MarketEvents>(NO_EVENTS);
     useEffect(() => { setAfterHours(isAfterHoursLA()); }, []);
@@ -117,16 +121,24 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
                     return;
                 setData(store.data);
                 setCharts(store.charts);
+                if (store.data)
+                    remembered = { data: store.data, charts: store.charts, at: Date.now() };
                 setHistoryErrors(store.errors);
                 setEstimated(store.estimated);
                 setEvents(store.events);
             });
         }, liveApi, Date.now, e => failure(e), () => tabs?.request());
         storeRef.current = store;
+        const last = recall();
+        if (last) {
+            store.data = last.data;
+            store.charts = last.charts;
+        }
         const failure = (e: unknown) => {
             if (!active)
                 return;
             if (handleSession(e)) {
+                remembered = null;
                 setData(null);
                 return;
             }
