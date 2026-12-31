@@ -3104,6 +3104,7 @@ html[data-after-hours] .limit-kind-row button.selected { background: #1b2226; }
 }
 
 .price-flash {
+  font-variant-numeric: tabular-nums;
   display: inline-block;
   border-radius: 6px;
   padding: 0 3px;

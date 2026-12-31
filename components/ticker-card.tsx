@@ -4,12 +4,14 @@ import { useTickerRange } from "./use-ticker-range";
 import { stillAhead } from "@/lib/pump-guard";
 import { sampleChartWindow, type ChartRange } from "@/lib/chart";
 import { useEffect, useId, useRef, useState } from "react";
+import { useGlide } from "./use-glide";
 import { Money } from "./brand";
 import { formatRoundedAmount } from "@/lib/format";
 import { direction, type MarketTicker } from "@/lib/market";
 import { moveBadge, type MarketEvents } from "@/lib/move-alerts";
 export function Price({ ticker }: { ticker: MarketTicker }) {
   const atoms = ticker.price?.atoms ?? null;
+  const shown = useGlide(ticker.id, atoms);
   const prevRef = useRef<string | null>(atoms);
   const [flash, setFlash] = useState<"" | "up" | "down">("");
   useEffect(() => {
@@ -29,7 +31,7 @@ export function Price({ ticker }: { ticker: MarketTicker }) {
   }, [atoms]);
   return ticker.price ? (
     <span className={flash ? `price-flash price-flash-${flash}` : "price-flash"}>
-      <Money value={formatRoundedAmount(ticker.price)} unit={ticker.price.unit} />
+      <Money value={formatRoundedAmount({ ...ticker.price, atoms: shown ?? ticker.price.atoms })} unit={ticker.price.unit} />
     </span>
   ) : (
     <span className="missing-value">Price unavailable</span>

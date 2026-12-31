@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { windowChangeBps, windowLabel } from "../lib/window-change";
+import { windowChangeBps, windowLabel, holdWhileUpdating, HOLD_MS, type RangeView } from "../lib/window-change";
 
 const now = Date.parse("2026-10-30T23:00:00Z");
 const at = (minAgo: number, price_e8: string) => ({ t: new Date(now - minAgo * 60000).toISOString(), version: "1", price_e8 });
@@ -24,4 +24,14 @@ test("no history means no window change; no move inside the window is zero", () 
 test("labels", () => {
   assert.equal(windowLabel(60), "past hour");
   assert.equal(windowLabel(10), "past 10 min");
+});
+
+test("the last complete chart is held briefly while the next price point arrives", () => {
+  const ready: RangeView = { points: [], bps: "120", status: "ready" };
+  const updating: RangeView = { points: [], bps: null, status: "updating" };
+  const held = { key: "1:60", view: ready, at: 1000 };
+  assert.equal(holdWhileUpdating(updating, held, "1:60", 4000), ready);
+  assert.equal(holdWhileUpdating(updating, held, "1:10", 4000), updating);
+  assert.equal(holdWhileUpdating(updating, held, "1:60", 1000 + HOLD_MS + 1), updating);
+  assert.equal(holdWhileUpdating({ ...updating, status: "unavailable" }, held, "1:60", 4000).status, "unavailable");
 });

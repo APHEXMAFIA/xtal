@@ -30,6 +30,13 @@ export type RangeView = {
   bps: string | null;
   status: "ready" | "loading" | "unavailable" | "insufficient" | "updating";
 };
+/** While the newest price has no recorded point yet, keep showing the last complete chart and its own return
+ *  (they still describe each other) for a few seconds instead of blanking the chart. */
+export const HOLD_MS = 10000;
+export function holdWhileUpdating(latest: RangeView, held: { key: string; view: RangeView; at: number } | null,
+  key: string, now: number): RangeView {
+  return latest.status === "updating" && held && held.key === key && now - held.at <= HOLD_MS ? held.view : latest;
+}
 /** Price history and its return must describe the same endpoint and interval.
  * A pool delta is not a historical point. Wait for recorded history when they disagree.
  */
