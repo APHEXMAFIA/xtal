@@ -9,6 +9,7 @@ import type { PortfolioObservation } from "@/lib/portfolio-observations";
 import { liveApi, handleSession, validateMarket } from "@/lib/wire-api";
 import type { SnapshotResponse, WireTick, WireChartPoint, Intent, WireMarket } from "@/lib/wire";
 import { MarketStore } from "@/lib/market-store";
+import { forgetMarket, recallMarket, rememberMarket } from "@/lib/market-memory";
 import { MarketPolling, MarketTabs } from "@/lib/market-polling";
 import { CatchupSeen } from "@/lib/market-state";
 import { NO_EVENTS, type MarketEvents } from "@/lib/move-alerts";
@@ -49,15 +50,13 @@ type MarketSession = {
     setBusy: (value: boolean) => void;
     uncertain: UncertainOrder | null;
     orderBlocked?: boolean;
+    /** Showing the remembered market; this page's own copy has not arrived yet. */
+    remembered?: boolean;
     orderWarning?: string;
     setUncertain: (value: UncertainOrder | null) => void;
 };
 export const Live = createContext<MarketSession | null>(null);
 export const useLiveMarket = () => useContext(Live);
-/** The market as this browser tab last saw it, in memory only, so moving between pages draws at once while the
- *  fresh copy loads. A full page load (which sign-out and session expiry both do) empties it. */
-let remembered: { data: SnapshotResponse; charts: Record<string, WireChartPoint[]>; at: number } | null = null;
-const recall = () => remembered && Date.now() - remembered.at < 60000 ? remembered : null;
 export function MarketStatus() {
     const session = useLiveMarket();
     return <>{session?.paused && <button type="button" className="market-pause" onClick={session.resume}>Paused, tap to resume</button>}
@@ -69,8 +68,8 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
     initialRange?: 10 | 30 | 60 | 1440;
     initialPage?: Page;
 }) {
-    const [data, setData] = useState<SnapshotResponse | null>(() => recall()?.data ?? null), [error, setError] = useState("");
-    const [charts, setCharts] = useState<Record<string, WireChartPoint[]>>(() => recall()?.charts ?? {}), [historyErrors, setHistoryErrors] = useState<Record<string, string>>({});
+    const [data, setData] = useState<SnapshotResponse | null>(() => recallMarket()?.data ?? null), [error, setError] = useState("");
+    const [charts, setCharts] = useState<Record<string, WireChartPoint[]>>(() => recallMarket()?.charts ?? {}), [historyErrors, setHistoryErrors] = useState<Record<string, string>>({});
     const [paused, setPaused] = useState(false), [notice, setNotice] = useState(""), [estimated, setEstimated] = useState(false);
     const [afterHours, setAfterHours] = useState(false), [events, setEvents] = useState<MarketEvents>(NO_EVENTS);
     useEffect(() => { setAfterHours(isAfterHoursLA()); }, []);
@@ -78,6 +77,8 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
         document.documentElement.toggleAttribute("data-after-hours", afterHours);
         return () => document.documentElement.removeAttribute("data-after-hours");
     }, [afterHours]);
+    // Orders wait for this page's own copy of the market, never one remembered from a moment ago.
+    const [confirmed, setConfirmed] = useState(false);
     const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState<UncertainOrder | null>(null);
     const recovery = usePendingTrade(data?.snapshot.player.username);
     const restoredUncertain = recovery.record && !busy ? { baseline: recovery.record.baseline, intent: recovery.record.intent } : null;
@@ -96,7 +97,10 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
     useEffect(() => {
         let active = true, frame: number | undefined, rankTimer: ReturnType<typeof setTimeout> | undefined;
         let poller: MarketPolling | undefined, tabs: MarketTabs | undefined;
-        let initialAccount: string | undefined;
+        const last = recallMarket();
+        // A remembered account that turns out not to be signed in any more reloads the page.
+        let initialAccount: string | undefined = last?.data.snapshot.player.username;
+        let fresh = false;
         let requestedSince: string | undefined;
         let seen: CatchupSeen;
         try {
@@ -107,6 +111,7 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
         }
         const store = new MarketStore(() => {
             if (initialAccount && store.data?.snapshot.player.username !== initialAccount) {
+                forgetMarket();
                 tabs?.stop();
                 poller?.stop();
                 store.stop();
@@ -121,15 +126,14 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
                     return;
                 setData(store.data);
                 setCharts(store.charts);
-                if (store.data)
-                    remembered = { data: store.data, charts: store.charts, at: Date.now() };
+                if (fresh && store.data)
+                    rememberMarket(store.data, store.charts);
                 setHistoryErrors(store.errors);
                 setEstimated(store.estimated);
                 setEvents(store.events);
             });
         }, liveApi, Date.now, e => failure(e), () => tabs?.request());
         storeRef.current = store;
-        const last = recall();
         if (last) {
             store.data = last.data;
             store.charts = last.charts;
@@ -138,7 +142,7 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
             if (!active)
                 return;
             if (handleSession(e)) {
-                remembered = null;
+                forgetMarket();
                 setData(null);
                 return;
             }
@@ -200,10 +204,13 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
             rankTimer = setTimeout(rank, 180000);
         }
         void store.snapshot().then(initial => {
-            if (!active)
-                return;
+            // A different account is already reloading the page: start nothing for it.
             const scope = initial.snapshot.player.username;
+            if (!active || (initialAccount && initialAccount !== scope))
+                return;
             initialAccount = scope;
+            fresh = true;
+            setConfirmed(true);
             poller = new MarketPolling({ poll: async (signal) => { const since = requestedSince; requestedSince = undefined; await store.rankIfDue(); return store.poll(signal, since); }, result: m => void receive(m, true), error: failure, pause: value => {
                     if (active)
                         setPaused(value);
@@ -263,7 +270,7 @@ export function LiveMarket({ inspectId, initialRange = 60, initialPage }: {
     if (!data)
         return <div className="profile-page"><header className="profile-topbar"><Brand /></header><main className="profile-main"><h1>Market</h1>{error ? <section className="empty-state"><h2>Market unavailable</h2><p role="alert">{error}</p><button className="button" onClick={() => window.location.reload()}>Retry</button><p><Link href="/sign-in">Sign in</Link></p></section> : <p role="status">Loading market…</p>}</main></div>;
     const tickers = data.snapshot.tickers.map(t => liveTicker(t, data.snapshot.season?.status));
-    return <Live.Provider value={{ data, error, cashLeaderboard: liveCashLeaderboard, histories: {}, historyErrors, charts, watchChart, retryChart, paused, resume: () => resumeRef.current(), catchupNotice: notice, events, afterHours, valuationEstimated: estimated, portfolioHistory: series.points, portfolioWarning: warning, clearPortfolioHistory: clear, refresh, busy, setBusy, uncertain: restoredUncertain ?? uncertain, setUncertain, orderBlocked: !recovery.ready || !!recovery.error || !!recovery.record, orderWarning: recovery.error || (recovery.record && !busy ? "An earlier order is pending or unresolved. New orders remain blocked in this browser, including after navigation or reload." : "") }}>
+    return <Live.Provider value={{ data, error, cashLeaderboard: liveCashLeaderboard, histories: {}, historyErrors, charts, watchChart, retryChart, paused, resume: () => resumeRef.current(), catchupNotice: notice, events, afterHours, valuationEstimated: estimated, portfolioHistory: series.points, portfolioWarning: warning, clearPortfolioHistory: clear, refresh, busy, setBusy, uncertain: restoredUncertain ?? uncertain, setUncertain, remembered: !confirmed, orderBlocked: !confirmed || !recovery.ready || !!recovery.error || !!recovery.record, orderWarning: recovery.error || (recovery.record && !busy ? "An earlier order is pending or unresolved. New orders remain blocked in this browser, including after navigation or reload." : "") }}>
     <PreferencesProvider key={data.snapshot.player.username} scope={`account:${data.snapshot.player.username}`}>
       {inspectId ? <LiveInspect id={inspectId} range={initialRange}/> : <TradingApp initialPage={initialPage} tickers={tickers} popularIds={[]} preview={false} accountUsername={data.snapshot.player.username}/>}
     </PreferencesProvider>

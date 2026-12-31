@@ -30,7 +30,9 @@ export class MarketStore {
             if (this.stopped || controller.signal.aborted)
                 return next;
             const prior = this.data;
-            this.data = prior && BigInt(next.snapshot.version) < BigInt(this.highestVersion()) ? prior : acceptSnapshot(prior, next);
+            // Another account's copy is never kept, however new it looks.
+            const other = !!prior && prior.snapshot.player?.username !== next.snapshot.player?.username;
+            this.data = other ? next : prior && BigInt(next.snapshot.version) < BigInt(this.highestVersion()) ? prior : acceptSnapshot(prior, next);
             this.lastRank = this.now();
             if (this.data === next) {
                 if (this.marketCursor === null || prior?.snapshot.season?.id !== next.snapshot.season?.id)

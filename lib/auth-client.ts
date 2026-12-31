@@ -1,4 +1,5 @@
 /** Frontend adapter for Claude's JOIN_HANDOFF.md v1 contracts. No credentials are logged. */
+import { forgetMarket } from "./market-memory";
 export const JOIN_FAILURE =
   "That didn't work. Check your invite code, or try a different username. Already joined? Sign in instead.";
 export const SIGN_IN_FAILURE =
@@ -33,6 +34,8 @@ export class AuthSubmission {
   async submit(join: boolean, input: AuthInput): Promise<AuthResult | null> {
     if (this.pending) return null;
     this.pending = true;
+    // Whoever signs in next must not see the last account's screen.
+    forgetMarket();
     try {
       const username = input.username.trim().toLowerCase();
       const body = join

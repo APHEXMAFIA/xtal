@@ -157,7 +157,7 @@ export function LimitOrdersPanel({ ticker }: { ticker: MarketTicker }) {
                   inputMode="decimal"
                   placeholder="0.00"
                   value={targetPrice}
-                  disabled={busy}
+                  disabled={busy || session.remembered}
                   onChange={(e) => setTargetPrice(e.target.value)}
                 />
               </label>
@@ -168,7 +168,7 @@ export function LimitOrdersPanel({ ticker }: { ticker: MarketTicker }) {
                   inputMode="decimal"
                   placeholder="0"
                   value={amount}
-                  disabled={busy}
+                  disabled={busy || session.remembered}
                   onChange={(e) => setAmount(e.target.value)}
                 />
               </label>
@@ -178,7 +178,7 @@ export function LimitOrdersPanel({ ticker }: { ticker: MarketTicker }) {
                 {error}
               </p>
             )}
-            <button type="submit" className="button secondary-button limit-submit" disabled={busy}>
+            <button type="submit" className="button secondary-button limit-submit" disabled={busy || session.remembered}>
               {busy ? "Saving…" : `Set ${KIND_LABELS[kind]} line`}
             </button>
           </form>
@@ -202,7 +202,7 @@ export function LimitOrdersPanel({ ticker }: { ticker: MarketTicker }) {
                     <button
                       type="button"
                       className="text-button"
-                      disabled={busy}
+                      disabled={busy || session.remembered}
                       onClick={() => void cancel(o.id)}
                     >
                       Cancel

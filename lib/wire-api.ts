@@ -1,3 +1,4 @@
+import { forgetMarket } from "./market-memory";
 import type {
   SnapshotResponse,
   WireMarket,
@@ -407,6 +408,7 @@ export const liveApi = {
     return { status: "executed", execution: validateExecution(resolution!.execution) };
   },
   signOut: async () => {
+    forgetMarket();
     const r = await wireRequest("sign-out", {});
     check(r.signedOut === true);
   },
